@@ -46,10 +46,28 @@ function loadVenue(globals = {}) {
 }
 
 function loadVenueMethods() {
+    const fakeCanvasCtx = {
+        createLinearGradient: () => ({ addColorStop() {} }),
+        createRadialGradient: () => ({ addColorStop() {} }),
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() {},
+        fillRect() {},
+        fillText() {}
+    };
     const window = {};
     const context = vm.createContext({
         window,
         BABYLON,
+        document: {
+            createElement: () => ({
+                width: 64,
+                height: 64,
+                getContext: () => fakeCanvasCtx,
+                toDataURL: () => 'data:image/png;base64,'
+            }),
+            addEventListener() {},
+            removeEventListener() {}
+        },
         CLUB_POSITIONS: { sideTrussX: 7.6 },
         log: { info() {}, warn() {}, error() {} }
     });
@@ -64,6 +82,98 @@ function loadVenueMethods() {
     vm.runInContext(mezzanineSource, context, { filename: 'js/mezzanine.js' });
     return window;
 }
+
+test('Gashouder spot batches skip unchanged uploads without dropping live changes or reactivated slots', () => {
+    const { VRClubAnimationFixtures } = loadVenueMethods();
+    const uploads = [];
+    let enabled = false, shaderRefreshes = 0;
+    const entry = {
+        mesh: {
+            thinInstanceCount: 0,
+            setEnabled(value) { enabled = value; },
+            thinInstanceBufferUpdated(kind) { uploads.push(kind); }
+        },
+        material: { markAsDirty() { shaderRefreshes++; } },
+        matrices: new Float32Array(32),
+        colors: new Float32Array(8),
+        clips: new Float32Array(8)
+    };
+    const flush = (count, expected) => {
+        VRClubAnimationFixtures.prototype._flushSpotBatchEntry(entry, count);
+        assert.deepEqual(uploads.splice(0), expected);
+        assert.equal(entry.mesh.thinInstanceCount, count);
+        assert.equal(enabled, count > 0);
+    };
+    const all = ['matrix', 'color', 'gashouderSpotClip'];
+    flush(0, []);
+    flush(1, all);
+    flush(1, []);
+    entry.colors[3] = 0.25;
+    flush(1, ['color']);
+    entry.matrices[12] = 1;
+    entry.clips[3] = -1;
+    flush(1, ['matrix', 'gashouderSpotClip']);
+    entry.colors[7] = 0.5;
+    flush(1, []);
+    flush(2, all);
+    flush(1, []);
+    flush(0, []);
+    flush(1, all);
+    assert.equal(shaderRefreshes, 1);
+});
+
+test('Gashouder particle beam spatial index is conservative and clears stale cells', () => {
+    const { VRClubAnimationCore } = loadVenueMethods();
+    const core = VRClubAnimationCore.prototype;
+    const club = {};
+    const near = {
+        minX: -4, maxX: 4, minY: 0, maxY: 12, minZ: -10, maxZ: 2, washPad: 0
+    };
+    const far = {
+        minX: 18, maxX: 30, minY: 0, maxY: 12, minZ: -10, maxZ: 2, washPad: 0
+    };
+    core._indexAirBeams.call(club, [near, far], 2);
+    assert.deepEqual(Array.from(core._airBeamCandidatesAt.call(club, 0, 5, -6)), [0],
+        'nearby particles receive only beams whose padded AABB overlaps their cell');
+    assert.deepEqual(Array.from(core._airBeamCandidatesAt.call(club, 24, 5, -6)), [1]);
+    assert.equal(core._airBeamCandidatesAt.call(club, 12, 5, -6), null);
+    far.minX = -1; far.maxX = 1;
+    core._indexAirBeams.call(club, [near, far], 2);
+    assert.equal(core._airBeamCandidatesAt.call(club, 24, 5, -6), null,
+        'a new frame releases cells owned by beams that moved');
+});
+
+test('GPU crowd preference is personal, persisted only on success and rejects unsupported hardware', () => {
+    const saved = new Map(), messages = [];
+    let storageError = false, disposed = 0;
+    const window = loadVenue({
+        localStorage: { setItem(key, value) { if (storageError) throw new Error('blocked'); saved.set(key, value); } },
+        CustomEvent: class {},
+        console: { error() {} }
+    });
+    window.dispatchEvent = () => {};
+    window.GashouderGPUCrowd = { unsupported: engine => engine.unsupported ? 'Unsupported GPU' : '' };
+    const club = Object.assign({}, window.GashouderVenue, {
+        venueId: 'gashouder', engine: {}, gashouderGPUCrowdEnabled: false,
+        showErrorMessage: message => messages.push(message)
+    });
+    assert.equal(club.setGashouderGPUCrowd(true), true);
+    assert.equal(saved.get('vrclub.gashouderGPUCrowd'), '1');
+    club._gashouderGPUCrowd = { dispose() { disposed++; } };
+    storageError = true;
+    assert.equal(club.setGashouderGPUCrowd(false), false);
+    assert.equal(disposed, 0);
+    assert.equal(club.gashouderGPUCrowdEnabled, true);
+    storageError = false;
+    assert.equal(club.setGashouderGPUCrowd(false), true);
+    assert.equal(disposed, 1);
+    club.engine.unsupported = true;
+    assert.equal(club.setGashouderGPUCrowd(true), false);
+    assert.equal(club.gashouderGPUCrowdEnabled, false);
+    assert.match(messages.at(-1), /Unsupported/);
+    club.venueId = 'nocturne';
+    assert.throws(() => club.setGashouderGPUCrowd(true), /only available in Gashouder/);
+});
 
 function createTechnoVenue(window) {
     const venue = Object.assign(Object.create(window.GashouderVenue), {
@@ -253,6 +363,23 @@ test('integrated ceiling LED architecture tracks radial roof bays and concentric
         club.updateGashouderLEDInstallation();
         const darkValues = Array.from(club._gashouderLedColors).filter((_, idx) => idx % 4 !== 3);
         assert.ok(darkValues.every(v => v === 0), 'turning off LEDs blacks out the ceiling grid');
+
+        club.showDirector = { immersionLook: { roofLevel: 0.67, roofMode: 0 } };
+        club.spotRigBeat = () => 0;
+        const maxRoof = () => {
+            club._gashouderLedLastUpdate = -1000;
+            club.updateGashouderLEDInstallation();
+            return Math.max(...club._gashouderLedColors.filter((_, idx) => idx % 4 !== 3));
+        };
+        const roofOnly = maxRoof();
+        assert.ok(roofOnly > 0.2, 'Immersion can light the roof without turning the wall on');
+        club.photosensitiveSafeMode = true;
+        assert.ok(Math.abs(maxRoof() / roofOnly - 0.6) < 0.001);
+        club.masterIntensity = 0;
+        assert.equal(maxRoof(), 0, 'blackout still wins with an independent roof');
+        club.masterIntensity = 1;
+        club.showDirector.immersionLook = undefined;
+        assert.equal(maxRoof(), 0, 'manual handoff restores the wall-coupled roof');
     } finally {
         scene.dispose();
         engine.dispose();
@@ -379,6 +506,13 @@ test('setup presets cap the architectural and soundcheck crowds', () => {
     assert.equal(club.getGashouderCrowdSize(), 200);
     club.gashouderPreset = 'soundcheck';
     assert.equal(club.getGashouderCrowdSize(), 2, 'the saved override cannot exceed the setup cap');
+
+    club.gashouderPreset = 'techno';
+    club.gashouderCrowdOverride = null;
+    club.isQuestBrowser = true;
+    assert.equal(club.getGashouderCrowdSize(), 4, 'Quest keeps the automatic crowd within its measured range');
+    club.gashouderCrowdOverride = 50;
+    assert.equal(club.getGashouderCrowdSize(), 50, 'an explicit personal Quest override remains authoritative');
 });
 
 test('Gashouder dancer count override persists locally and can return to tier auto', () => {
@@ -509,7 +643,8 @@ test('experimental dancers load gradually, stop on a lower target, and release t
     assert.equal(club.npcAvatars.length, 25);
     club.gashouderCrowdOverride = 14;
     club._applyCrowdSize();
-    assert.equal(club.npcAvatars.length, 24);
+    assert.equal(club.npcAvatars.length, 14);
+    assert.equal(club.disposedNames.length, 187);
     assert.equal(timers.size, 0);
 
     const errors = [];
@@ -629,23 +764,31 @@ test('Gashouder reports a missing stool model without creating unusable seats', 
 });
 
 test('the architectural shell, roof panels, stage, and event truss build with Babylon', () => {
-    const window = loadVenue({ BABYLON });
+    const window = loadVenueMethods();
     const engine = new BABYLON.NullEngine();
     const scene = new BABYLON.Scene(engine);
     const materials = new Map();
-    const club = Object.assign({}, window.GashouderVenue, {
+    const appliedTextures = [];
+    const uvScales = new Map();
+    const club = Object.assign({}, window.GashouderVenue, window.Mezzanine, {
         scene,
         materialFactory: {
+            createPBRMaterial(name) {
+                return new BABYLON.StandardMaterial(name, scene);
+            },
             getPreset(name) {
                 if (!materials.has(name)) materials.set(name, new BABYLON.StandardMaterial(name, scene));
                 return materials.get(name);
             }
         },
-        _venueSurfaceMaterial(type) {
-            assert.equal(type, 'stageRust');
-            return new BABYLON.StandardMaterial('gashouderStageRustMat', scene);
+        concreteTextures: { steelDeck: { type: 'deck' }, steelPanel: { type: 'panel' } },
+        textureLoader: {
+            applyTexturesToMaterial(material, textures) {
+                appliedTextures.push([material.name, textures.type]);
+            }
         },
-        _applyWorldUVs() {}
+        _emissive(name) { return new BABYLON.StandardMaterial(name, scene); },
+        _applyWorldUVs(mesh, size) { uvScales.set(mesh.name, size); }
     });
 
     try {
@@ -698,16 +841,52 @@ test('the architectural shell, roof panels, stage, and event truss build with Ba
                 'tube silhouette differs from a circle by less than 0.7 mm');
         }
         assert.ok(scene.getMeshByName('gashouderMainStage')?.checkCollisions);
-        assert.equal(scene.getMeshByName('gashouderMainStage').material.name, 'steelGirder');
-        assert.equal(scene.getMeshByName('gashouderStageStairLeft0').material, scene.getMeshByName('gashouderMainStage').material);
+        assert.deepEqual(appliedTextures, [
+            ['gashouderStageDeckMat', 'deck'], ['gashouderStagePanelMat', 'panel']
+        ]);
+        assert.equal(scene.getMeshByName('gashouderMainStage').material.name, 'gashouderStageDeckMat');
+        const stairs = scene.getMeshByName('gashouderStageStairs');
+        assert.ok(stairs, 'all 24 side-stair treads merge into one draw');
+        assert.equal(stairs.subMeshes.length, 1);
+        assert.equal(stairs.material, scene.getMeshByName('gashouderMainStage').material);
+        assert.equal(stairs.collisionGroup, 2);
+        assert.ok(stairs.checkCollisions);
+        assert.equal(scene.getMeshByName('gashouderStageTop').material, scene.getMeshByName('gashouderMainStage').material);
+        assert.equal(uvScales.get('gashouderMainStage'), 1);
+        assert.equal(uvScales.get('gashouderStageStairLeft0'), 1);
+        assert.equal(uvScales.get('gashouderStageGirder'), 1.5);
         assert.ok(scene.getMeshByName('gashouderStageTop')?.checkCollisions);
-        assert.equal(window.GASHOUDER_VENUE.stage.stairSteps * 2,
-            scene.meshes.filter(mesh => mesh.name.startsWith('gashouderStageStair')).length);
+        assert.equal(scene.meshes.filter(mesh => /^gashouderStageStair(?:Left|Right)\d+$/.test(mesh.name)).length, 0,
+            'individual stair tread meshes must be merged rather than kept as 24 separate draws');
         const deck = scene.getMeshByName('gashouderMainStage');
         deck.computeWorldMatrix(true);
         assert.ok(deck.getBoundingInfo().boundingBox.minimumWorld.y > 1.7);
         assert.ok(scene.getMeshByName('gashouderStageSupports')?.checkCollisions);
+        assert.equal(scene.getMeshByName('gashouderStageSupports').material.name, 'gashouderStagePanelMat');
         assert.ok(scene.getMeshByName('gashouderStageRails')?.checkCollisions);
+        const rails = scene.getMeshByName('gashouderStageRails');
+        const frontRay = new BABYLON.Ray(new BABYLON.Vector3(0, 2.85, -14), new BABYLON.Vector3(0, 0, -1), 3);
+        assert.equal(frontRay.intersectsMesh(rails, false).hit, false, 'there is no guardrail in front of the DJ');
+        const railPositions = rails.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+        for (let i = 0; i < railPositions.length; i += 3) {
+            assert.ok(Math.abs(railPositions[i]) >= 8.9, 'only the side stairs have rails');
+        }
+        const stageCfg = window.GASHOUDER_VENUE.stage;
+        const outerX = stageCfg.width / 2 + stageCfg.stairSteps * stageCfg.stairDepth;
+        for (const side of [-1, 1]) {
+            for (let i = 0; i < stageCfg.stairSteps; i++) {
+                const stepX = stageCfg.x + side * (outerX - (i + 0.5) * stageCfg.stairDepth);
+                const stepRay = new BABYLON.Ray(new BABYLON.Vector3(stepX, 3, stageCfg.stairZ), new BABYLON.Vector3(0, -1, 0), 4);
+                const hit = stepRay.intersectsMesh(stairs, false);
+                assert.equal(hit.hit, true, `merged stair tread ${side < 0 ? 'Left' : 'Right'}${i} must be present`);
+                assert.ok(Math.abs(hit.pickedPoint.y - (i + 1) * 0.15) < 1e-4);
+            }
+        }
+        assert.equal(scene.getMeshByName('gashouderRoofHub'), null, 'roof hub merges into radial roof steelwork');
+        assert.equal(scene.getMeshByName('gashoudermainDoorFrame'), null, 'door frames merge into roof steelwork');
+        assert.ok(scene.getMeshByName('gashouderloadingDoor').isAnInstance, 'second doorway leaf instances the primary door');
+        assert.ok(scene.getMeshByName('gashouderStageNosings'));
+        assert.equal(scene.getMeshByName('gashouderLowClearanceSign'), null);
         assert.ok(scene.getMeshByName('gashouderCircularEventTruss'));
         assert.ok(scene.getMeshByName('gashouderEventTrussBracing')?.getTotalVertices() > 0);
         assert.ok(scene.getMeshByName('gashouderRigHoistMotors')?.getTotalVertices() > 0,
@@ -870,19 +1049,20 @@ test('Gashouder enables owner headset VR, pre-seeds its podcast sources, and bui
     assert.equal(plays[2][0], 'https://vrclub-network-dev.garfieldapp.workers.dev/soundcloud/stream/2280237869-adambeyer-dcr814-drumcode-radio.mp3');
     assert.equal(club.nowPlayingLabel, 'DCR814 - Drumcode Radio Live - Bart Skils live from Input, Barcelona by adambeyer');
 
-    const venueWin = loadVenue({ BABYLON });
+    const venueWin = loadVenueMethods();
     vm.runInContext(vjDeskSource, vm.createContext({ window: venueWin, BABYLON, performance }));
     let deskArgs = null;
     const engine = new BABYLON.NullEngine();
     const scene = new BABYLON.Scene(engine);
     try {
-        const stageClub = Object.assign({}, venueWin.GashouderVenue, venueWin.VJDesk, {
+        const stageClub = Object.assign({}, venueWin.GashouderVenue, venueWin.Mezzanine, venueWin.VJDesk, {
             venueId: 'gashouder',
             scene,
             materialFactory: {
+                createPBRMaterial(name) { return new BABYLON.StandardMaterial(name, scene); },
                 getPreset(name) { return new BABYLON.StandardMaterial(name, scene); }
             },
-            _venueSurfaceMaterial() { return new BABYLON.StandardMaterial('stageRust', scene); },
+            _emissive(name) { return new BABYLON.StandardMaterial(name, scene); },
             _applyWorldUVs() {},
             createVJDesk(args) { deskArgs = args; },
             _playerCamera: () => ({ position: new BABYLON.Vector3(0, 3.5, venueWin.GASHOUDER_VENUE.stage.consoleZ - 1.2) })
@@ -1153,6 +1333,609 @@ test('Gashouder keeps DJ legs clear of the table, preserves full rear-hall & sta
         assert.ok(scene.getMeshByName('sessionBoothFeedback'), 'booth room feedback panel still builds cleanly');
         assert.equal(audioClub.pressSessionExperience({ pickedMesh: { metadata: { vrclubSession: 'water' } } }), false);
         audioClub.disposeSessionExperience();
+    } finally {
+        scene.dispose();
+        engine.dispose();
+    }
+});
+
+test('Gashouder extends laser-sheet reach across the hall and batches moving-head, rigging and bass-bin draws', () => {
+    const window = loadVenueMethods();
+    const engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    const origUpdate = BABYLON.DynamicTexture.prototype.update;
+    const origCtx = BABYLON.DynamicTexture.prototype.getContext;
+    const origOffscreen = globalThis.OffscreenCanvas;
+    const fakeCtx = {
+        createLinearGradient: () => ({ addColorStop() {} }),
+        createRadialGradient: () => ({ addColorStop() {} }),
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() {},
+        fillRect() {},
+        fillText() {}
+    };
+    globalThis.OffscreenCanvas = class {
+        constructor(w, h) { this.width = w; this.height = h; }
+        getContext() { return fakeCtx; }
+    };
+    BABYLON.DynamicTexture.prototype.update = function () {};
+    BABYLON.DynamicTexture.prototype.getContext = function () { return fakeCtx; };
+    try {
+        const makeFactory = () => ({
+            maxLights: 4,
+            getPreset(name) { return new BABYLON.PBRMaterial(name, scene); },
+            createPBRMaterial(name) { return new BABYLON.PBRMaterial(name, scene); },
+            createStandardMaterial(name) { return new BABYLON.StandardMaterial(name, scene); }
+        });
+        const club = Object.assign(
+            Object.create(window.VRClubAnimationFixtures.prototype),
+            window.GashouderVenue,
+            {
+                venueId: 'gashouder',
+                gashouderPreset: 'techno',
+                roomInterior: { x: { min: -26.4, max: 26.4 }, z: { min: -26.4, max: 26.4 } },
+                scene,
+                engine,
+                maxLights: 4,
+                materialFactory: makeFactory(),
+                lightFactory: { getPreset: (_preset, name) => new BABYLON.HemisphericLight(name || 'ambient', BABYLON.Vector3.Up(), scene) },
+                tierSettings: {
+                    fogParticleCapacity: 600, hazeCapacity: 600, laserSheetNoiseSize: 64,
+                    mirrorSpots: 96, mirrorRays: 32, crowdSize: 6, guestSize: 2
+                },
+                qualityTiers: { ultra: { mirrorSpots: 280, mirrorRays: 64 } },
+                vrSettings: { desktop: { hazeAlpha: [0.08, 0.12] }, vr: { hazeAlpha: [0.06, 0.1] } },
+                currentSpotColor: new BABYLON.Color3(0.2, 0.6, 1),
+                previousSpotColor: new BABYLON.Color3(0.2, 0.6, 1),
+                mirrorBallSpotlightColor: new BABYLON.Color3(1, 0.4, 0.8),
+                mirrorBallColors: [new BABYLON.Color3(1, 0.4, 0.8)],
+                cachedColors: { black: new BABYLON.Color3(0, 0, 0) },
+                vecPool: {
+                    direction: new BABYLON.Vector3(), up: new BABYLON.Vector3(0, 1, 0), spotAxis: new BABYLON.Vector3()
+                },
+                _quatIdentity: BABYLON.Quaternion.Identity(),
+                _quatFlipX: BABYLON.Quaternion.RotationAxis(BABYLON.Axis.X, Math.PI),
+                modelLoadPromise: Promise.resolve(),
+                _dressingBuilder: () => ({ group: () => [], cylinder() {}, add() {}, finish: () => ({}) }),
+                _collisionBlock() {},
+                _steelMaterial: name => new BABYLON.PBRMaterial(name, scene),
+                _emissive: name => new BABYLON.StandardMaterial(name, scene),
+                _applyWorldUVs() {}
+            }
+        );
+
+        club.gashouderLighting = {
+            mountY: 10.3,
+            fixturePositions: Array.from({ length: 24 }, (_, i) => ({
+                x: Math.sin(i * Math.PI / 12) * 15.5,
+                y: 10.3,
+                z: Math.cos(i * Math.PI / 12) * 15.5,
+                role: 'ring',
+                angle: i * Math.PI / 12,
+                group: i % 6
+            })),
+            laserSheetPositions: [
+                { x: -10, y: 9.5, z: -15.2, yaw: Math.atan2(10, 15.2) },
+                { x: 10, y: 9.5, z: -15.2, yaw: Math.atan2(-10, 15.2) }
+            ],
+            laserPositions: Array.from({ length: 8 }, (_, i) => ({
+                x: Math.sin(i * Math.PI / 4) * 15.5, z: Math.cos(i * Math.PI / 4) * 15.5, trussY: 10.6, type: 'multi'
+            })),
+            mirrorPinspotPositions: Array.from({ length: 4 }, (_, i) => ({
+                x: Math.sin(i * Math.PI / 2) * 15.5, y: 9.95, z: Math.cos(i * Math.PI / 2) * 15.5
+            }))
+        };
+        club.createTrussMountedLights();
+        club.createLights();
+        club.createLasers();
+        club.createLaserSheet();
+        club.createMirrorBall();
+
+        assert.equal(club._laserSheetLength, 64, 'Gashouder laser sheet spans across the 53.8 m hall');
+        assert.equal(club._laserSheetBasePitch, 0.24, 'Gashouder laser sheet uses a shallower arena pitch');
+        const fanB = club._laserSheetFanB;
+        assert.equal(fanB.sheet.isAnInstance, true, 'the follower sheet shares the source draw');
+        assert.equal(fanB.haze.isAnInstance, true, 'the follower haze shares the source draw');
+        assert.equal(fanB.sheet.sourceMesh, club.laserSheet);
+        assert.equal(fanB.haze.sourceMesh, club.laserSheetHaze);
+        assert.equal(fanB.sheet.material, club.laserSheet.material);
+        assert.equal(fanB.haze.material, club.laserSheetHaze.material);
+        assert.equal(fanB.sheet.parent, club._laserSheetMounts.ceilingRight.housing);
+        assert.equal(fanB.haze.parent, club._laserSheetMounts.ceilingRight.housing);
+        assert.equal(fanB.sheet.isVisible, false);
+        assert.equal(fanB.haze.isVisible, false);
+        club.laserSheetActive = true;
+        club.masterIntensity = 1;
+        club.currentColorIndex = 1;
+        club.cachedLaserColors = {
+            red: new BABYLON.Color3(1, 0, 0),
+            green: new BABYLON.Color3(0, 1, 0),
+            blue: new BABYLON.Color3(0, 0, 1)
+        };
+        club.laserSheetOrigin = 'both';
+        club.configureLaserSheetVariant();
+        club.updateLaserSheet({ time: 1, dt: 1 / 60, audio: {} });
+        assert.equal(club.laserSheet.isVisible, true);
+        assert.equal(fanB.sheet.isVisible, true, 'both projectors draw while the source stays visible');
+        assert.notEqual(fanB.sheet.parent, club.laserSheet.parent);
+        club.laserSheetOrigin = 'ceilingLeft';
+        club.configureLaserSheetVariant();
+        club.updateLaserSheet({ time: 1.1, dt: 1 / 60, audio: {} });
+        assert.equal(fanB.sheet.isVisible, false, 'a single-sided sheet hides the instanced follower');
+        assert.equal(club.laserSheet.parent, club._laserSheetMounts.ceilingLeft.housing);
+        const farSheetSample = window.VRClubAnimationCore.prototype._sampleAirSheets.call(
+            club,
+            new BABYLON.Vector3(0, 0, 26),
+            1.4,
+            false,
+            1,
+            null,
+            [{ ox: 0, oy: 9.5, oz: -15.2, fx: 0, fy: -Math.sin(0.23), fz: Math.cos(0.23),
+                nx: 0, ny: Math.cos(0.23), nz: Math.sin(0.23), rx: 1, ry: 0, rz: 0, acc: 0 }],
+            1
+        );
+        assert.ok(farSheetSample > 0, 'smoke puffs 40+ m into Gashouder still scatter the laser sheet');
+
+        assert.ok(club._spotRenderBatch.prism, '24 Gashouder moving heads share lens, beam and prism batches');
+        assert.equal(club._spotRenderBatch.pool, undefined,
+            'floor pools retain their original individual materials and brightness');
+        assert.equal(club._spotRenderBatch.poolGlow, undefined);
+        assert.equal(scene.meshes.filter(mesh => /^(?:spotBeam|spotPrism)\d+$/.test(mesh.name)).length, 0);
+        assert.equal(scene.meshes.filter(mesh => /^lightPool(?:Glow)?\d+$/.test(mesh.name)).length, 48);
+        for (const spot of club.spotlights) {
+            assert.equal(spot.lightPool.material, spot.poolMat);
+            assert.equal(spot.lightPoolGlow.material, spot.poolGlowMat);
+            assert.equal(spot.poolMat.opacityTexture, club._poolGradientTexture);
+            assert.equal(spot.poolGlowMat.opacityTexture, club._poolGradientTexture);
+            assert.equal(spot.poolMat.disableDepthWrite, true);
+            assert.equal(spot.poolGlowMat.disableDepthWrite, false, 'restore the original halo depth behavior');
+            assert.equal(spot.lightPool.renderingGroupId, 0);
+            assert.equal(spot.lightPoolGlow.renderingGroupId, 1);
+        }
+        assert.equal(scene.meshes.filter(mesh => /^lens\d+$/.test(mesh.name)).length, 0);
+        assert.equal(club.lasers.slice(1).every(l => l.clamp.isAnInstance && l.housing.isAnInstance && l.emitter.isAnInstance), true);
+        assert.equal(club.mirrorBallHousings.slice(1).every(h =>
+            h.mesh.isAnInstance && h.lens.isAnInstance && h.lightSource.isAnInstance && h.flare.isAnInstance), true);
+        assert.equal(club.mirrorBallBeams.slice(1).every(b => b.mesh.isAnInstance), true);
+
+        club.lightsActive = true;
+        club.masterIntensity = 1;
+        club._spotEditState = Array.from({ length: 24 }, () => ({ enabled: true, color: 0, motion: 0 }));
+        for (const spot of club.spotlights) spot._rigColor = club.currentSpotColor;
+        club.updateSpotlights({ time: 10, dt: 1 / 60, dtScale: 1, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0 } });
+        assert.equal(club._spotRenderBatch.lens.mesh.thinInstanceCount, 24);
+        assert.equal(club._spotRenderBatch.beam.mesh.thinInstanceCount, 24);
+        assert.equal(club._spotRenderBatch.prism.mesh.thinInstanceCount, 0);
+        assert.equal(club._spotRenderBatch.prism.mesh.isEnabled(), false);
+        assert.ok(club.spotlights.every(spot => spot.poolMat.alpha > 0 && spot.poolGlowMat.alpha > 0 &&
+            spot.lightPool.isEnabled() && spot.lightPoolGlow.isEnabled()));
+        club.spotPrismActive = true;
+        club.updateSpotlights({ time: 10.05, dt: 1 / 60, dtScale: 1, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0 } });
+        assert.equal(club._spotRenderBatch.prism.mesh.thinInstanceCount, 24,
+            'enabling the multi-beam filter populates the single thin-instanced prism batch');
+        assert.equal(club._spotRenderBatch.prism.mesh.isEnabled(), true);
+        assert.ok(club._spotRenderBatch.prism.colors[3] > 0 &&
+            club._spotRenderBatch.prism.colors[3] > club._spotRenderBatch.beam.colors[3],
+            'prism batch carries the filtered shaft alpha while dimming the underlying cone to 25%');
+        club.spotPrismActive = false;
+        club.isInVRMode = true;
+        club.graphicsTier = 'balanced';
+        club.updateSpotlights({ time: 10.1, dt: 1 / 60, dtScale: 1, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0 } });
+        assert.equal(club._spotRenderBatch.prism.mesh.thinInstanceCount, 0);
+        assert.equal(club._spotRenderBatch.prism.mesh.isEnabled(), false);
+        assert.ok(club.spotlights.every(spot => spot.lightPoolGlow.visibility === 0 && !spot.lightPoolGlow.isEnabled()),
+            'Balanced/Gashouder VR disables the secondary pool halo nodes');
+        assert.ok(club.spotlights.every(spot => spot.lightPool.visibility > 0 && spot.lightPool.isEnabled()),
+            'the visible spotlight pool remains enabled');
+        club.isInVRMode = false;
+        const batchedSpot = club.spotlights[0], lensCompute = batchedSpot.lens.computeWorldMatrix;
+        let forcedLensMatrices = 0;
+        batchedSpot.lens.computeWorldMatrix = function(force) {
+            if (force) forcedLensMatrices++;
+            return lensCompute.call(this, force);
+        };
+        try {
+            club._flushSpotRenderBatch();
+            assert.equal(forcedLensMatrices, 0, 'batch flush reuses lens matrices from the current spotlight pose update');
+            batchedSpot._spotPoseGeneration = -1;
+            club._flushSpotRenderBatch();
+            assert.ok(forcedLensMatrices > 0, 'a stale pose generation forces a fresh lens matrix');
+        } finally {
+            batchedSpot.lens.computeWorldMatrix = lensCompute;
+        }
+
+        club.masterIntensity = 0;
+        club.spotPrismActive = true;
+        club.updateSpotlights({ time: 10.1, dt: 1 / 60, dtScale: 1, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0 } });
+        assert.equal(club._spotRenderBatch.beam.mesh.thinInstanceCount, 0, 'blackout disables all 24 beams cleanly');
+        assert.equal(club._spotRenderBatch.prism.mesh.thinInstanceCount, 0, 'blackout disables all 24 prisms cleanly');
+        assert.ok(club.spotlights.every(spot => spot.lightPool.visibility === 0 &&
+            spot.lightPoolGlow.visibility === 0 && !spot.lightPool.isEnabled() && !spot.lightPoolGlow.isEnabled()),
+            'restored surface pools obey blackout and disable their scene nodes');
+
+        // Verify rigging merge and untextured bass-bin primitive merge preserve scoped speaker lights
+        const rigMat = new BABYLON.PBRMaterial('rigShared', scene);
+        const rigA = BABYLON.MeshBuilder.CreateBox('speakerRig_pa_speaker_left', { size: 0.2 }, scene);
+        const rigB = BABYLON.MeshBuilder.CreateBox('binRig_bass_bin_left', { size: 0.2 }, scene);
+        const rigC = BABYLON.MeshBuilder.CreateBox('speakerRig_pa_speaker_right', { size: 0.2 }, scene);
+        const rigD = BABYLON.MeshBuilder.CreateBox('binRig_bass_bin_right', { size: 0.2 }, scene);
+        rigA.material = rigMat;
+        rigB.material = rigMat;
+        rigC.material = rigMat;
+        rigD.material = rigMat;
+        const carpetTex = new BABYLON.Texture(null, scene);
+        const duplicateCarpetTex = new BABYLON.Texture(null, scene);
+        const carpetMat = new BABYLON.PBRMaterial('carpetMat', scene);
+        carpetMat.albedoTexture = carpetTex;
+        const carpetMesh = BABYLON.MeshBuilder.CreateBox('bin_carpet', { size: 1 }, scene);
+        carpetMesh.material = carpetMat;
+        const duplicateCarpetMat = new BABYLON.PBRMaterial('carpetMat', scene);
+        duplicateCarpetMat.albedoTexture = duplicateCarpetTex;
+        const duplicateCarpetMesh = BABYLON.MeshBuilder.CreateBox('bin_carpet_right', { size: 1 }, scene);
+        duplicateCarpetMesh.material = duplicateCarpetMat;
+        const trimParts = [0.1, 0.2, 0.3].map((v, idx) => {
+            const m = BABYLON.MeshBuilder.CreateBox(`bin_trim_${idx}`, { size: 0.2 }, scene);
+            const mat = new BABYLON.PBRMaterial(`trimMat_${idx}`, scene);
+            mat.albedoColor = new BABYLON.Color3(v, v, v);
+            m.material = mat;
+            return m;
+        });
+        const duplicateTrimParts = [0.3, 0.4, 0.5].map((v, idx) => {
+            const m = BABYLON.MeshBuilder.CreateBox(`bin_trim_right_${idx}`, { size: 0.2 }, scene);
+            const mat = new BABYLON.PBRMaterial(`trimRightMat_${idx}`, scene);
+            mat.albedoColor = new BABYLON.Color3(v, v, v);
+            m.material = mat;
+            return m;
+        });
+        const spkLight = new BABYLON.PointLight('speakerLight_pa_speaker_left', new BABYLON.Vector3(-10, 9, -11), scene);
+        spkLight.includedOnlyMeshes = [carpetMesh, ...trimParts];
+        const rightSpkLight = new BABYLON.PointLight('speakerLight_pa_speaker_right', new BABYLON.Vector3(10, 9, -11), scene);
+        rightSpkLight.includedOnlyMeshes = [duplicateCarpetMesh, ...duplicateTrimParts];
+        club.modelLoader = {
+            loadedModels: {
+                bass_bin_left: {
+                    config: { hangFrom: 'pa_speaker_left', url: './bass_bin.glb' },
+                    container: { meshes: [carpetMesh, ...trimParts], textures: [carpetTex] }
+                },
+                bass_bin_right: {
+                    config: { hangFrom: 'pa_speaker_right', url: './bass_bin.glb' },
+                    container: { meshes: [duplicateCarpetMesh, ...duplicateTrimParts], textures: [duplicateCarpetTex] }
+                }
+            }
+        };
+        club._optimizeGashouderLoadedModels();
+        assert.ok(scene.getMeshByName('gashouderSpeakerRigging'), 'PA and bass-bin rigging merge into one draw');
+        assert.equal(club.modelLoader.loadedModels.bass_bin_left.container.meshes.length, 2,
+            'bass bin drops to 2 meshes (1 textured carpet + 1 vertex-coloured trim)');
+        assert.equal(club.modelLoader.loadedModels.bass_bin_right.container.meshes.length, 2);
+        assert.equal(spkLight.includedOnlyMeshes.length, 2, 'scoped corner speaker light tracks merged trim mesh');
+        assert.equal(rightSpkLight.includedOnlyMeshes.length, 2);
+        assert.equal(duplicateCarpetMesh.material.albedoTexture, carpetTex, 'matching bins share the same loaded texture');
+        assert.equal(club.modelLoader.loadedModels.bass_bin_right.container.textures.includes(duplicateCarpetTex), false,
+            'the duplicate GLB texture is removed from its owning container');
+        assert.equal(scene.textures.includes(duplicateCarpetTex), false, 'the unused duplicate texture is disposed');
+    } finally {
+        globalThis.OffscreenCanvas = origOffscreen;
+        BABYLON.DynamicTexture.prototype.update = origUpdate;
+        BABYLON.DynamicTexture.prototype.getContext = origCtx;
+        scene.dispose();
+        engine.dispose();
+    }
+});
+
+test('Gashouder VR air-lighting deduplicates laser beams, bounds AABBs, rotates plume samples and targets 72 Hz Auto on Quest', async () => {
+    const window = loadVenueMethods();
+    const proto = window.VRClubAnimationCore.prototype;
+    const lasers = Array.from({ length: 8 }, (_, li) => ({
+        originPos: { x: li * 2 - 7, y: 10, z: 0 },
+        beams: Array.from({ length: 5 }, (_, bi) => ({ beamIndex: bi, length: 14 }))
+    }));
+    const club = {
+        venueId: 'gashouder',
+        gashouderLighting: {},
+        lasersActive: true,
+        lightsActive: false,
+        mirrorBallActive: false,
+        masterIntensity: 1,
+        lasers,
+        currentSpotColor: { r: 0, g: 1, b: 0 },
+        scene: { getFrameId: () => 1, activeCamera: { globalPosition: { x: 0, y: 1.7, z: 8 } } },
+        engine: { getDeltaTime: () => 1000 / 72 },
+        _laserColor: () => ({ r: 0, g: 1, b: 0 }),
+        _aimLaserBeam(_laser, _beam, _li, out) { out.set(0, -1, 0); },
+        _gatherAirBeams: proto._gatherAirBeams
+    };
+
+    club.isInVRMode = false;
+    club.scene.getFrameId = () => 1;
+    proto._gatherAirBeams.call(club);
+    assert.equal(club._airBeamCount, 40, 'desktop gathers each Gashouder laser beam once without duplicate loops');
+
+    club.isInVRMode = true;
+    club.scene.getFrameId = () => 2;
+    const beams = proto._gatherAirBeams.call(club);
+    assert.equal(club._airBeamCount, 16, 'Gashouder VR decimates 8x5 laser beams to 16 instead of duplicating 40+16');
+    assert.ok(Number.isFinite(beams[0].minX) && beams[0].maxY > beams[0].minY, 'gathered beams carry conservative 3D AABB bounds');
+
+    const puffs = Array.from({ length: 8 }, (_, idx) => ({
+        position: { x: idx < 4 ? -7 : 25, y: 5, z: 0 },
+        size: 1.2,
+        color: { r: 0.5, g: 0.5, b: 0.5, a: 0.2 }
+    }));
+    club.scene.getFrameId = () => 4;
+    proto._lightAirParticles.call(club, puffs, 'plume');
+    assert.ok(puffs[1].color.a < 0.05 && puffs[1].color.r <= 0.03,
+        'unsampled brand-new plume puffs stay dark unlit fog instead of flashing bright');
+    for (let frame = 5; frame <= 24; frame++) {
+        club.scene.getFrameId = () => frame;
+        for (const puff of puffs) puff.color = { r: 0.5, g: 0.5, b: 0.5, a: 0.2 };
+        proto._lightAirParticles.call(club, puffs, 'plume');
+    }
+    assert.ok(puffs.slice(0, 4).every(p => p.color.g > p.color.r && p.color.a > 0.05),
+        'all four rotating Gashouder VR plume slices catch the beam smoothly');
+    assert.ok(puffs.slice(4).every(p => p.color.a < 0.05),
+        'far puffs outside beam AABBs remain dark');
+    assert.ok(lasers[0].beams[0].mediumDensity > 0, 'VR plume stride still feeds laser medium density');
+
+    const store = new Map();
+    const coreCtx = vm.createContext({
+        window: {},
+        BABYLON: {},
+        log: { info() {}, warn() {}, error() {} },
+        localStorage: { getItem: k => store.get(k) ?? null }
+    });
+    vm.runInContext(readFileSync(new URL('../js/club/01-core.js', import.meta.url), 'utf8'), coreCtx, { filename: 'js/club/01-core.js' });
+    coreCtx.window.VRClubCore = coreCtx.window.VRClubCore || coreCtx.VRClubCore;
+    const Core = coreCtx.window.VRClubCore;
+    coreCtx.VRClubCore = Core;
+    const requested = [];
+    const session = {
+        frameRate: 90,
+        supportedFrameRates: new Float32Array([72, 80, 90, 120]),
+        async updateTargetFrameRate(hz) { requested.push(hz); this.frameRate = hz; }
+    };
+    const refreshClub = Object.assign(Object.create(Core.prototype), {
+        venueId: 'gashouder',
+        isQuestBrowser: true,
+        isInVRMode: true,
+        _xrSession: () => session,
+        currentVRRefreshRate: () => session.frameRate,
+        vrSupportedRefreshRates: () => [72, 80, 90, 120]
+    });
+    await refreshClub._applyVRRefreshRate();
+    assert.deepEqual(requested, [72], 'Quest Gashouder Auto refresh targets 72 Hz instead of staying on 90 Hz');
+    store.set('vrclub.vrRefreshRate', '90');
+    await refreshClub._applyVRRefreshRate();
+    assert.deepEqual(requested, [72, 90], 'explicitly chosen Quest refresh rate still wins');
+});
+
+test('Gashouder quadrant culling, ceiling LED bounds, LED generation caching and audio/shadow guards preserve outputs', () => {
+    const window = loadVenueMethods();
+    const audioSource = readFileSync(new URL('../js/club/11-audio.js', import.meta.url), 'utf8');
+    const renderingSource = readFileSync(new URL('../js/club/03-rendering.js', import.meta.url), 'utf8');
+    const engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    new BABYLON.HemisphericLight('hemi', BABYLON.Vector3.Up(), scene);
+    const cam = new BABYLON.FreeCamera('cullCam', new BABYLON.Vector3(0, 1.7, 0), scene);
+    cam.setTarget(new BABYLON.Vector3(0, 1.7, -20));
+    cam.fov = 1.0;
+
+    try {
+        const club = Object.assign({}, window.GashouderVenue, {
+            scene,
+            materialFactory: {
+                createPBRMaterial: name => new BABYLON.StandardMaterial(name, scene),
+                createStandardMaterial: name => new BABYLON.StandardMaterial(name, scene),
+                getPreset: name => scene.getMaterialByName(name) || new BABYLON.StandardMaterial(name, scene)
+            },
+            textureLoader: { applyTexturesToMaterial() {} },
+            _applyWorldUVs() {},
+            _gashouderLedPrimary: new BABYLON.Color3(1, 0.2, 0.4),
+            _gashouderLedSecondary: new BABYLON.Color3(0.2, 0.8, 1)
+        });
+        club.createGashouderArchitecture();
+        club.createGashouderEventTruss();
+        club.createGashouderLEDInstallation();
+        scene.render();
+
+        for (const name of ['gashouderRadialRoofTrusses', 'gashouderCircularEventTruss']) {
+            const mesh = scene.getMeshByName(name);
+            assert.equal(mesh.subMeshes.length, 4, `${name} partitions into 4 cardinal-sector submeshes`);
+            const visibleFromCenter = mesh.subMeshes.filter(sub => sub.isInFrustum(scene.frustumPlanes)).length;
+            assert.ok(visibleFromCenter >= 1 && visibleFromCenter <= 3,
+                `${name} culls the rear sector from the hall center (saw ${visibleFromCenter} of 4)`);
+        }
+        cam.position.set(0, 1.7, -12);
+        cam.setTarget(new BABYLON.Vector3(0, 1.7, -24));
+        scene.render();
+        assert.equal(scene.getMeshByName('gashouderCircularEventTruss').subMeshes
+            .filter(sub => sub.isInFrustum(scene.frustumPlanes)).length, 0,
+            'overhead event truss culls all 4 sectors when above the forward frustum');
+        cam.setTarget(new BABYLON.Vector3(0, 10.6, -15.5));
+        scene.render();
+        assert.equal(scene.getMeshByName('gashouderCircularEventTruss').subMeshes
+            .filter(sub => sub.isInFrustum(scene.frustumPlanes)).length, 1,
+            'circular event truss draws only the front sector when looking up at the stage rig');
+        assert.ok(scene.getMeshByName('gashouderRadialRoofTrusses').subMeshes
+            .filter(sub => sub.isInFrustum(scene.frustumPlanes)).length <= 3,
+            'radial roof truss culls its rear sector from the dance floor');
+        cam.position.set(0, 3.5, -19);
+        cam.setTarget(new BABYLON.Vector3(0, 10.5, -26));
+        scene.render();
+        assert.equal(scene.getMeshByName('gashouderRadialRoofTrusses').subMeshes
+            .filter(sub => sub.isInFrustum(scene.frustumPlanes)).length, 1,
+            'radial roof truss draws only the front sector from the stage');
+        assert.equal(scene.getMeshByName('gashouderBrickShell').subMeshes.length, 1,
+            'low-poly outer brick shell stays a single draw call');
+
+        const ledMesh = scene.getMeshByName('gashouderCeilingLedGrid');
+        assert.equal(ledMesh.alwaysSelectAsActiveMesh, false, 'ceiling LED batch uses real bounds rather than forced selection');
+        const ledBounds = ledMesh.getBoundingInfo().boundingBox;
+        assert.ok(ledBounds.maximumWorld.x > 20 && ledBounds.minimumWorld.y > 9.5,
+            'ceiling LED thin-instance bounds span the roof canopy');
+
+        let ceilingUploads = 0;
+        const origThinUpdate = ledMesh.thinInstanceBufferUpdated.bind(ledMesh);
+        ledMesh.thinInstanceBufferUpdated = kind => {
+            if (kind === 'color') ceilingUploads++;
+            return origThinUpdate(kind);
+        };
+        club._gashouderLedLastUpdate = -1000;
+        club.gashouderCeilingMode = 4;
+        club.spotRigBeat = () => 8.25;
+        club.ledShowColor = new BABYLON.Color3(0.9, 0.3, 0.1);
+        club.updateGashouderLEDInstallation();
+        assert.equal(ceilingUploads, 1);
+        club._gashouderLedLastUpdate = -1000;
+        club.updateGashouderLEDInstallation();
+        assert.equal(ceilingUploads, 1, 'identical ceiling LED colors skip redundant GPU buffer uploads');
+
+        // LED wall air-grid generation cache + unchanged RawTexture upload guard
+        let panelReads = 0, wallUploads = 0;
+        const panelColor = { r: 0.4, g: 0.6, b: 0.8 };
+        const panels = Array.from({ length: 72 * 16 }, (_, idx) => ({
+            row: Math.floor(idx / 72),
+            col: idx % 72,
+            material: {
+                get emissiveColor() { panelReads++; return panelColor; }
+            }
+        }));
+        let frameId = 10;
+        const airClub = {
+            scene: { getFrameId: () => frameId },
+            ledWallActive: true,
+            masterIntensity: 1,
+            ledWallLevel: 1,
+            ledCols: 72,
+            ledRows: 16,
+            ledPanels: panels,
+            _ledWallGeneration: 1,
+            _ledWall: {
+                cols: 72, rows: 16, useFloat: true,
+                buffer: new Float32Array(72 * 16 * 4),
+                texture: { update() { wallUploads++; } }
+            }
+        };
+        window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub);
+        assert.equal(panelReads, 1152);
+        frameId = 11; // Render frame advanced, but throttled VR LED wall did not tick
+        window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub);
+        assert.equal(panelReads, 1152, 'skipped VR LED frames reuse the cached 7x3 spatial air grid');
+        airClub._ledWallGeneration = 2;
+        frameId = 12;
+        window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub);
+        assert.equal(panelReads, 2304, 'a new LED wall tick refreshes the spatial air grid');
+
+        window.VRClubAnimationFixtures.prototype._flushLedWall.call(airClub);
+        window.VRClubAnimationFixtures.prototype._flushLedWall.call(airClub);
+        assert.equal(wallUploads, 1, 'unchanged LED wall texels skip RawTexture GPU uploads');
+        panelColor.r = 0.9;
+        window.VRClubAnimationFixtures.prototype._flushLedWall.call(airClub);
+        assert.equal(wallUploads, 2, 'changed LED wall texels upload immediately');
+
+        // Web Audio _setAudioTarget epsilon guard & Quest reflection probe guard
+        const subCtx = vm.createContext({
+            window: {},
+            BABYLON,
+            AudioUtils: { audioX: x => -x },
+            VRClubLifecycle: class {},
+            VRClubUI: class {},
+            log: { info() {}, warn() {}, error() {} }
+        });
+        vm.runInContext(renderingSource, subCtx, { filename: 'js/club/03-rendering.js' });
+        vm.runInContext(audioSource, subCtx, { filename: 'js/club/11-audio.js' });
+        let scheduled = 0;
+        const param = {
+            value: 0,
+            setTargetAtTime(v) { scheduled++; this.value = v; }
+        };
+        subCtx.window.VRClubAudio._setAudioTarget(param, 0.75, 1.0, 0.05);
+        subCtx.window.VRClubAudio._setAudioTarget(param, 0.75001, 1.01, 0.05);
+        assert.equal(scheduled, 1, 'steady AudioParam targets do not flood the automation timeline');
+        subCtx.window.VRClubAudio._setAudioTarget(param, 0.4, 1.02, 0.05);
+        assert.equal(scheduled, 2, 'meaningful AudioParam changes schedule immediately');
+
+        const floorMat = new BABYLON.StandardMaterial('questFloor', scene);
+        const envTex = {};
+        const probeClub = {
+            isQuestBrowser: true,
+            venueId: 'gashouder',
+            engine: { webGLVersion: 2 },
+            scene: { environmentTexture: envTex, meshes: [] },
+            tierSettings: { ssr: true, probeResolution: 16 },
+            floorMesh: { material: floorMat }
+        };
+        const { createFloorReflectionProbe, _rebuildFloorReflectionProbe } = subCtx.window.VRClubRendering.prototype;
+        probeClub.createFloorReflectionProbe = createFloorReflectionProbe;
+        probeClub.createFloorReflectionProbe();
+        assert.equal(probeClub.floorReflectionProbe, undefined, 'Quest skips the unused SSR fallback cube render target');
+        assert.equal(floorMat.reflectionTexture, envTex, 'Quest floor still receives the warehouse environment texture');
+        probeClub.isQuestBrowser = false;
+        probeClub.engine.webGLVersion = 1;
+        probeClub.createFloorReflectionProbe();
+        assert.equal(probeClub.floorReflectionProbe, undefined, 'WebGL1 cannot sample the SSR fallback');
+        probeClub.engine.webGLVersion = 2;
+        probeClub.tierSettings.ssr = false;
+        probeClub.createFloorReflectionProbe();
+        assert.equal(probeClub.floorReflectionProbe, undefined, 'Balanced skips the unused SSR fallback');
+        assert.equal(floorMat.reflectionTexture, envTex);
+        assert.equal(floorMat.environmentIntensity, 0.35);
+
+        probeClub.scene = scene;
+        probeClub.tierSettings.ssr = true;
+        probeClub.ssrPipeline = {};
+        _rebuildFloorReflectionProbe.call(probeClub);
+        const cube = probeClub.floorReflectionProbe.cubeTexture;
+        assert.equal(probeClub.ssrPipeline.environmentTexture, cube, 'switching to an SSR tier binds the fallback cube');
+        assert.equal(probeClub.ssrPipeline.environmentTextureIsProbe, true);
+        assert.equal(cube.refreshRate, BABYLON.RenderTargetTexture.REFRESHRATE_RENDER_ONCE);
+        probeClub.ssrPipeline = null;
+        probeClub.tierSettings.ssr = false;
+        _rebuildFloorReflectionProbe.call(probeClub);
+        assert.equal(probeClub.floorReflectionProbe, null, 'switching back to Balanced drops the probe');
+        assert.equal(scene.reflectionProbes?.length || 0, 0, 'the scene no longer owns the cube target');
+
+        // Projected character shadow steady-frame short-circuit
+        const crowdCtx = vm.createContext({ window: { VRClubAvatars: class {} }, BABYLON });
+        vm.runInContext(crowdSource, crowdCtx, { filename: 'js/club/11-crowd.js' });
+        let shadowUploads = 0, composes = 0;
+        const origCompose = BABYLON.Matrix.ComposeToRef;
+        BABYLON.Matrix.ComposeToRef = function (...args) {
+            composes++;
+            return origCompose.apply(this, args);
+        };
+        try {
+            const shadowClub = {
+                lightsActive: true,
+                masterIntensity: 1,
+                spotlights: [
+                    { beamVisible: true, _rigLevel: 1, _photoPos: { x: -5, y: 10, z: -8 },
+                        _surfaceHit: { surfaceIntersection: { x: -1, z: -6 } } },
+                    { beamVisible: true, _rigLevel: 1, _photoPos: { x: 5, y: 10, z: -8 },
+                        _surfaceHit: { surfaceIntersection: { x: 6, z: -6 } } },
+                    { beamVisible: false, _rigLevel: 1, _photoPos: { x: 0, y: 10, z: -12 } }
+                ],
+                _contactShadows: {
+                    mesh: { isEnabled: () => true, thinInstanceBufferUpdated() { shadowUploads++; } },
+                    entries: [{ x: 0, y: 0.02, z: -6, diameter: 0.85, street: false }],
+                    buffer: new Float32Array(16),
+                    scale: new BABYLON.Vector3(),
+                    translation: new BABYLON.Vector3(),
+                    quat: new BABYLON.Quaternion(),
+                    matrix: new BABYLON.Matrix()
+                }
+            };
+            crowdCtx.window.VRClubCrowd.prototype._updateProjectedCharacterShadows.call(shadowClub);
+            crowdCtx.window.VRClubCrowd.prototype._updateProjectedCharacterShadows.call(shadowClub);
+            assert.equal(composes, 1, 'steady character shadows skip Matrix.ComposeToRef on unchanged frames');
+            assert.equal(shadowUploads, 1);
+            shadowClub.spotlights[0]._surfaceHit.surfaceIntersection.x = 3;
+            crowdCtx.window.VRClubCrowd.prototype._updateProjectedCharacterShadows.call(shadowClub);
+            assert.equal(composes, 2, 'moving spotlight hit recomposes and uploads the shadow decal');
+            assert.equal(shadowUploads, 2);
+        } finally {
+            BABYLON.Matrix.ComposeToRef = origCompose;
+        }
     } finally {
         scene.dispose();
         engine.dispose();

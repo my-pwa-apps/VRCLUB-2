@@ -636,8 +636,7 @@ class VRClubControls extends VRClubAnimationFinish {
 
     aestheticControlValue(control) {
         if (control === 'cycleShowProgram') {
-            const labels = { nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC', gashouder: 'GASHOUDER' };
-            return labels[this.showDirector?.program] || 'NOCTURNE';
+            return ShowDirector.PROGRAM_LABELS[this.showDirector?.program] || 'NOCTURNE';
         }
         if (control === 'toggleReducedShowSmoke') return this.reducedShowSmoke ? 'NORMAL HAZE ONLY' : 'DENSE PASSAGES ALLOWED';
         if (control === 'cycleSheetSpeed') return `${Math.round((this.laserSheetSpeed ?? 1) * 100)}%`;
@@ -654,9 +653,8 @@ class VRClubControls extends VRClubAnimationFinish {
 
     cycleShowProgram() {
         if (!this.guardHostControl('lights')) return false;
-        const programs = this.venueId === 'gashouder'
-            ? ['gashouder', 'nocturne', 'aesthetic']
-            : ['nocturne', 'aesthetic'];
+        const programs = ShowDirector.programsForVenue(this.venueId);
+        if (programs.length < 2) return false;
         const index = programs.indexOf(this.showDirector.program);
         const program = programs[(index + 1 + programs.length) % programs.length];
         this.showDirector.setProgram(program);

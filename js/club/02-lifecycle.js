@@ -805,6 +805,8 @@ class VRClubLifecycle extends VRClubCore {
                         
                         // Apply VR-optimized settings
                         this.applyVRSettings(xrCamera);
+                        // Capture the session's own rate, then request the saved choice (Auto changes nothing).
+                        this._applyVRRefreshRate();
                         this._xrTransitioning = false;
                         log.info('🥽 VR mode activated with optimized settings');
                     }
@@ -1008,6 +1010,8 @@ class VRClubLifecycle extends VRClubCore {
         if (this._disposed) return;
         this._disposeGashouderLookahead?.();
         this.disposeGashouderExperience?.();
+        this._gashouderGPUCrowd?.dispose();
+        this._gashouderGPUCrowd = null;
         this.liveInput?.dispose();
         this.lightingPresets?.dispose();
         this.avatarEditor?.dispose();

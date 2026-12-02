@@ -73,8 +73,10 @@ class VRClubCore {
         }
         this.venueConfig = this.venueId === 'gashouder' ? window.GASHOUDER_VENUE : null;
         this.gashouderCrowdOverride = null;
+        this.gashouderGPUCrowdEnabled = false;
         if (this.venueConfig) {
             try {
+                this.gashouderGPUCrowdEnabled = localStorage.getItem('vrclub.gashouderGPUCrowd') === '1';
                 const savedCrowdCount = localStorage.getItem('vrclub.gashouderCrowdCount');
                 if (savedCrowdCount !== null) {
                     const count = Number(savedCrowdCount);
@@ -401,6 +403,13 @@ class VRClubCore {
         this.vrSeatedMode = VRClubCore.resolveSeatedMode();
         // Opt-in: lower the graphics tier (this session only) when frames keep missing the budget. See js/frameStats.js.
         this.autoQuality = VRClubCore.resolveAutoQuality();
+        if (!this.autoQuality && this.venueId === 'gashouder' && this.isQuestBrowser) {
+            try {
+                if (localStorage.getItem('vrclub.autoQuality') === null) this.autoQuality = true;
+            } catch (_) {
+                this.autoQuality = true;
+            }
+        }
         this.playerEyeHeight = VRClubCore.resolvePlayerEyeHeight();
         // === WHO IS IN THE CLUB ===
         // Each group of characters can be sent home: the dancers on the floor, the bystanders (the guests at the
@@ -794,12 +803,17 @@ class VRClubCore {
             // The XR layer's own `antialias` does not reach this pipeline's offscreen target, so
             // MSAA is set here (see vrSettings.vr.msaaSamples); FXAA then cleans up shader aliasing
             // on the thin rails and truss tubes that MSAA does not reach.
+            const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
             this.renderPipeline.fxaaEnabled = vr.fxaaEnabled;
             this.renderPipeline.bloomEnabled = true; // KEEP bloom - essential for light glow in dark club
             this.renderPipeline.bloomWeight = vr.bloomWeight; // Subtle bloom
             this.renderPipeline.bloomThreshold = vr.bloomThreshold;
-            this.renderPipeline.bloomKernel = this.tierSettings.vrBloomKernel;
-            this.renderPipeline.bloomScale = vr.bloomScale;
+            this.renderPipeline.bloomKernel = gashouderQuest
+                ? Math.min(32, this.tierSettings.vrBloomKernel)
+                : this.tierSettings.vrBloomKernel;
+            this.renderPipeline.bloomScale = gashouderQuest
+                ? Math.min(0.25, vr.bloomScale)
+                : vr.bloomScale;
             this.renderPipeline.samples = VRClubCore.resolveVRMsaaSamples(
                 this.tierSettings.vrMsaaSamples || vr.msaaSamples,
                 this.engine.getCaps().maxMSAASamples,
@@ -944,11 +958,19 @@ class VRClubCore {
 
             const session = this.vrHelper?.baseExperience?.sessionManager?.session;
             if (session && 'updateRenderState' in session) {
+                const targetFoveation = (this.venueId === 'gashouder' && this.isQuestBrowser)
+                    ? Math.max(0.85, this.tierSettings.vrFoveation)
+                    : this.tierSettings.vrFoveation;
                 // Check if XR layer supports foveated rendering
                 const xrLayer = session.renderState.baseLayer;
                 if (xrLayer && 'fixedFoveation' in xrLayer) {
-                    xrLayer.fixedFoveation = this.tierSettings.vrFoveation;
-                    log.info(`⚡ Fixed Foveated Rendering set to ${this.tierSettings.vrFoveation}`);
+                    xrLayer.fixedFoveation = targetFoveation;
+                    log.info(`⚡ Fixed Foveated Rendering set to ${targetFoveation}`);
+                }
+                if (Array.isArray(session.renderState.layers)) {
+                    for (const layer of session.renderState.layers) {
+                        if (layer && 'fixedFoveation' in layer) layer.fixedFoveation = targetFoveation;
+                    }
                 }
             }
         } catch (err) {
@@ -1221,8 +1243,10 @@ class VRClubCore {
     _applyVRQualityTier() {
         const tier = this.tierSettings;
         const vr = this.vrSettings.vr;
+        const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
         if (this.renderPipeline) {
-            this.renderPipeline.bloomKernel = tier.vrBloomKernel;
+            this.renderPipeline.bloomKernel = gashouderQuest ? Math.min(32, tier.vrBloomKernel) : tier.vrBloomKernel;
+            this.renderPipeline.bloomScale = gashouderQuest ? Math.min(0.25, vr.bloomScale) : vr.bloomScale;
             this.renderPipeline.samples = VRClubCore.resolveVRMsaaSamples(
                 tier.vrMsaaSamples || vr.msaaSamples,
                 this.engine.getCaps().maxMSAASamples,
@@ -1233,8 +1257,14 @@ class VRClubCore {
         if (this.dustMotes) this.dustMotes.emitRate = tier.vrDustEmitRate;
 
         const session = this.vrHelper?.baseExperience?.sessionManager?.session;
+        const targetFoveation = gashouderQuest ? Math.max(0.85, tier.vrFoveation) : tier.vrFoveation;
         const xrLayer = session?.renderState?.baseLayer;
-        if (xrLayer && 'fixedFoveation' in xrLayer) xrLayer.fixedFoveation = tier.vrFoveation;
+        if (xrLayer && 'fixedFoveation' in xrLayer) xrLayer.fixedFoveation = targetFoveation;
+        if (Array.isArray(session?.renderState?.layers)) {
+            for (const layer of session.renderState.layers) {
+                if (layer && 'fixedFoveation' in layer) layer.fixedFoveation = targetFoveation;
+            }
+        }
     }
 
     _vrTextureAnisotropy() {
@@ -1360,6 +1390,104 @@ class VRClubCore {
         return true;
     }
 
+    /** The saved headset refresh-rate request in Hz, or null for Auto (whatever the headset starts the session at). */
+    static readVRRefreshRate() {
+        try {
+            const stored = Number(localStorage.getItem('vrclub.vrRefreshRate'));
+            return Number.isFinite(stored) && stored >= 24 && stored <= 240 ? Math.round(stored) : null;
+        } catch (error) {
+            log.warn(`Could not read the VR refresh rate: ${error.message}`);
+            return null;
+        }
+    }
+
+    _xrSession() {
+        return this.vrHelper?.baseExperience?.sessionManager?.session || null;
+    }
+
+    /** Refresh rates the running headset session offers, ascending. Empty outside VR or when it does not say. */
+    vrSupportedRefreshRates() {
+        const rates = this._xrSession()?.supportedFrameRates;
+        if (!rates) return [];
+        return [...new Set(Array.from(rates).filter(Number.isFinite).map(Math.round))].sort((a, b) => a - b);
+    }
+
+    currentVRRefreshRate() {
+        const rate = this._xrSession()?.frameRate;
+        return Number.isFinite(rate) ? Math.round(rate) : null;
+    }
+
+    /** Only while in a session that can change rate and offers a choice. Not tied to the graphics tier. */
+    canUseVRRefreshRate() {
+        const session = this._xrSession();
+        return !!this.isInVRMode && !!session && typeof session.updateTargetFrameRate === 'function' &&
+            this.vrSupportedRefreshRates().length > 1;
+    }
+
+    /** Auto, then each rate the headset offers, then Auto again. The choice is saved and requested at once. */
+    cycleVRRefreshRate() {
+        if (!this.canUseVRRefreshRate()) {
+            this.showErrorMessage('This headset does not offer a choice of refresh rate.');
+            return false;
+        }
+        const options = [null, ...this.vrSupportedRefreshRates()];
+        const next = options[(options.indexOf(VRClubCore.readVRRefreshRate()) + 1) % options.length];
+        try {
+            if (next == null) localStorage.removeItem('vrclub.vrRefreshRate');
+            else localStorage.setItem('vrclub.vrRefreshRate', String(next));
+        } catch (error) {
+            log.warn(`Could not save the VR refresh rate: ${error.message}`);
+            this.showErrorMessage('Could not save the refresh rate on this device.');
+            return false;
+        }
+        this._applyVRRefreshRate({ announce: true });
+        return true;
+    }
+
+    /**
+     * Ask the headset for the saved refresh rate. It is a request: the headset may refuse it or run a different rate,
+     * so the result is read back from the session. Auto returns to the rate the session started at. Calls are chained,
+     * so quick taps cannot overlap two requests.
+     */
+    _applyVRRefreshRate({ announce = false } = {}) {
+        const session = this._xrSession();
+        if (!session || typeof session.updateTargetFrameRate !== 'function') return Promise.resolve(false);
+        if (this._vrBaseRefreshSession !== session) {
+            this._vrBaseRefreshSession = session;
+            this._vrBaseRefreshRate = this.currentVRRefreshRate();
+        }
+        const run = async () => {
+            if (this._xrSession() !== session) return false;
+            const saved = VRClubCore.readVRRefreshRate();
+            const defaultAutoRate = this.venueId === 'gashouder' && this.isQuestBrowser &&
+                this.vrSupportedRefreshRates().includes(72)
+                ? 72
+                : this._vrBaseRefreshRate;
+            const wanted = saved != null && this.vrSupportedRefreshRates().includes(saved) ? saved : defaultAutoRate;
+            if (!Number.isFinite(wanted)) return false;
+            if (this.currentVRRefreshRate() !== wanted) {
+                try {
+                    await session.updateTargetFrameRate(wanted);
+                } catch (error) {
+                    log.warn(`The headset did not accept ${wanted} Hz: ${error && error.message}`);
+                    if (announce) this.showErrorMessage(`The headset did not accept ${wanted} Hz.`);
+                    this._refreshVRQuickMenu?.();
+                    return false;
+                }
+            }
+            const actual = this.currentVRRefreshRate();
+            if (announce) {
+                this.showErrorMessage(saved == null ? `Refresh rate: Auto (${actual} Hz).`
+                    : actual === saved ? `Refresh rate ${actual} Hz.`
+                        : `Requested ${saved} Hz; the headset is using ${actual} Hz.`);
+            }
+            this._refreshVRQuickMenu?.();
+            return true;
+        };
+        this._vrRefreshChain = (this._vrRefreshChain || Promise.resolve()).then(run, run);
+        return this._vrRefreshChain;
+    }
+
     getDesktopRenderScale() {
         return this.isQuestBrowser ? 1.0 : this.tierSettings.renderScale;
     }
@@ -1422,6 +1550,8 @@ class VRClubCore {
         return {
             mode: this.isInVRMode ? 'xr' : 'desktop',
             tier: this.graphicsTier,
+            refreshHz: this.isInVRMode ? this.currentVRRefreshRate() : null,
+            requestedRefreshHz: VRClubCore.readVRRefreshRate(),
             time: this._frameStats ? this._frameStats.summary(this.frameBudgetMs()) : null,
             drawCalls: this.drawCallsPerFrame || 0,
             activeMeshes: scene ? scene.getActiveMeshes().length : 0,

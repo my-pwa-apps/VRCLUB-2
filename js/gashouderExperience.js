@@ -7,12 +7,36 @@
         precision mediump float;
         varying vec2 vUV;
         uniform sampler2D textureSampler;
+        uniform float uTime;
         void main(void) {
-            vec4 source = texture2D(textureSampler, vUV);
-            float edge = smoothstep(0.30, 0.72, length(vUV - vec2(0.5)));
-            float pattern = 0.5 + 0.5 * cos((vUV.x + vUV.y) * 55.0);
-            vec3 tint = source.rgb * vec3(1.025, 0.985, 1.035) * (1.0 + edge * pattern * 0.006);
-            gl_FragColor = vec4(mix(source.rgb, tint, 0.45), source.a);
+            vec2 centre = vec2(0.5) + vec2(
+                0.0055 * sin(uTime * 0.61) + 0.0025 * cos(uTime * 1.13),
+                0.0045 * cos(uTime * 0.53) + 0.0020 * sin(uTime * 0.97)
+            );
+            vec2 rel = vUV - centre;
+            float dist = length(rel);
+            float edge = smoothstep(0.06, 0.62, dist);
+            float sway = (0.018 * sin(uTime * 0.72) + 0.008 * sin(uTime * 1.27))
+                + edge * 0.032 * sin(uTime * 0.88 - dist * 4.5);
+            float cs = cos(sway), sn = sin(sway);
+            vec2 turned = vec2(rel.x * cs - rel.y * sn, rel.x * sn + rel.y * cs);
+            float breath = 1.0 - 0.016 * edge * (0.5 + 0.5 * sin(uTime * 0.95));
+            vec2 wave = vec2(
+                sin(turned.y * 15.0 + uTime * 1.45) + 0.5 * cos(turned.x * 9.0 - uTime * 0.9),
+                cos(turned.x * 13.0 - uTime * 1.25) + 0.5 * sin(turned.y * 10.0 + uTime * 0.8)
+            ) * (0.0022 + 0.0065 * edge);
+            vec2 warped = clamp(centre + turned * breath + wave, vec2(0.002), vec2(0.998));
+            vec2 chroma = (dist > 0.0001 ? rel / dist : vec2(1.0, 0.0))
+                * edge * (0.0042 + 0.0022 * sin(uTime * 1.05));
+            vec4 base = texture2D(textureSampler, warped);
+            float rChan = texture2D(textureSampler, clamp(warped + chroma, vec2(0.002), vec2(0.998))).r;
+            float bChan = texture2D(textureSampler, clamp(warped - chroma, vec2(0.002), vec2(0.998))).b;
+            vec3 shifted = vec3(rChan, base.g, bChan);
+            float pattern = 0.5 + 0.5 * cos((warped.x + warped.y) * 20.0 + sin(uTime * 0.7) * 1.8);
+            float luminance = dot(shifted, vec3(0.2126, 0.7152, 0.0722));
+            vec3 tint = mix(vec3(1.0, 0.68, 0.93), vec3(0.64, 0.94, 1.0), edge * pattern);
+            vec3 colour = mix(shifted, vec3(luminance), 0.14) * tint;
+            gl_FragColor = vec4(colour, base.a);
         }
     `;
 
@@ -37,7 +61,7 @@
             ctx.fillText('SIMULATED EFFECT', 256, 91);
             ctx.fillStyle = '#a7d6d3'; ctx.font = '32px sans-serif';
             ctx.fillText('SELECT FOR DETAILS', 256, 167);
-            texture.update(false);
+            texture.update();
             const cardMaterial = this.materialFactory.createPBRMaterial('gashouderExperienceCard', {
                 baseColor: [0, 0, 0], metallic: 0, roughness: 1
             }, false);
@@ -93,8 +117,18 @@
                 state.pass = null;
             }
             BABYLON.Effect.ShadersStore[`${SHADER}PixelShader`] = FRAGMENT;
+            if (!Number.isFinite(state.startedAt)) {
+                state.startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            }
             state.camera = camera;
-            state.pass = new BABYLON.PostProcess('gashouderPersonalEffect', SHADER, null, null, 1, camera);
+            state.pass = new BABYLON.PostProcess('gashouderPersonalEffect', SHADER, ['uTime'], null, 1, camera);
+            state.pass.onApply = effect => {
+                const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                const elapsed = Number.isFinite(state.timeOverride)
+                    ? state.timeOverride
+                    : Math.max(0, (now - state.startedAt) / 1000);
+                effect.setFloat('uTime', elapsed);
+            };
         },
 
         _gashouderExperienceAudio() {

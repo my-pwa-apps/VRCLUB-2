@@ -148,6 +148,7 @@
                 const level = Math.max(0, Math.min(1, this.getCrowdAmbienceLevel?.() ?? 1)) * 0.045;
                 gain.gain.setValueAtTime(level, ctx.currentTime);
                 gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+                panner.panningModel = 'HRTF';
                 panner.distanceModel = 'inverse'; panner.refDistance = 0.5; panner.maxDistance = 12; panner.rolloffFactor = 2;
                 AudioUtils.setPannerPosition(panner, event.x, event.y, event.z);
                 source.connect(gain); gain.connect(panner); panner.connect(ctx.destination);

@@ -130,6 +130,7 @@ class VRClubAvatars extends window.VRClubAudio {
         // doNotInstantiate: these are skinned meshes, so each dancer needs its own
         // skeleton and animation group to move independently. cloneMaterials stays
         // false so the whole crowd still shares one set of materials and textures.
+        // Gashouder's optional background GPU batches take over only after this ordinary actor is ready.
         const entry = container.instantiateModelsToScene(
             nodeName => `${name}_${nodeName}`,
             false,
@@ -769,6 +770,10 @@ class VRClubAvatars extends window.VRClubAudio {
         return this._uploadedAvatarSharing().status();
     }
 
+    setEventAvatarSharing(enabled) {
+        return this._uploadedAvatarSharing().setEventEnabled(enabled);
+    }
+
     _customAvatarCache() {
         if (!this._fallbackAvatarCache && typeof IndexedDBAssetCache !== 'undefined') {
             this._fallbackAvatarCache = new IndexedDBAssetCache({
@@ -994,8 +999,8 @@ class VRClubAvatars extends window.VRClubAudio {
     // ───────────────────────── the DJ, performing ─────────────────────────
     //
     // The DJ files carry one idle clip. A performing DJ is an AvatarRig (the player-body driver) whose pose comes from
-    // DJPerformer every frame: mixing, cueing in the headphones, looking at the crowd, hands up on a drop, pointing at a
-    // visitor, nodding and bouncing on the beat. If the rig cannot drive the file, the idle clip stays (the caller).
+    // DJPerformer every frame: mixing, cueing in the headphones, looking at the crowd, hands up on a drop,
+    // nodding and bouncing on the beat. If the rig cannot drive the file, the idle clip stays (the caller).
 
     /** The controller on the DJ table, measured from the scene, with the numbers it had when this was written as fallback. */
     _djDesk() {
@@ -1043,7 +1048,7 @@ class VRClubAvatars extends window.VRClubAudio {
         if (typeof AvatarRig === 'undefined' || typeof DJPerformer === 'undefined') return null;
         // Eyes ~93% of the standing height (the height includes hair and headphones).
         const eyeHeight = look.height * 0.93;
-        const rig = new AvatarRig(this, container, { eyeHeight, allowCustomSkeleton: !!look.personal, djPointing: true });
+        const rig = new AvatarRig(this, container, { eyeHeight, allowCustomSkeleton: !!look.personal });
         if (!rig.ok) { rig.dispose(); return null; }
         if (look.personal) window.CustomAvatarAppearance.apply(rig, this.getCustomAvatarAppearance());
         rig.root.name = 'djPerformer';
@@ -1052,7 +1057,7 @@ class VRClubAvatars extends window.VRClubAudio {
         // The venue supplies the standing surface height; the old idle DJ stood too far back to reach the controls.
         const groundY = desk.groundY ?? 0.5;
         const performer = new DJPerformer({ x: desk.cx, z: desk.near - 0.18, groundY, eyeHeight, desk });
-        rig.update(1 / 60, performer.update(1 / 60, { hasAudio: false }, null));
+        rig.update(1 / 60, performer.update(1 / 60, { hasAudio: false }));
         const npc = {
             name: 'djPerformer', root: rig.root, meshes: rig.meshes, animations: [], baseSpeed: 1,
             reactsToBeat: false, homeYaw: null, avoidYaw: 0
@@ -1066,13 +1071,12 @@ class VRClubAvatars extends window.VRClubAudio {
         npc.characterSourceId = `dj-${this._djWanted || this._initialDJId()}`;
         this._djPerformer = performer;
         this._djMusic = { hasAudio: false, beatPhase: 0, bar: 0, energy: 0, drop: false, bpm: 120 };
-        this._djVisitors = [];
         this._djLastSetPiece = null;
         this._djLastMovement = null;
         return { dispose: () => { rig.dispose(); if (this._djRig === rig) { this._djRig = null; this._djPerformer = null; } } };
     }
 
-    /** Per frame: tell the DJ where the music is and who is near, then pose the rig. */
+    /** Per frame: pose the DJ rig from the music. */
     _updateDJ(dt, audioData) {
         const rig = this._djRig, performer = this._djPerformer;
         if (!this.performingAsDJ && (!rig || !rig.ok || !performer || !rig.root || !rig.root.isEnabled())) return;
@@ -1119,24 +1123,6 @@ class VRClubAvatars extends window.VRClubAudio {
                 music.energy = 0.55 * localPresence;
             }
         }
-        // Who might walk up to the booth: this guest, and the other people in the room.
-        const visitors = this._djVisitors || (this._djVisitors = []);
-        visitors.length = 0;
-        const cam = this._playerCamera();
-        const pos = cam && (cam.globalPosition || cam.position);
-        if (pos && !this.performingAsDJ) {
-            const me = this._djMe || (this._djMe = { x: 0, z: 0, id: 'me' });
-            me.x = pos.x; me.z = pos.z;
-            visitors.push(me);
-        }
-        if (this.avatarManager && this.avatarManager.remotes) {
-            for (const peer of this.avatarManager.remotes.values()) {
-                if (!peer.root || peer.hidden) continue;
-                const v = peer._djVisitor || (peer._djVisitor = { x: 0, z: 0, id: peer.id });
-                v.x = peer.root.position.x; v.z = peer.root.position.z;
-                visitors.push(v);
-            }
-        }
         if (this.performingAsDJ && typeof DJPerformer !== 'undefined') {
             const desk = this._djDesk();
             const eyeHeight = this._shownBodyEye ? this._shownBodyEye() : 1.7;
@@ -1151,12 +1137,12 @@ class VRClubAvatars extends window.VRClubAudio {
             if (!this._djMusic) {
                 this._djMusic = { hasAudio: false, beatPhase: 0, bar: 0, energy: 0, drop: false, bpm: 120 };
             }
-            this._selfDJPose = this._selfDJPerformer.update(dt, music, visitors);
+            this._selfDJPose = this._selfDJPerformer.update(dt, music);
             if (typeof this._updateMirrorDouble === 'function') this._updateMirrorDouble(dt);
             return;
         }
         if (!rig || !rig.ok || !performer || !rig.root || !rig.root.isEnabled()) return;
-        rig.update(dt, performer.update(dt, music, visitors));
+        rig.update(dt, performer.update(dt, music));
     }
 
     /**
@@ -1178,9 +1164,10 @@ class VRClubAvatars extends window.VRClubAudio {
                 this._djMusic = { hasAudio: false, beatPhase: 0, bar: 0, energy: 0, drop: false, bpm: 120 };
             }
             if (this._selfDJPerformer) {
-                this._selfDJPose = this._selfDJPerformer.update(1 / 60, this._djMusic, null);
+                this._selfDJPose = this._selfDJPerformer.update(1 / 60, this._djMusic);
             }
             if (typeof this._syncMirrorDouble === 'function') this._syncMirrorDouble();
+            this._syncPerformingSelfVisibility();
             this._applyDJVisibility();
             if (options.moveCamera !== false) this._showPerformingDJView();
         } else {
@@ -1190,14 +1177,45 @@ class VRClubAvatars extends window.VRClubAudio {
             } else if (this._localRig && this._localRig.headMeshes) {
                 this._localRig.headMeshes.forEach(m => { m.isVisible = false; });
             }
+            this._syncPerformingSelfVisibility();
             if (typeof this._syncMirrorDouble === 'function') this._syncMirrorDouble();
             this._applyDJVisibility();
         }
         return next;
     }
 
+    _syncPerformingSelfVisibility() {
+        const hidden = !!this.performingAsDJ;
+        if (!hidden && !this._performingSelfLayerMasks) return;
+        const masks = this._performingSelfLayerMasks || (this._performingSelfLayerMasks = new WeakMap());
+        this._setPerformingSelfMeshVisibility(this._localRig?.meshes, masks, hidden);
+        this._setPerformingSelfMeshVisibility(this._mirrorDouble?.meshes, masks, hidden);
+        if (!hidden) this._performingSelfLayerMasks = null;
+    }
+
+    _setPerformingSelfMeshVisibility(meshes, masks, hidden) {
+        if (!meshes) return;
+        for (let i = 0; i < meshes.length; i++) {
+            const mesh = meshes[i];
+            if (hidden) {
+                if (!masks.has(mesh)) masks.set(mesh, mesh.layerMask);
+                mesh.layerMask = 0;
+            } else if (masks.has(mesh)) {
+                mesh.layerMask = masks.get(mesh);
+                masks.delete(mesh);
+            }
+        }
+    }
+
     _showPerformingDJView() {
-        if (this.performingAsDJ && !this.isInVRMode && this.camera) this.moveCameraToPreset('djBooth');
+        if (!this.performingAsDJ || this.isInVRMode || !this.camera) return;
+        this.moveCameraToPreset('djBooth');
+        if (this.venueId === 'gashouder' && this._selfDJPose) {
+            const pose = this._selfDJPose;
+            this.camera.position.set(pose.x, pose.groundY + this._shownBodyEye(), pose.z);
+            this.camera.setTarget(new BABYLON.Vector3(pose.x, 2.7, -12));
+            this._walkLevel = pose.groundY;
+        }
     }
 
     _playerCamera() {
@@ -1299,6 +1317,7 @@ class VRClubAvatars extends window.VRClubAudio {
         const eye = this._easedBodyEyeHeight(dt);
         // Every body needs this, so it cannot live in the mannequin's own update (a character body used to stay on the couch).
         this._releaseSeatWhenAway();
+        this._syncPerformingSelfVisibility();
         const rig = this._localRig;
         if (!rig || !rig.ok) return;
         // When the player has a character (the one in the mirror), THAT is their body: the procedural mannequin stays hidden

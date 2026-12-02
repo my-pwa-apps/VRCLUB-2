@@ -23,12 +23,16 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 function load() {
     const sandbox = {
         console, performance, URL, TextDecoder, TextEncoder, Blob, ArrayBuffer, Uint8Array, Float32Array, DataView,
+        addEventListener() {}, removeEventListener() {},
         Promise, Map, Set, Math, JSON, Date, setTimeout, clearTimeout, setInterval, clearInterval,
         atob: s => Buffer.from(s, 'base64').toString('binary'),
         btoa: s => Buffer.from(s, 'binary').toString('base64')
     };
     sandbox.window = sandbox; sandbox.self = sandbox; sandbox.globalThis = sandbox;
-    sandbox.document = { createElement: () => ({ getContext: () => null, style: {} }), addEventListener() {} };
+    sandbox.document = {
+        createElement: () => ({ getContext: () => null, style: {} }),
+        addEventListener() {}, removeEventListener() {}
+    };
     sandbox.navigator = { userAgent: 'node' };
     vm.createContext(sandbox);
     vm.runInContext(readFileSync(join(ROOT, 'js/vendor/babylon.js'), 'utf8'), sandbox, { filename: 'babylon.js' });
@@ -41,12 +45,12 @@ function load() {
 }
 
 /** The shipped configure + pose methods, on real TransformNodes at the real mount points. */
-function makeSheets(sb, { motion, speed }) {
+function makeSheets(sb, { motion, speed, gashouder = false }) {
     const B = sb.BABYLON;
     const scene = new B.Scene(new B.NullEngine());
     const mount = x => {
         const housing = new B.TransformNode(`housing${x}`, scene);
-        housing.position.set(x, 7.55, -16);
+        housing.position.set(x, gashouder ? 9.5 : 7.55, gashouder ? -15.2 : -16);
         return { housing, aperture: { material: { emissiveColor: null } } };
     };
     const effects = sb.window.VRClubEffects.prototype;
@@ -60,11 +64,65 @@ function makeSheets(sb, { motion, speed }) {
         laserSheet: fan(), laserSheetHaze: fan(), _laserSheetFanB: { sheet: fan(), haze: fan() },
         _poseLaserSheet: core._poseLaserSheet
     });
+    if (gashouder) {
+        club.gashouderLighting = {
+            laserSheetPositions: [-10, 10].map(x => ({ x, y: 9.5, z: -15.2, yaw: Math.atan2(-x, 15.2) }))
+        };
+        club._laserSheetMounts = { ceilingLeft: mount(-10), ceilingRight: mount(10) };
+    }
     club.laserSheetSource = club._laserSheetMounts.ceilingLeft.housing;
     club.laserAperture = club._laserSheetMounts.ceilingLeft.aperture;
     club.configureLaserSheetVariant();
     return club;
 }
+
+test('Gashouder sheets visibly pan and tilt slowly at every refresh rate and projector origin', () => {
+    const sb = load(), B = sb.BABYLON;
+    for (const motion of ['vertical', 'lateral']) {
+        for (const origin of ['both', 'ceilingLeft', 'ceilingRight']) {
+            let reference = null;
+            for (const hz of [30, 72, 120]) {
+                const club = makeSheets(sb, { motion, speed: 2, gashouder: true });
+                club.laserSheetOrigin = origin;
+                club.configureLaserSheetVariant();
+                const mounts = origin === 'both'
+                    ? Object.values(club._laserSheetMounts) : [club._laserSheetMounts[origin]];
+                const samples = mounts.map(() => ({
+                    minPitch: Infinity, maxPitch: -Infinity, minYaw: Infinity, maxYaw: -Infinity,
+                    previous: null, maxSpeed: 0
+                }));
+                for (let frame = 0; frame <= 90 * hz; frame++) {
+                    club._poseLaserSheet(frame / hz);
+                    mounts.forEach(({ housing }, index) => {
+                        const sample = samples[index];
+                        sample.minPitch = Math.min(sample.minPitch, housing.rotation.x);
+                        sample.maxPitch = Math.max(sample.maxPitch, housing.rotation.x);
+                        sample.minYaw = Math.min(sample.minYaw, housing.rotation.y);
+                        sample.maxYaw = Math.max(sample.maxYaw, housing.rotation.y);
+                        housing.computeWorldMatrix(true);
+                        const point = B.Vector3.TransformCoordinates(new B.Vector3(0, 0, 40), housing.getWorldMatrix());
+                        if (sample.previous) sample.maxSpeed = Math.max(sample.maxSpeed,
+                            B.Vector3.Distance(point, sample.previous) * hz);
+                        sample.previous = point;
+                    });
+                }
+                for (const sample of samples) {
+                    const label = `${motion}, ${origin}, ${hz} Hz`;
+                    assert.ok(sample.maxPitch - sample.minPitch > 0.14, `${label}: visible up/down sweep`);
+                    assert.ok(sample.maxYaw - sample.minYaw > 0.22, `${label}: visible side-to-side pan`);
+                    assert.ok(sample.maxSpeed < 1.5, `${label}: slow motion even 40 m from the projector`);
+                }
+                const final = mounts.flatMap(({ housing }) => [housing.rotation.x, housing.rotation.y]);
+                if (reference) final.forEach((value, i) => assert.ok(Math.abs(value - reference[i]) < 1e-8,
+                    `${motion}, ${origin}: refresh rate must not alter the pose`));
+                else reference = final;
+                const scene = mounts[0].housing.getScene(), engine = scene.getEngine();
+                scene.dispose();
+                engine.dispose();
+            }
+        }
+    }
+});
 
 /** Where the two fans' planes cross, on the plane z = zq (x across, y up); null if they do not. */
 function crossingAt(club, zq) {

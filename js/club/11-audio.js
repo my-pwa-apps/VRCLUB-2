@@ -17,7 +17,18 @@ function _paListenerZones(x, y, z, venueId) {
     _paZoneScratch.cover = 0;
     _paZoneScratch.onDeck = 0;
     _paZoneScratch.shelf = 0;
-    if (venueId === 'gashouder') return _paZoneScratch;
+    if (venueId === 'gashouder') {
+        // Under the 1.8 m event stage the open-fronted steel deck is between the listener and the flown PA. The
+        // front is open, so this is a partial cover (an estimate, never measured), eased in over 1.5 m inside the edge.
+        const stage = typeof window !== 'undefined' && window.GASHOUDER_VENUE && window.GASHOUDER_VENUE.stage;
+        if (stage && y < stage.height - 0.05) {
+            const inside = Math.min(
+                stage.width / 2 - Math.abs(x - stage.x),
+                stage.depth / 2 - Math.abs(z - stage.z));
+            if (inside > 0) _paZoneScratch.cover = 0.6 * Math.min(1, inside / 1.5);
+        }
+        return _paZoneScratch;
+    }
     const mezz = typeof window !== 'undefined' ? window.MezzanineLayout : null;
     if (mezz && mezz.paZones) mezz.paZones(x, y, z, _paZoneScratch);
     const bar = typeof window !== 'undefined' && window.VenueLayout && window.VenueLayout.bar;
@@ -40,6 +51,68 @@ class VRClubAudio extends VRClubUI {
     static GASHOUDER_LOOKAHEAD_RATE = 4;
     static GASHOUDER_LOOKAHEAD_SAMPLE_MS = 100;
     static GASHOUDER_LOOKAHEAD_HISTORY_SECONDS = 240;
+
+    /** How the music stream reaches the listener: the full room, the room without its delays and echoes, or the stream itself. */
+    static SOUND_MODES = Object.freeze(['realistic', 'comfortable', 'stream']);
+    static SOUND_MODE_KEY = 'vrclub.soundMode';
+
+    getSoundMode() {
+        if (this._soundMode) return this._soundMode;
+        let stored = null;
+        try { stored = localStorage.getItem(VRClubAudio.SOUND_MODE_KEY); } catch (_) { /* private browsing or a stub */ }
+        this._soundMode = VRClubAudio.SOUND_MODES.includes(stored) ? stored : 'realistic';
+        return this._soundMode;
+    }
+
+    /** Personal and never host-gated: it only changes how this device plays the music it already receives. */
+    setSoundMode(mode) {
+        if (!VRClubAudio.SOUND_MODES.includes(mode)) return this.getSoundMode();
+        const changed = mode !== this.getSoundMode();
+        this._soundMode = mode;
+        try {
+            if (mode === 'realistic') localStorage.removeItem(VRClubAudio.SOUND_MODE_KEY);
+            else localStorage.setItem(VRClubAudio.SOUND_MODE_KEY, mode);
+        } catch (error) {
+            log.warn(`Could not save the music sound mode: ${error.message}`);
+            if (this.showErrorMessage) this.showErrorMessage('Music sound changed for this session only; storage is unavailable.');
+        }
+        this._applySoundMode();
+        for (const listener of [...(this._soundModeListeners || [])]) listener(mode);
+        if (changed && this.showErrorMessage) {
+            this.showErrorMessage(mode === 'stream' ? 'Music sound: audio stream, no room and no delay.'
+                : mode === 'comfortable' ? 'Music sound: comfortable, less delay and echo.' : 'Music sound: realistic.');
+        }
+        return mode;
+    }
+
+    cycleSoundMode() {
+        const modes = VRClubAudio.SOUND_MODES;
+        return this.setSoundMode(modes[(modes.indexOf(this.getSoundMode()) + 1) % modes.length]);
+    }
+
+    /** Call `listener(mode)` after every change; returns the function that stops it. */
+    onSoundModeChange(listener) {
+        (this._soundModeListeners = this._soundModeListeners || []).push(listener);
+        return () => { this._soundModeListeners = (this._soundModeListeners || []).filter(item => item !== listener); };
+    }
+
+    /**
+     * The music has two parallel feeds: `spatialInput` (the room: PA stacks, reflections, reverb) and `streamInput`
+     * (straight to the output stage, in stereo, skipping the compressor and its lookahead). Exactly one is open.
+     * A short fade, not a cut, so switching does not click. Realistic and Comfortable share the room feed; Comfortable
+     * differs only in the per-frame room settings (see _updateRoomPropagation).
+     */
+    _applySoundMode(snap = false) {
+        const ctx = this.audioContext;
+        if (!ctx || !this.spatialInput || !this.streamInput) return;
+        const stream = this.getSoundMode() === 'stream';
+        const write = (node, value) => {
+            if (snap || !node.gain.setTargetAtTime) node.gain.value = value;
+            else node.gain.setTargetAtTime(value, ctx.currentTime, 0.04);
+        };
+        write(this.spatialInput, stream ? 0 : 1);
+        write(this.streamInput, stream ? 1 : 0);
+    }
 
     _ensureAudioContext() {
         if (!this.audioContext) {
@@ -149,6 +222,10 @@ class VRClubAudio extends VRClubUI {
                     this.pannerRearRight = makeRearPanner(10, 11.85, -0.35);
                 }
 
+                // 2a'. Propagation delay per PA stack. Web Audio's panner applies level and direction but no travel
+                // time, so each stack gets a delay (updated per frame in _updatePropagation) holding its arrival
+                // time relative to the nearest stack. Absent in stubs lacking createDelay or RoomAcoustics.
+                this._buildPaStackDelays(paPositions);
                 // 2b. Nearfield DJ Booth Studio Monitors (Yamaha HS8 pair behind the mixer, aimed at the DJ)
                 // The main PA arrays sit out on the truss aimed at the dance floor (+z), so a DJ on the booth riser
                 // is behind their cones. Nearfield monitors aimed back at the operator (-z, inward) provide tight,
@@ -255,6 +332,11 @@ class VRClubAudio extends VRClubUI {
                 this.audioCompressor.connect(this.voiceDuckGain);
                 this.voiceDuckGain.connect(this.audioMasterGain);
                 this.audioMasterGain.connect(this.audioContext.destination);
+
+                // The music's two feeds (room, or straight to the output stage), then the room's extras.
+                this._buildSoundModePaths();
+                // Voice reverb send, spatialised early reflections and footfalls (all feed the buses above).
+                this._buildRoomAcoustics();
             } catch (err) {
                 // Graceful fallback if spatial nodes or compressor are unavailable
                 log.warn('🎚️ Spatial acoustics chain unavailable, using direct routing:', err);
@@ -276,17 +358,26 @@ class VRClubAudio extends VRClubUI {
     }
 
     /**
-     * Synthesise a concrete-warehouse impulse response.
+     * Synthesise the room's impulse response.
      *
-     * Shipping a real IR .wav would be another ~200 KB download on the critical path,
-     * and the room is a simple box, so the response is generated instead: a set of
-     * discrete early reflections (parallel walls at 25 m x 16 m x 10 m) layered over an
-     * exponentially decaying noise tail with the high end rolled off, which is what
-     * makes a real room sound like concrete rather than like a plate.
+     * Shipping a real IR .wav would be another ~200 KB download on the critical path, so the response is generated.
+     * With RoomAcoustics it is deterministic and venue-specific: three bands (low, mid, high) with their own decay times
+     * over a short pre-delay, so the top end dies first. Without it (isolated stubs) the original single-band
+     * concrete-warehouse tail below is used.
      */
     _createRoomImpulseResponse() {
         const ctx = this.audioContext;
         const rate = ctx.sampleRate;
+        const acoustics = typeof window !== 'undefined' ? window.RoomAcoustics : null;
+        if (acoustics) {
+            const profile = acoustics.roomProfile(this.venueId);
+            const length = Math.floor(rate * profile.lengthSeconds);
+            const buffer = ctx.createBuffer(2, length, rate);
+            for (let channel = 0; channel < 2; channel++) {
+                acoustics.fillImpulseResponse(buffer.getChannelData(channel), rate, profile, channel);
+            }
+            return buffer;
+        }
         const seconds = 1.9;                 // RT60 of a hard-surfaced small warehouse
         const length = Math.floor(rate * seconds);
         const ir = ctx.createBuffer(2, length, rate);
@@ -320,6 +411,350 @@ class VRClubAudio extends VRClubUI {
         }
 
         return ir;
+    }
+
+    /** Delay nodes (one per PA stack) holding each stack's arrival time relative to the nearest stack. */
+    _buildSoundModePaths() {
+        const ctx = this.audioContext;
+        this.spatialInput = null;
+        this.streamInput = null;
+        if (!this.paMonoInput || !this.voiceDuckGain) return;
+        this.spatialInput = ctx.createGain();
+        this.spatialInput.gain.value = 1;
+        this.spatialInput.connect(this.paMonoInput);
+        // Straight to the ducking stage: no panner, delay, reflection, reverb, occlusion or compressor on the way.
+        this.streamInput = ctx.createGain();
+        this.streamInput.gain.value = 0;
+        this.streamInput.connect(this.voiceDuckGain);
+        this._applySoundMode(true);
+    }
+
+    /** Delay nodes (one per PA stack) holding each stack's arrival time relative to the nearest stack. */
+    _buildPaStackDelays(paPositions) {
+        this._paStackDelays = null;
+        this._paStackPoints = null;
+        this._paSource = null;
+        const ctx = this.audioContext;
+        if (typeof window === 'undefined' || !window.RoomAcoustics || typeof ctx.createDelay !== 'function') return;
+        const stacks = [
+            { key: 'left', point: paPositions.left },
+            { key: 'right', point: paPositions.right }
+        ];
+        if (this.pannerRearLeft && this.pannerRearRight && window.GASHOUDER_VENUE) {
+            const rearY = window.GASHOUDER_VENUE.rig.centreY;
+            stacks.push({ key: 'rearLeft', point: { x: -10, y: rearY, z: 11.85 } });
+            stacks.push({ key: 'rearRight', point: { x: 10, y: rearY, z: 11.85 } });
+        }
+        this._paStackDelays = stacks.map(stack => {
+            const node = ctx.createDelay(0.3);
+            node.delayTime.value = 0;
+            return { key: stack.key, node, current: 0 };
+        });
+        this._paStackPoints = stacks.map(stack => stack.point);
+        this._paSource = { x: 0, y: paPositions.left.y, z: paPositions.left.z };
+        // The rear stacks' fixed 28 ms alignment delay joins the same glide as the propagation delays.
+        this._rearAlign = this.rearDelayNode ? { node: this.rearDelayNode, current: this.rearDelayNode.delayTime.value } : null;
+    }
+
+    _paStackDelayNode(key) {
+        const stack = this._paStackDelays && this._paStackDelays.find(item => item.key === key);
+        return stack ? stack.node : null;
+    }
+
+    /** Voice reverb send, spatialised early reflections of the PA, and the pooled footfall voices. */
+    _buildRoomAcoustics() {
+        const ctx = this.audioContext;
+        const acoustics = typeof window !== 'undefined' ? window.RoomAcoustics : null;
+        if (!acoustics) return;
+        const busIn = this.occlusionFilter || this.audioCompressor;
+
+        // Remote voices send a little of themselves into the room's convolver (AvatarManager.attachVoice).
+        if (this.roomConvolver) {
+            this.voiceReverbSend = ctx.createGain();
+            this.voiceReverbSend.gain.value = 1;
+            this.voiceReverbSend.connect(this.roomConvolver);
+        }
+
+        // Early reflections: each is the PA heard from the mirror image of its position in one surface, a little
+        // later and duller than the direct sound. Image positions are fixed in the world; only the delay depends
+        // on the listener, so no per-frame geometry beyond a few distances.
+        this._earlyReflections = null;
+        try {
+            if (this._paSource && this.roomInterior && typeof ctx.createDelay === 'function' && busIn) {
+                const plan = acoustics.earlyReflectionPlan(this.venueId, this.roomInterior, this._paSource);
+                if (plan.length) {
+                    this.erFilter = ctx.createBiquadFilter();
+                    this.erFilter.type = 'lowpass';
+                    this.erFilter.frequency.value = 5500;
+                    this._earlyReflections = plan.map(point => {
+                        const delay = ctx.createDelay(0.3);
+                        delay.delayTime.value = 0;
+                        const gain = ctx.createGain();
+                        gain.gain.value = 0;
+                        const panner = ctx.createPanner();
+                        panner.panningModel = 'HRTF';
+                        panner.distanceModel = 'inverse';
+                        panner.refDistance = 4;
+                        panner.maxDistance = 90;
+                        panner.rolloffFactor = 0.65;
+                        AudioUtils.setPannerPosition(panner, point.x, point.y, point.z);
+                        this.erFilter.connect(delay);
+                        delay.connect(gain);
+                        gain.connect(panner);
+                        panner.connect(busIn);
+                        return { name: point.name, x: point.x, y: point.y, z: point.z, reflect: point.reflect, delay, gain, current: 0 };
+                    });
+                }
+            }
+        } catch (err) {
+            log.warn('🎚️ Early reflections unavailable:', err);
+            this._earlyReflections = null;
+        }
+
+        // Footfalls: two short buffers and four HRTF voices reused round-robin.
+        this._foley = null;
+        try {
+            if (busIn && typeof ctx.createBufferSource === 'function') {
+                const rate = ctx.sampleRate;
+                const length = Math.max(64, Math.floor(rate * 0.16));
+                const buffers = {};
+                for (const [kind, seed] of [['dance', 0xD4C3], ['step', 0x57E9]]) {
+                    const buffer = ctx.createBuffer(1, length, rate);
+                    acoustics.fillFoley(buffer.getChannelData(0), rate, kind, seed);
+                    buffers[kind] = buffer;
+                }
+                const bus = ctx.createGain();
+                bus.gain.value = 0;
+                bus.connect(busIn);
+                const voices = [];
+                for (let i = 0; i < 4; i++) {
+                    const panner = ctx.createPanner();
+                    panner.panningModel = 'HRTF';
+                    panner.distanceModel = 'inverse';
+                    panner.refDistance = 1.5;
+                    panner.maxDistance = 30;
+                    panner.rolloffFactor = 1.3;
+                    panner.connect(bus);
+                    voices.push(panner);
+                }
+                this._foley = { buffers, bus, voices, next: 0, beat: null, cursor: 0 };
+            }
+        } catch (err) {
+            log.warn('🎚️ Footfall sounds unavailable:', err);
+            this._foley = null;
+        }
+    }
+
+    /** Connect/disconnect the early-reflection feed (it is switched off on the Balanced tier). */
+    _syncEarlyReflectionFeed(wanted) {
+        if (!this._earlyReflections || !this.erFilter || !this.airAbsorptionFilter || !this.audioSource) return;
+        if (this._erFed === wanted) return;
+        try {
+            if (wanted) this.airAbsorptionFilter.connect(this.erFilter);
+            else if (typeof this.airAbsorptionFilter.disconnect === 'function') this.airAbsorptionFilter.disconnect(this.erFilter);
+            else return;
+            this._erFed = wanted;
+        } catch (_) { /* never fed yet */ }
+    }
+
+    /** The acoustic situation (zone amounts) at a point: the same terms updateSpatialAudioListener uses for the ear. */
+    _fillAcousticPoint(point) {
+        const gashouder = this.venueId === 'gashouder';
+        const city = !gashouder && typeof window !== 'undefined' ? window.CityLayout : null;
+        const venue = !gashouder && typeof window !== 'undefined' ? window.VenueLayout : null;
+        point.exterior = city ? city.exteriorAmount(point.x, point.z) : 0;
+        point.enclosure = venue && venue.vestibule ? venue.vestibule.enclosure(point.z) : 1;
+        point.cover = _paListenerZones(point.x, point.y, point.z, this.venueId).cover;
+        return point;
+    }
+
+    /**
+     * How the voice (or other sound) at a point reaches the listener: low-pass cutoff, level, reverb send and
+     * occlusion. The returned object is reused: read it before the next call. Null before the listener exists.
+     */
+    getVoiceAcoustics(x, y, z) {
+        const acoustics = typeof window !== 'undefined' ? window.RoomAcoustics : null;
+        const listener = this._acousticListener;
+        if (!acoustics || !listener) return null;
+        const point = this._voiceAcousticPoint || (this._voiceAcousticPoint = { x: 0, y: 0, z: 0, enclosure: 1, exterior: 0, cover: 0 });
+        point.x = x; point.y = y; point.z = z;
+        this._fillAcousticPoint(point);
+        return acoustics.voiceAcoustics(listener, point, this._voiceAcousticOut || (this._voiceAcousticOut = {}));
+    }
+
+    /**
+     * One short, spatialised footfall at a world point ('dance' thump or 'step'). Quiet by design, scaled by the
+     * Ambience level, and dropped when out of earshot or behind a wall.
+     */
+    playFoley(kind, x, y, z) {
+        const foley = this._foley, ctx = this.audioContext, listener = this._acousticListener;
+        if (!foley || !ctx || ctx.state !== 'running' || !listener || !foley.buffers[kind]) return false;
+        const dx = x - listener.x, dz = z - listener.z;
+        if (dx * dx + dz * dz > 256) return false;
+        const acoustics = this.getVoiceAcoustics(x, y, z);
+        const level = acoustics ? acoustics.level : 1;
+        if (acoustics && acoustics.occlusion > 0.8) return false;
+        try {
+            const panner = foley.voices[foley.next++ % foley.voices.length];
+            AudioUtils.setPannerPosition(panner, x, y, z);
+            const source = ctx.createBufferSource();
+            source.buffer = foley.buffers[kind];
+            if (source.playbackRate) source.playbackRate.value = 0.9 + Math.random() * 0.2;
+            const gain = ctx.createGain();
+            gain.gain.value = level * (0.7 + Math.random() * 0.3);
+            source.connect(gain);
+            gain.connect(panner);
+            source.onended = () => {
+                try { source.disconnect(); gain.disconnect(); } catch (_) { /* already gone */ }
+            };
+            source.start();
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    /** Dancers near the listener step on the beat: at most two quiet thumps a beat, only while a kick is present. */
+    _updateCrowdFoley(pos, now, enclosure, exterior) {
+        const foley = this._foley;
+        if (!foley) return;
+        const ambience = this.getCrowdAmbienceLevel ? this.getCrowdAmbienceLevel() : 1;
+        const level = 0.12 * ambience * enclosure * (1 - exterior);
+        foley.bus.gain.setTargetAtTime(level, now, 0.2);
+        const vj = this.vjDirector;
+        if (!vj) return;
+        const beat = vj.beatNumber;
+        // The first beat seen only sets the reference, so joining mid-track does not start with a thump.
+        if (foley.beat == null || level < 0.002 || !this._crowdBeatPresent || beat === foley.beat) {
+            foley.beat = beat;
+            return;
+        }
+        foley.beat = beat;
+        const npcs = this.npcAvatars;
+        if (!npcs || !npcs.length) return;
+        let hits = 0;
+        for (let k = 0; k < npcs.length && hits < 2; k++) {
+            const index = (foley.cursor + k) % npcs.length;
+            const npc = npcs[index];
+            if (!npc || !npc.dance || !npc.root || !npc.root.isEnabled()) continue;
+            const p = npc.root.position;
+            const dx = p.x - pos.x, dz = p.z - pos.z;
+            if (dx * dx + dz * dz > 256) continue;
+            foley.cursor = (index + 1) % npcs.length;
+            if (this.playFoley('dance', p.x, p.y + 0.05, p.z)) hits++;
+        }
+    }
+
+    /**
+     * Propagation delays (PA stacks and early reflections), the early-reflection feed, the monitor feed and the
+     * crowd's sounds. A delay changes no faster than 2 % of real time (about 35 cents of Doppler), so a sprint or a
+     * teleport glides rather than warbles.
+     */
+    static _setAudioTarget(param, value, now, timeConstant, eps = 1e-4) {
+        if (!param) return;
+        if (typeof param.setTargetAtTime === 'function') {
+            if (Math.abs((param._vrclubTarget ?? NaN) - value) <= eps &&
+                (param.value === undefined || Math.abs(param.value - value) <= Math.max(eps * 10, Math.abs(value) * 0.002))) {
+                return;
+            }
+            param._vrclubTarget = value;
+            param.setTargetAtTime(value, now, timeConstant);
+        } else {
+            param.value = value;
+            param._vrclubTarget = value;
+        }
+    }
+
+    _updateRoomPropagation(pos, now, enclosure, exterior, cover, monitorLevel) {
+        const acoustics = typeof window !== 'undefined' ? window.RoomAcoustics : null;
+        if (!acoustics) return;
+        const previous = this._propagationTime;
+        this._propagationTime = now;
+        const snap = previous == null;
+        const dt = snap ? 0 : Math.min(0.25, Math.max(0, now - previous));
+        const setDelay = (entry, target) => {
+            entry.current = snap ? target : acoustics.approachDelay(entry.current, target, dt, 0.02);
+            const param = entry.node ? entry.node.delayTime : entry.delay.delayTime;
+            if (snap) {
+                param.value = entry.current;
+                param._vrclubTarget = entry.current;
+            } else {
+                VRClubAudio._setAudioTarget(param, entry.current, now, 0.03, 1e-5);
+            }
+        };
+
+        const mode = this.getSoundMode();
+        const stacks = this._paStackDelays;
+        if (stacks) {
+            const targets = this._stackDelayScratch || (this._stackDelayScratch = new Array(stacks.length).fill(0));
+            acoustics.relativeDelays(pos, this._paStackPoints, targets);
+            // Comfortable: every stack arrives together, so nothing is later than anything else (no comb, no echo).
+            if (mode !== 'realistic') targets.fill(0);
+            for (let i = 0; i < stacks.length; i++) setDelay(stacks[i], targets[i]);
+        }
+        if (this._rearAlign) setDelay(this._rearAlign, mode === 'realistic' ? 0.028 : 0);
+
+        const reflections = this._earlyReflections;
+        if (reflections) {
+            // Off on the Balanced tier (four extra HRTF voices are not worth it on the weakest devices) and whenever
+            // the sound mode asks for less room.
+            const wanted = this.graphicsTier !== 'balanced' && mode === 'realistic';
+            this._syncEarlyReflectionFeed(wanted);
+            const room = wanted ? enclosure * (1 - exterior) * (1 - 0.5 * cover) : 0;
+            for (let i = 0; i < reflections.length; i++) {
+                const r = reflections[i];
+                setDelay(r, acoustics.reflectionDelay(pos, r, this._paSource));
+                VRClubAudio._setAudioTarget(r.gain.gain, r.reflect * 0.8 * room, now, 0.12, 1e-4);
+            }
+        }
+
+        this._updateMonitorFeed(now, monitorLevel);
+        this._updateCrowdBed(now);
+        this._updateCrowdFoley(pos, now, enclosure, exterior);
+    }
+
+    /**
+     * The DJ-monitor HRTF panners process even at zero gain, and the booth is a small part of the room: stop feeding
+     * them after 1.5 s of silence and resume as soon as the booth is near.
+     */
+    _updateMonitorFeed(now, level) {
+        if (!this.audioSource || !this.paMonoInput || !this.monitorPannerLeft || !this.monitorPannerRight ||
+            this._monitorFeedUnavailable || typeof this.paMonoInput.disconnect !== 'function' || !(level >= 0)) return;
+        if (level > 0.004) {
+            this._monitorQuietSince = null;
+            if (this._monitorFeed === false) this._setMonitorFeed(true);
+            return;
+        }
+        if (this._monitorQuietSince == null) this._monitorQuietSince = now;
+        if (this._monitorFeed !== false && now - this._monitorQuietSince > 1.5) this._setMonitorFeed(false);
+    }
+
+    _setMonitorFeed(on) {
+        try {
+            for (const panner of [this.monitorPannerLeft, this.monitorPannerRight]) {
+                if (on) this.paMonoInput.connect(panner);
+                else this.paMonoInput.disconnect(panner);
+            }
+            this._monitorFeed = on;
+        } catch (_) {
+            this._monitorFeedUnavailable = true;
+        }
+    }
+
+    /** The crowd bed follows where the dancers actually are and how many there are (twice a second). */
+    _updateCrowdBed(now) {
+        if (!this.crowdAmbiencePanner || !Array.isArray(this.npcAvatars)) return;
+        if (now - (this._crowdBedAt == null ? -1 : this._crowdBedAt) < 0.5) return;
+        this._crowdBedAt = now;
+        let count = 0, sx = 0, sz = 0;
+        for (const npc of this.npcAvatars) {
+            if (!npc || !npc.dance || !npc.root || !npc.root.isEnabled()) continue;
+            count++;
+            sx += npc.root.position.x;
+            sz += npc.root.position.z;
+        }
+        this._crowdBedScale = count ? Math.min(1.6, 0.55 + 0.45 * Math.sqrt(count / 14)) : 0.5;
+        if (count) AudioUtils.setPannerPosition(this.crowdAmbiencePanner, sx / count, 1.6, sz / count);
     }
 
     static DJ_EFFECT_DEFAULTS = Object.freeze({
@@ -572,15 +1007,24 @@ class VRClubAudio extends VRClubUI {
         try {
             const ctx = this.audioContext;
             const rate = ctx.sampleRate;
-            const buffer = ctx.createBuffer(1, rate * 4, rate);
+            // Twelve seconds, with the seam crossfaded, so the loop does not read as a repeating bar of noise.
+            const seconds = 12;
+            const fade = Math.floor(rate * 0.4);
+            const length = Math.floor(rate * seconds);
+            const buffer = ctx.createBuffer(1, length, rate);
             const data = buffer.getChannelData(0);
 
-            // Brown-ish noise: far closer to the spectrum of massed voices than white.
+            // Brown-ish noise: far closer to the spectrum of massed voices than white. `raw` runs `fade` samples past the
+            // loop; those extra samples are blended into the head, so the last sample flows straight into the first.
+            const raw = new Float32Array(length + fade);
             let last = 0;
-            for (let i = 0; i < data.length; i++) {
+            for (let i = 0; i < raw.length; i++) {
                 const white = Math.random() * 2 - 1;
                 last = (last + 0.019 * white) / 1.019;
-                data[i] = last * 3.2;
+                raw[i] = last * 3.2;
+            }
+            for (let i = 0; i < length; i++) {
+                data[i] = i < fade ? raw[i] * (i / fade) + raw[length + i] * (1 - i / fade) : raw[i];
             }
 
             const source = ctx.createBufferSource();
@@ -665,9 +1109,9 @@ class VRClubAudio extends VRClubUI {
                         this.paMonoInput.connect(this.subFilter);
                     }
                 }
-                // Directional Mains
-                this.airAbsorptionFilter.connect(this.pannerLeft);
-                this.airAbsorptionFilter.connect(this.pannerRight);
+                // Directional Mains (each through its own propagation delay when RoomAcoustics is present)
+                this._connectPaStack(this.airAbsorptionFilter, 'left', this.pannerLeft);
+                this._connectPaStack(this.airAbsorptionFilter, 'right', this.pannerRight);
 
                 // Occlusion sits between the panners and the bus so leaving the room
                 // muffles the PA without touching the reverb tail or the sub channel.
@@ -677,8 +1121,8 @@ class VRClubAudio extends VRClubUI {
                 if (this.rearDelayNode && this.rearDelayGain && this.pannerRearLeft && this.pannerRearRight) {
                     this.airAbsorptionFilter.connect(this.rearDelayNode);
                     this.rearDelayNode.connect(this.rearDelayGain);
-                    this.rearDelayGain.connect(this.pannerRearLeft);
-                    this.rearDelayGain.connect(this.pannerRearRight);
+                    this._connectPaStack(this.rearDelayGain, 'rearLeft', this.pannerRearLeft);
+                    this._connectPaStack(this.rearDelayGain, 'rearRight', this.pannerRearRight);
                     this.pannerRearLeft.connect(busIn);
                     this.pannerRearRight.connect(busIn);
                 }
@@ -710,11 +1154,29 @@ class VRClubAudio extends VRClubUI {
                 if (this.reverbSend) {
                     this.airAbsorptionFilter.connect(this.reverbSend);
                 }
+
+                // Early reflections of the PA (not on the Balanced tier; see _updateRoomPropagation)
+                this._erFed = false;
+                if (this._earlyReflections && this.erFilter && this.graphicsTier !== 'balanced') {
+                    this.airAbsorptionFilter.connect(this.erFilter);
+                    this._erFed = true;
+                }
             }
             this._connectMusicInput(this.audioSource);
             log.info('🎚️ Audio analyser and 3D spatial acoustics connected');
         } catch (err) {
             log.warn('🎚️ Could not connect audio source:', err);
+        }
+    }
+
+    /** Route a feed to a PA panner, through that stack's propagation delay when it has one. */
+    _connectPaStack(from, key, panner) {
+        const delay = this._paStackDelayNode(key);
+        if (delay) {
+            from.connect(delay);
+            delay.connect(panner);
+        } else {
+            from.connect(panner);
         }
     }
 
@@ -730,7 +1192,7 @@ class VRClubAudio extends VRClubUI {
         }
         if (this.pannerLeft && this.pannerRight && this.airAbsorptionFilter && this.audioCompressor) {
             if (this.paMonoInput) {
-                audible.connect(this.paMonoInput);
+                audible.connect(this.spatialInput || this.paMonoInput);
             } else {
                 audible.connect(this.airAbsorptionFilter);
                 if (this.monitorPannerLeft && this.monitorPannerRight) {
@@ -742,6 +1204,8 @@ class VRClubAudio extends VRClubUI {
         } else if (this.audioCompressor) {
             audible.connect(this.audioCompressor);
         }
+        // The straight feed (open only in the Audio stream sound mode).
+        if (this.streamInput) audible.connect(this.streamInput);
     }
 
     /** Remote music drives the same PA, room acoustics and detectors as a local track. */
@@ -820,9 +1284,9 @@ class VRClubAudio extends VRClubUI {
         // Update listener position. Every coordinate goes through AudioUtils.audioX because
         // Web Audio is right-handed and Babylon is left-handed (see AudioUtils.audioX).
         if (listener.positionX && listener.positionX.setTargetAtTime) {
-            listener.positionX.setTargetAtTime(AudioUtils.audioX(pos.x), now, 0.03);
-            listener.positionY.setTargetAtTime(pos.y, now, 0.03);
-            listener.positionZ.setTargetAtTime(pos.z, now, 0.03);
+            VRClubAudio._setAudioTarget(listener.positionX, AudioUtils.audioX(pos.x), now, 0.03, 1e-3);
+            VRClubAudio._setAudioTarget(listener.positionY, pos.y, now, 0.03, 1e-3);
+            VRClubAudio._setAudioTarget(listener.positionZ, pos.z, now, 0.03, 1e-3);
         } else if (listener.setPosition) {
             listener.setPosition(AudioUtils.audioX(pos.x), pos.y, pos.z);
         }
@@ -832,13 +1296,14 @@ class VRClubAudio extends VRClubUI {
             const ray = cam.getForwardRay();
             const fwd = ray.direction;
             const up = this._listenerUp(cam);
+            // 20 ms: HRTF localisation has to keep up with a quick head turn; 80 ms audibly trailed it.
             if (listener.forwardX && listener.forwardX.setTargetAtTime) {
-                listener.forwardX.setTargetAtTime(AudioUtils.audioX(fwd.x), now, 0.08);
-                listener.forwardY.setTargetAtTime(fwd.y, now, 0.08);
-                listener.forwardZ.setTargetAtTime(fwd.z, now, 0.08);
-                listener.upX.setTargetAtTime(AudioUtils.audioX(up.x), now, 0.08);
-                listener.upY.setTargetAtTime(up.y, now, 0.08);
-                listener.upZ.setTargetAtTime(up.z, now, 0.08);
+                VRClubAudio._setAudioTarget(listener.forwardX, AudioUtils.audioX(fwd.x), now, 0.02, 5e-4);
+                VRClubAudio._setAudioTarget(listener.forwardY, fwd.y, now, 0.02, 5e-4);
+                VRClubAudio._setAudioTarget(listener.forwardZ, fwd.z, now, 0.02, 5e-4);
+                VRClubAudio._setAudioTarget(listener.upX, AudioUtils.audioX(up.x), now, 0.02, 5e-4);
+                VRClubAudio._setAudioTarget(listener.upY, up.y, now, 0.02, 5e-4);
+                VRClubAudio._setAudioTarget(listener.upZ, up.z, now, 0.02, 5e-4);
             } else if (listener.setOrientation) {
                 listener.setOrientation(AudioUtils.audioX(fwd.x), fwd.y, fwd.z, AudioUtils.audioX(up.x), up.y, up.z);
             }
@@ -847,7 +1312,8 @@ class VRClubAudio extends VRClubUI {
         // Real-world acoustic zone attenuation:
         // In NOCTURNE, PA is at z = -16; in Gashouder, front & rear truss PA arrays cover both halves of the arena.
         const isGashouder = this.venueId === 'gashouder';
-        const frontStageDist = Math.sqrt(pos.x * pos.x + Math.pow(pos.z - (-14), 2));
+        // Gashouder's front stacks hang at z -11.85 (not NOCTURNE's -14 reference).
+        const frontStageDist = Math.sqrt(pos.x * pos.x + Math.pow(pos.z - (isGashouder ? -11.85 : -14), 2));
         const distToStage = isGashouder
             ? Math.min(frontStageDist, Math.sqrt(pos.x * pos.x + Math.pow(pos.z - 11.85, 2)))
             : frontStageDist;
@@ -871,6 +1337,12 @@ class VRClubAudio extends VRClubUI {
         const distancePresence = Math.max(0.65, Math.min(1, 1 - Math.max(0, distToStage - 4) / 34));
         const heightPresence = (1 + 0.18 * zones.onDeck) * (1 - 0.35 * zones.cover) * (1 - 0.08 * zones.shelf);
         this._localPaPresence = distancePresence * enclosure * (1 - exterior) * heightPresence;
+
+        // The listener's own acoustic situation, read by getVoiceAcoustics for every remote voice and footfall.
+        const ear = this._acousticListener || (this._acousticListener = { x: 0, y: 0, z: 0, enclosure: 1, exterior: 0, cover: 0 });
+        ear.x = pos.x; ear.y = pos.y; ear.z = pos.z;
+        ear.enclosure = enclosure; ear.exterior = exterior; ear.cover = zones.cover;
+        let monitorLevel = -1;
         
         // Nearfield DJ booth studio monitors: crisp direct sound in the booth behind the main PA line,
         // fading smoothly to zero out on the dance floor so they never compete with the flown PA arrays.
@@ -883,12 +1355,14 @@ class VRClubAudio extends VRClubUI {
                 const onStage = Math.max(0, Math.min(1, (pos.y - (stage.height - 0.6)) / 1.2));
                 const boothProximity = Math.max(0, Math.min(1, 1 - Math.max(0, boothDist - 1.1) / 4.8)) * (0.35 + 0.65 * onStage);
                 const monLevel = 0.92 * boothProximity * boothProximity * (3 - 2 * boothProximity);
-                this.monitorGain.gain.setTargetAtTime(monLevel, now, 0.05);
+                VRClubAudio._setAudioTarget(this.monitorGain.gain, monLevel, now, 0.05);
+                monitorLevel = monLevel;
             } else {
                 const boothDist = Math.hypot(pos.x / 2.2, pos.z - (-18.9));
                 const boothProximity = Math.max(0, Math.min(1, 1 - Math.max(0, boothDist - 0.6) / 3.2));
                 const monLevel = 0.58 * boothProximity * boothProximity * (3 - 2 * boothProximity) * enclosure * (1 - exterior);
-                this.monitorGain.gain.setTargetAtTime(monLevel, now, 0.05);
+                VRClubAudio._setAudioTarget(this.monitorGain.gain, monLevel, now, 0.05);
+                monitorLevel = monLevel;
             }
         }
 
@@ -897,14 +1371,14 @@ class VRClubAudio extends VRClubUI {
             let subLevel = Math.max(0.45, Math.min(1.15, 1.15 - (distToStage / 22) * 0.55));
             // Through the wall the sub is what carries: the thump stays present at the door and fades down the street.
             if (exterior > 0) subLevel += (Math.max(0.5, 0.95 - doorDistance * 0.018) - subLevel) * exterior;
-            this.subGain.gain.setTargetAtTime(subLevel, now, 0.05);
+            VRClubAudio._setAudioTarget(this.subGain.gain, subLevel, now, 0.05);
         }
 
         // Air absorption: high frequency roll-off with distance
         if (this.airAbsorptionFilter && this.airAbsorptionFilter.frequency) {
             const open = Math.max(5000, Math.min(18000, 18000 - distToStage * 650));
             const cutoff = _logMix(open * (1 + 0.12 * zones.onDeck), 3200, zones.cover);
-            this.airAbsorptionFilter.frequency.setTargetAtTime(cutoff, now, 0.05);
+            VRClubAudio._setAudioTarget(this.airAbsorptionFilter.frequency, cutoff, now, 0.05, 1.0);
         }
 
         // Reverb send rises with distance. Standing in front of the PA you hear the
@@ -912,13 +1386,19 @@ class VRClubAudio extends VRClubUI {
         // reflection stay inside it: they fade out across the doorway and the stair, and on the
         // street neither is heard. Without that fade the stairwell got the room's full-band tail at
         // its loudest, which is most of why the club used to sound wide open from up there.
+        const soundMode = this.getSoundMode();
         if (this.reverbSend && this.reverbSend.gain) {
+            // Comfortable keeps the room but halves its tail.
             const wet = Math.max(0.08, Math.min(0.62, distToStage / 30)) * enclosure * (1 - exterior)
-                * (1 - 0.4 * zones.onDeck) * (1 + 0.35 * zones.cover) * (1 + 0.25 * zones.shelf);
-            this.reverbSend.gain.setTargetAtTime(wet, now, 0.12);
+                * (1 - 0.4 * zones.onDeck) * (1 + 0.35 * zones.cover) * (1 + 0.25 * zones.shelf)
+                * (soundMode === 'comfortable' ? 0.5 : 1);
+            VRClubAudio._setAudioTarget(this.reverbSend.gain, wet, now, 0.12);
         }
         if (this.roomDelayGain && this.roomDelayGain.gain) {
-            this.roomDelayGain.gain.setTargetAtTime(0.18 * enclosure * (1 - exterior), now, 0.12);
+            // The spatial early reflections (_buildRoomAcoustics) now carry the room's first echoes; this mono tap
+            // stays as a quieter diffuse onset, and is an echo Comfortable leaves out.
+            const tap = soundMode !== 'realistic' ? 0 : this._earlyReflections ? 0.1 : 0.18;
+            VRClubAudio._setAudioTarget(this.roomDelayGain.gain, tap * enclosure * (1 - exterior), now, 0.12);
         }
 
         // Occlusion: the club room spans z -21..-5. Walking out toward the entrance and up the stair hall puts the
@@ -939,9 +1419,9 @@ class VRClubAudio extends VRClubUI {
             const streetCutoff = 90 + 90 * leak * leak;
             // Interpolate in log-frequency so the sweep is even to the ear.
             const lerpLog = (from, to) => Math.exp(Math.log(from) + (Math.log(to) - Math.log(from)) * exterior);
-            this.occlusionFilter.frequency.setTargetAtTime(lerpLog(coveredCutoff, streetCutoff), now, 0.08);
+            VRClubAudio._setAudioTarget(this.occlusionFilter.frequency, lerpLog(coveredCutoff, streetCutoff), now, 0.08, 1.0);
             if (this.occlusionFilter2 && this.occlusionFilter2.frequency) {
-                this.occlusionFilter2.frequency.setTargetAtTime(lerpLog(22050, streetCutoff), now, 0.08);
+                VRClubAudio._setAudioTarget(this.occlusionFilter2.frequency, lerpLog(22050, streetCutoff), now, 0.08, 1.0);
             }
             if (this.audioMasterGain && this.audioMasterGain.gain) {
                 const indoorGain = (0.72 + (1.15 - 0.72) * enclosure) * (1 + 0.08 * zones.onDeck) * (1 - 0.12 * zones.cover);
@@ -949,7 +1429,10 @@ class VRClubAudio extends VRClubUI {
                 // from it (the sound comes up the entrance stair and out of the door): -6 dB 8 m out, -10 dB on the far
                 // pavement, -18 dB at the end of the block.
                 const streetGain = 1.25 / (1 + Math.max(0, doorDistance - 2) / 6);
-                this.audioMasterGain.gain.setTargetAtTime(indoorGain + (streetGain - indoorGain) * exterior, now, 0.15);
+                // The audio stream is the stream: a flat 1, wherever the listener stands (the crowd bed and footfalls
+                // that share this stage follow it).
+                const masterTarget = soundMode === 'stream' ? 1 : indoorGain + (streetGain - indoorGain) * exterior;
+                VRClubAudio._setAudioTarget(this.audioMasterGain.gain, masterTarget, now, 0.15);
             }
         }
 
@@ -957,16 +1440,19 @@ class VRClubAudio extends VRClubUI {
         // fades out across the doorway and the stair with everything else; nobody is chattering on the street.
         if (this.crowdAmbienceGain && this.crowdAmbienceGain.gain) {
             const energy = this._audioFrameData ? this._audioFrameData.average : 0;
-            const level = Math.max(0.012, 0.085 - energy * 0.14) * enclosure * (1 - exterior);
-            this.crowdAmbienceGain.gain.setTargetAtTime(level, now, 0.4);
+            const bedScale = Number.isFinite(this._crowdBedScale) ? this._crowdBedScale : 1;
+            const level = Math.max(0.012, 0.085 - energy * 0.14) * enclosure * (1 - exterior) * bedScale;
+            VRClubAudio._setAudioTarget(this.crowdAmbienceGain.gain, level, now, 0.4);
         }
+
+        this._updateRoomPropagation(pos, now, enclosure, exterior, zones.cover, monitorLevel);
     }
 
     _lookaheadEnabled() {
         if (this.venueId !== 'gashouder') return false;
         if (this._gashouderLookaheadEnabled === undefined) {
-            try { this._gashouderLookaheadEnabled = localStorage.getItem(VRClubAudio.GASHOUDER_LOOKAHEAD_KEY) === '1'; }
-            catch (_) { this._gashouderLookaheadEnabled = false; }
+            try { this._gashouderLookaheadEnabled = localStorage.getItem(VRClubAudio.GASHOUDER_LOOKAHEAD_KEY) !== '0'; }
+            catch (_) { this._gashouderLookaheadEnabled = true; }
         }
         return this._gashouderLookaheadEnabled;
     }
@@ -998,14 +1484,19 @@ class VRClubAudio extends VRClubUI {
         return true;
     }
 
-    getGashouderLookaheadEnergy() {
+    getGashouderLookaheadWindow(
+        leadSeconds = VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
+        spanSeconds = VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
+    ) {
         const state = this._gashouderLookahead, audio = this.audioElement;
         if (!this._lookaheadEnabled() || !state || !audio || audio.paused || audio.ended ||
             !['stream', 'file'].includes(this._audioKind) || this.audioContext?.state !== 'running' ||
             (audio.currentSrc || audio.src) !== state.sourceUrl || !state.started || state.failed ||
-            !Number.isFinite(audio.currentTime)) return null;
-        const start = audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS;
-        const end = start + VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS;
+            !Number.isFinite(audio.currentTime) || !Number.isFinite(leadSeconds) ||
+            !Number.isFinite(spanSeconds) || spanSeconds <= 0) return null;
+        const start = audio.currentTime + leadSeconds;
+        const end = start + spanSeconds;
+        const minSamples = Math.max(4, Math.min(8, Math.floor(spanSeconds)));
         const capacity = state.times.length, oldest = (state.writeIndex - state.count + capacity) % capacity;
         let count = 0, sum = 0, first = Infinity, last = -Infinity;
         for (let i = 0; i < state.count; i++) {
@@ -1016,7 +1507,15 @@ class VRClubAudio extends VRClubUI {
             sum += state.energy[index];
             count++;
         }
-        return count >= 8 && first <= start + 1.5 && last >= end - 1.5 && sum / count >= 0.001 ? sum / count : null;
+        return count >= minSamples && first <= start + 1.5 && last >= end - 1.5 && sum / count >= 0.001
+            ? sum / count : null;
+    }
+
+    getGashouderLookaheadEnergy() {
+        return this.getGashouderLookaheadWindow(
+            VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
+            VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
+        );
     }
 
     getGashouderLookaheadStatus() {
@@ -1302,7 +1801,10 @@ class VRClubAudio extends VRClubUI {
     _resetGashouderLookaheadSource() {
         this._disposeGashouderLookaheadScan();
         this._gashouderLookaheadFailureUrl = null;
-        if (this._lookaheadEnabled()) this._setGashouderLookaheadStatus('WAITING FOR PLAYBACK');
+        if (this._lookaheadEnabled()) {
+            this._setGashouderLookaheadStatus('WAITING FOR PLAYBACK');
+            this._ensureGashouderLookaheadMonitor();
+        }
     }
 
     /**

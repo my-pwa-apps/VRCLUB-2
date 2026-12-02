@@ -65,6 +65,7 @@ class VRClubRendering extends VRClubLifecycle {
             this.scene,
             this.camera ? [this.camera] : [] // Pass camera array directly
         );
+        const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
         
         // FXAA anti-aliasing for smooth edges (essential for immersion)
         pipeline.fxaaEnabled = desktop.fxaaEnabled;
@@ -72,14 +73,20 @@ class VRClubRendering extends VRClubLifecycle {
         // MSAA on the pipeline render target. FXAA alone leaves crawling edges on the
         // thin truss/pipe geometry that fills the ceiling; MSAA resolves the geometric
         // edges and FXAA then cleans up the shader aliasing on emissive surfaces.
-        pipeline.samples = tier.pipelineSamples;
+        pipeline.samples = this.isQuestBrowser
+            ? Math.min(2, tier.vrMsaaSamples || 2)
+            : tier.pipelineSamples;
         
         // ENHANCED Bloom for dramatic glowing lights - key to club atmosphere
         pipeline.bloomEnabled = true;
         pipeline.bloomThreshold = desktop.bloomThreshold;
         pipeline.bloomWeight = desktop.bloomWeight;
-        pipeline.bloomKernel = tier.bloomKernel; // Wide kernel = smooth cinematic halos
-        pipeline.bloomScale = desktop.bloomScale;
+        pipeline.bloomKernel = gashouderQuest
+            ? Math.min(32, tier.vrBloomKernel)
+            : (this.isQuestBrowser ? tier.vrBloomKernel : tier.bloomKernel); // Wide kernel = smooth cinematic halos
+        pipeline.bloomScale = gashouderQuest
+            ? Math.min(0.25, desktop.bloomScale)
+            : desktop.bloomScale;
         
         // Chromatic aberration for realistic camera lens simulation (desktop only)
         pipeline.chromaticAberrationEnabled = desktop.chromaticAberrationEnabled;
@@ -138,14 +145,15 @@ class VRClubRendering extends VRClubLifecycle {
     _applyTierToPipeline() {
         const tier = this.tierSettings;
         if (this.renderPipeline) {
+            const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
             this.renderPipeline.samples = this.isInVRMode
                 ? VRClubCore.resolveVRMsaaSamples(
                     tier.vrMsaaSamples || this.vrSettings.vr.msaaSamples,
                     this.engine.getCaps().maxMSAASamples,
                     Boolean(this.xrMultiviewProbe && this.xrMultiviewProbe.enabled))
-                : tier.pipelineSamples;
-            this.renderPipeline.bloomKernel = this.isInVRMode
-                ? tier.vrBloomKernel
+                : (this.isQuestBrowser ? Math.min(2, tier.vrMsaaSamples || 2) : tier.pipelineSamples);
+            this.renderPipeline.bloomKernel = this.isInVRMode || this.isQuestBrowser
+                ? (gashouderQuest ? Math.min(32, tier.vrBloomKernel) : tier.vrBloomKernel)
                 : tier.bloomKernel;
         }
         if (this.ssaoPipeline) {
@@ -514,6 +522,14 @@ class VRClubRendering extends VRClubLifecycle {
             log.warn('⚠️ Cannot create floor reflection probe - floor mesh not found');
             return;
         }
+        const floorMat = this.floorMesh.material;
+        // Only SSR samples the probe. The floor always uses the warehouse environment.
+        const wasFrozen = floorMat.isFrozen;
+        if (wasFrozen && floorMat.unfreeze) floorMat.unfreeze();
+        floorMat.reflectionTexture = this.scene.environmentTexture;
+        floorMat.environmentIntensity = 0.35;
+        if (wasFrozen && floorMat.freeze) floorMat.freeze();
+        if (this.isQuestBrowser || !this.tierSettings.ssr || !BABYLON.SSRRenderingPipeline || this.engine.webGLVersion < 2) return;
         
         // Cube map probe at dance floor level. Resolution scales with the graphics tier
         // because it supplies the fallback colour for rays that SSR fails to resolve.
@@ -541,21 +557,6 @@ class VRClubRendering extends VRClubLifecycle {
                 renderList.push(mesh);
             }
         });
-        
-        // Match the floor response to the warehouse environment. The frozen probe is
-        // retained as SSR's missed-ray fallback, but must not replace the environment
-        // on the concrete itself or its reflections diverge from the rest of the room.
-        // Freeze state is SAVED and restored: unfreezing conditionally but freezing
-        // unconditionally left an intentionally-hot material frozen, and
-        // _rebuildFloorReflectionProbe() re-runs this on every graphics-tier change.
-        const floorMat = this.floorMesh.material;
-        const wasFrozen = floorMat.isFrozen;
-        if (wasFrozen && floorMat.unfreeze) floorMat.unfreeze();
-        
-        floorMat.reflectionTexture = this.scene.environmentTexture;
-        floorMat.environmentIntensity = 0.35;
-        
-        if (wasFrozen && floorMat.freeze) floorMat.freeze();
         
         this.floorReflectionProbe = probe;
         log.info(`🪞 SSR fallback probe created (${this.tierSettings.probeResolution}px cube, ${renderList.length} meshes, frozen)`);

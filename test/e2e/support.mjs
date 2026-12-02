@@ -6,6 +6,29 @@ import { readFileSync } from 'node:fs';
 const require = createRequire(import.meta.url);
 const iwerEntry = require.resolve('iwer');
 const iwerBundle = readFileSync(join(dirname(iwerEntry), '..', 'build', 'iwer.min.js'), 'utf8');
+
+export function uploadedAvatarFixture() {
+    if (process.env.VRCLUB_TEST_PERSONAL_AVATAR) return readFileSync(process.env.VRCLUB_TEST_PERSONAL_AVATAR);
+    const source = readFileSync(new URL('../../js/models/avatars/club-crowd-m1.glb', import.meta.url));
+    const length = source.readUInt32LE(12), json = JSON.parse(source.subarray(20, 20 + length));
+    const names = { Body: 'Hips', Hips: 'PelvisAux', Abdomen: 'Spine', Torso: 'Spine1', Chest: 'Spine2' };
+    for (const side of ['L', 'R']) {
+        const prefix = side === 'L' ? 'Left' : 'Right';
+        for (const [from, to] of Object.entries({ Shoulder: 'Shoulder', UpperArm: 'Arm', LowerArm: 'ForeArm',
+            Wrist: 'Hand', UpperLeg: 'UpLeg', LowerLeg: 'Leg', Foot: 'Foot', PT: 'ToeBase' })) {
+            names[`${from}.${side}`] = `${prefix}${to}`;
+        }
+    }
+    for (const node of json.nodes) node.name = names[node.name] || node.name;
+    delete json.animations;
+    const text = Buffer.from(JSON.stringify(json)), padded = Math.ceil(text.length / 4) * 4;
+    const result = Buffer.alloc(20 + padded + source.length - 20 - length, 32);
+    source.copy(result, 0, 0, 20);
+    text.copy(result, 20); source.copy(result, 20 + padded, 20 + length);
+    result.writeUInt32LE(result.length, 8); result.writeUInt32LE(padded, 12);
+    return result;
+}
+
 // IWER 2.3.0 to 2.5.0 (re-checked 2026-10-03) store the XRRigidTransform object itself as the offset matrix in
 // getOffsetReferenceSpace(), so every origin offset is silently ignored. Babylon's
 // teleport, snap turn and `xrCamera.position` writes all go through that call, so none

@@ -824,6 +824,7 @@ class VRClubUI extends window.VRClubSocialUI {
     _teleportFloorMeshes() {
         const venueFloors = this.venueId === 'gashouder'
             ? [this.scene?.getMeshByName('gashouderStageTop'),
+                this.scene?.getMeshByName('gashouderStageStairs'),
                 ...['Left', 'Right'].flatMap(side =>
                     Array.from({ length: window.GASHOUDER_VENUE.stage.stairSteps },
                         (_, index) => this.scene?.getMeshByName(`gashouderStageStair${side}${index}`)))]

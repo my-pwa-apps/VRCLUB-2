@@ -67,7 +67,7 @@ function load() {
         Uint8Array, Error, AbortController, performance, WebSocket: FakeSocket, setTimeout: () => 1, clearTimeout: () => {}, setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; }, clearInterval: id => { intervals[id - 1] = null; },
         BABYLON: { Axis: { Z: {} }, Vector3: class { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } } }
     });
-    for (const file of ['js/networkClient.js', 'js/multiplayer.js']) {
+    for (const file of ['js/showDirector.js', 'js/networkClient.js', 'js/multiplayer.js']) {
         vm.runInContext(readFileSync(join(ROOT, file), 'utf8'), context, { filename: file });
     }
     context.AvatarManager = class extends FakeManager {};
@@ -961,6 +961,31 @@ test('aesthetic program switches force cue application, promotion retains it and
     mp.disconnect();
 });
 
+test('Gashouder followers reject unavailable shows from older hosts', async () => {
+    const { sanitizeShow } = await import('../worker/src/relay.js');
+    const { mp, club } = spotController();
+    const { window } = load();
+    Object.assign(club, { venueId: 'gashouder', audioElement: { src: 'music', paused: false } });
+    const show = club.showDirector = new window.ShowDirector(club);
+    show.setProgram('gashouder');
+    mp.connect({ serverUrl: 'wss://relay.example', room: 'r' });
+    const socket = FakeSocket.instances.at(-1);
+    socket.receive({ type: 'welcome', id: 'me', hostId: 'p1', peers: [{ id: 'p1', name: 'Host' }] });
+    const receive = (state, fx = {}) => socket.receive({ ...sanitizeShow({
+        m: 'show', mv: 'ignition', cue: 1, cb: 0, bib: 2, ...state, fx: { showProgram: 'monolith', ...fx }
+    }), type: 'show' });
+    receive({ sp: 'countdown', spt: 'ignition', spb: 3 });
+    assert.equal(show.program, 'gashouder');
+    assert.equal(show.immersionLook, undefined);
+    receive({ cb: 1 });
+    assert.equal(show.program, 'gashouder');
+    assert.equal(show.suspendedMotion(false), 0);
+    receive({ mv: 'arrival', cue: 0 }, { showProgram: 'aesthetic' });
+    assert.equal(show.program, 'gashouder', 'other venue cues fall back to Gashouder');
+    mp.disconnect();
+    assert.equal(show.program, 'gashouder');
+});
+
 test('row choreography: steady grouped aims and individual overrides retain the host clock through the real relay sanitizer', async () => {
     const { sanitizeShow } = await import('../worker/src/relay.js');
     const { mp, club } = spotController();
@@ -1166,6 +1191,28 @@ test('followers adopt room performance without persisting the host DJ choice, re
     assert.equal(club.isPeopleVisible('dj'), true, 'the new host decides presence from their own preference');
     assert.equal(club._djEffects.channel, 0.3, 'handover keeps the heard effects');
     assert.equal(mp._buildShowFrame().audioFx.lowpass, 0.9);
+    mp.disconnect();
+});
+
+test('a desktop performing host temporarily replaces the resident DJ only in the host room', async () => {
+    const { sanitizeShow } = await import('../worker/src/relay.js');
+    const env = attachPerformance(connectedController());
+    const { club, mp, storage } = env;
+    club.performingAsDJ = true;
+    club.isInVRMode = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false);
+    assert.equal(club.peopleVisibility.dj, true);
+    assert.equal(storage.getItem('vrclub.hiddenPeople'), null);
+    club.isInVRMode = true;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, true, 'a tracked VR player is not forced into the booth');
+    club.isInVRMode = false;
+    club.performingAsDJ = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, true);
+    club.setPeopleVisible('dj', false);
+    club.performingAsDJ = true;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false);
+    club.performingAsDJ = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false, 'a personal hide survives the performance');
     mp.disconnect();
 });
 
@@ -1430,6 +1477,31 @@ test('rooms: six digits open a private room, any other text is a room name, invi
     assert.equal(ClubMultiplayer.inviteRoomFromLocation('?room=482913'), 'private-482913');
     assert.equal(ClubMultiplayer.inviteRoomFromLocation('?room=afterhours'), 'afterhours');
     assert.equal(ClubMultiplayer.inviteRoomFromLocation(''), null);
+});
+
+test('room, event and publisher invitations retain the selected venue without unrelated parameters', () => {
+    const { mp, club, window } = makeController();
+    window.location.href = 'https://vrclub.example/subdir/?venue=nocturne&secret=discard#old';
+    club.venueId = 'gashouder';
+    mp.client = { connected: false, room: 'private-123456', serverUrl: 'wss://relay.example' };
+    let url = new URL(mp.inviteUrl());
+    assert.equal(url.pathname, '/subdir/');
+    assert.equal(url.searchParams.get('room'), 'private-123456');
+    assert.equal(url.searchParams.get('venue'), 'gashouder');
+    assert.equal(url.searchParams.has('secret'), false);
+    assert.equal(url.hash, '');
+    mp.liveEvent = { id: '842bc212-b941-48a1-bcf8-17172a7d47e5', canManage: true };
+    mp._publisherToken = 'private-test-token';
+    mp.client.connected = true;
+    url = new URL(mp.inviteUrl());
+    assert.equal(url.searchParams.get('event'), mp.liveEvent.id);
+    assert.equal(url.searchParams.get('venue'), 'gashouder');
+    assert.equal(url.searchParams.has('room'), false);
+    url = new URL(mp.publisherInviteUrl());
+    assert.equal(url.pathname, '/subdir/broadcast/');
+    assert.equal(url.searchParams.get('venue'), 'gashouder');
+    assert.equal(url.searchParams.has('secret'), false);
+    assert.equal(url.hash, '#private-test-token');
 });
 
 test('the host is named in the status, and a guest is told whose room it is', () => {

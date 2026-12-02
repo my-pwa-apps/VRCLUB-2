@@ -11,7 +11,10 @@ const SPOT_FALLBACK_SLABS = [
 class VRClubAnimationFixtures extends VRClubAnimationCore {
     updateLEDWallPass(ctx) {
         const { time, audio: audioData } = ctx;
-        const hz = this.isInVRMode ? (this.tierSettings?.vrLedUpdateHz || 0) : 0;
+        const rawHz = this.isInVRMode ? (this.tierSettings?.vrLedUpdateHz || 0) : 0;
+        const hz = this.isInVRMode && this.venueId === 'gashouder'
+            ? Math.min(36, rawHz || 36)
+            : rawHz;
         const activeChanged = this._ledCadenceActive !== !!this.ledWallActive;
         const black = (this.masterIntensity ?? 1) <= 0.001;
         const blackChanged = this._ledCadenceBlack !== black;
@@ -22,16 +25,20 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         if (hz > 0) this._ledCadenceClock %= 1 / hz;
         else this._ledCadenceClock = 0;
         this._ledCadenceReady = true;
+        this._ledWallGeneration = (this._ledWallGeneration || 0) + 1;
 
         // Update LED wall animations
         // CRITICAL FIX: Handle both modular and legacy systems
         if (this.useModularSystems && this.systems.ledWall) {
+            this._ledFlushedBlack = false;
             this.systems.ledWall.setActive(this.ledWallActive);
             this.systems.ledWall.update(time, audioData);
         } else if (this.ledWallActive) {
+            this._ledFlushedBlack = false;
             // Legacy update method; final brightness is applied in _applyLedLevel().
             this.updateLEDWall(time, audioData);
         } else if (this.ledPanels && this.ledPanels.length > 0 && !this.ledWallActive) {
+            if (this._ledFlushedBlack && !activeChanged) return;
             // LED Wall is OFF — drive every panel to true black, not just paused.
             // Written through each panel's own buffer rather than a shared cached
             // black, so a pattern that mutates emissiveColor in place on a later
@@ -42,6 +49,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 c.r = 0; c.g = 0; c.b = 0;
                 panel.material.emissiveColor = c;
             }
+            this._ledFlushedBlack = true;
         }
         this._flushLedWall();
     }
@@ -52,20 +60,27 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         if (!wall || !this.ledPanels) return;
         const data = wall.buffer;
         const panels = this.ledPanels;
+        let dirty = !wall.uploadedOnce;
         for (let i = 0; i < panels.length; i++) {
             const panel = panels[i];
             const c = panel.material.emissiveColor;
             const o = (panel.row * wall.cols + panel.col) * 4;
             if (wall.useFloat) {
-                data[o] = c.r; data[o + 1] = c.g; data[o + 2] = c.b;
+                const r = Math.fround(c.r), g = Math.fround(c.g), b = Math.fround(c.b);
+                if (!dirty && (data[o] !== r || data[o + 1] !== g || data[o + 2] !== b || data[o + 3] !== 1)) dirty = true;
+                data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 1;
             } else {
-                data[o] = Math.min(255, Math.max(0, c.r * 255));
-                data[o + 1] = Math.min(255, Math.max(0, c.g * 255));
-                data[o + 2] = Math.min(255, Math.max(0, c.b * 255));
+                const r = Math.min(255, Math.max(0, c.r * 255)) | 0;
+                const g = Math.min(255, Math.max(0, c.g * 255)) | 0;
+                const b = Math.min(255, Math.max(0, c.b * 255)) | 0;
+                if (!dirty && (data[o] !== r || data[o + 1] !== g || data[o + 2] !== b || data[o + 3] !== 255)) dirty = true;
+                data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
             }
-            data[o + 3] = wall.useFloat ? 1 : 255;
         }
-        wall.texture.update(data);
+        if (dirty) {
+            wall.uploadedOnce = true;
+            wall.texture.update(data);
+        }
     }
 
     /** Perimeter dance-floor LED strip, coloured per lighting phase. */
@@ -235,6 +250,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
 
             for (const beam of laser.beams) {
                 this._aimLaserBeam(laser, beam, i, dir);
+                beam._airDirX = dir.x;
+                beam._airDirY = dir.y;
+                beam._airDirZ = dir.z;
                 this._intersectRoomInterior(o.x, o.y, o.z, dir.x, dir.y, dir.z, hit);
                 beam.length = hit.t;
                 const index = Number.isInteger(beam.slot) ? beam.slot : slot;
@@ -280,7 +298,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
     /** Relative brightness of haze scatter toward the viewer (Henyey-Greenstein, 1 when seen side-on). */
     _laserScatterGain(cosToViewer) {
         const g = 0.45, g2 = g * g;
-        const phase = Math.pow(1 + g2, 1.5) / Math.pow(1 + g2 - 2 * g * cosToViewer, 1.5);
+        const numerator = 1 + g2;
+        const denominator = numerator - 2 * g * cosToViewer;
+        const phase = (numerator * Math.sqrt(numerator)) / (denominator * Math.sqrt(denominator));
         return Math.min(2.4, Math.max(0.6, 0.45 + 0.55 * phase));
     }
 
@@ -336,7 +356,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         } else {
             sx = d.z; sy = 0; sz = -d.x;
         }
-        let sl = Math.hypot(sx, sy, sz);
+        let sl = Math.sqrt(sx * sx + sy * sy + sz * sz);
         if (sl < 1e-6) { sx = 1; sy = 0; sz = 0; sl = 1; }
         const k = (width * 0.5) / sl;
         P[p + vi0 * 3] = x - sx * k; P[p + vi0 * 3 + 1] = y - sy * k; P[p + vi0 * 3 + 2] = z - sz * k;
@@ -473,7 +493,11 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const stride = Math.max(1, Math.ceil(0.4 * bpm / (60 * rate)));
         spot._rigBeat = this.spotRigBeat(time);
         const step = this._spotSequenceStep(time, bpm, rate * stride, spot._rigBeat, sequence);
-        const on = this[spot._rigKeys[0]] !== false && VRClubAnimationFixtures.spotSequenceTarget(sequence, head, step);
+        // Bring in opposite pairs first, then fill the gaps across the ring.
+        const groups = this.gashouderLighting ? (this.showDirector?.immersionGatherGroups ?? 6) : 6;
+        const on = this[spot._rigKeys[0]] !== false &&
+            (groups === 6 || (head % 3) * 2 + Math.floor(head / 3) < groups) &&
+            VRClubAnimationFixtures.spotSequenceTarget(sequence, head, step);
         const target = on ? (sequence && this.photosensitiveSafeMode ? 0.45 : 1) : 0;
         const previous = spot._rigLevel == null ? (sequence ? 0 : 1) : spot._rigLevel;
         const ease = 1 - Math.exp(-dtScale / (60 * (this.photosensitiveSafeMode ? 0.5 : 0.12)));
@@ -514,6 +538,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
     /** Moving-head spotlights: pan/tilt, beams, floor pools and fixtures. */
     updateSpotlights(ctx) {
         const { time, dtScale, audio: audioData } = ctx;
+        this._spotRenderBatchGeneration = (this._spotRenderBatchGeneration || 0) + 1;
         const master = (this.masterIntensity == null ? 1 : Math.min(1, Math.max(0, this.masterIntensity))) *
             (Number.isFinite(this.spotBrightness) ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.spotBrightness)) : 1);
 
@@ -614,7 +639,16 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     if (spot.beam) spot.beam.visibility = 0;
                     if (spot.prism) spot.prism.visibility = 0;
                     if (spot.beamGlow) spot.beamGlow.visibility = 0;
-                    if (spot.lightPoolGlow) spot.lightPoolGlow.visibility = 0;
+                    if (spot.lightPool) {
+                        spot.lightPool.visibility = 0;
+                        spot.lightPool.isVisible = false;
+                        spot.lightPool.setEnabled?.(false);
+                    }
+                    if (spot.lightPoolGlow) {
+                        spot.lightPoolGlow.visibility = 0;
+                        spot.lightPoolGlow.isVisible = false;
+                        spot.lightPoolGlow.setEnabled?.(false);
+                    }
                     if (spot.poolLight) spot.poolLight.setEnabled(false);
                 }
                 
@@ -676,8 +710,16 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 if (spot.prism) spot.prism.visibility = 0;
                 if (spot.beamGlow) spot.beamGlow.visibility = 0;
                 if (spot.lightPoolCore) spot.lightPoolCore.visibility = 0;
-                if (spot.lightPool) spot.lightPool.visibility = 0;
-                if (spot.lightPoolGlow) spot.lightPoolGlow.visibility = 0;
+                if (spot.lightPool) {
+                    spot.lightPool.visibility = 0;
+                    spot.lightPool.isVisible = false;
+                    spot.lightPool.setEnabled?.(false);
+                }
+                if (spot.lightPoolGlow) {
+                    spot.lightPoolGlow.visibility = 0;
+                    spot.lightPoolGlow.isVisible = false;
+                    spot.lightPoolGlow.setEnabled?.(false);
+                }
                 if (spot.poolLight) spot.poolLight.setEnabled(false);
             });
         }
@@ -728,7 +770,124 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
 
             }
         }
+        if (this._spotRenderBatch) this._flushSpotRenderBatch();
         } // End of legacy inline spotlight animation else block
+    }
+
+    _flushSpotRenderBatch() {
+        const batch = this._spotRenderBatch;
+        const spots = this.spotlights;
+        if (!batch || !spots || !spots.length) return;
+        let lensCount = 0, beamCount = 0, prismCount = 0;
+        const lensBatch = batch.lens, beamBatch = batch.beam, prismBatch = batch.prism;
+        for (let i = 0; i < spots.length; i++) {
+            const spot = spots[i];
+            if (!spot) continue;
+            if (spot.lens) {
+                const matrixReady = Number.isSafeInteger(this._spotRenderBatchGeneration) &&
+                    spot._spotPoseGeneration === this._spotRenderBatchGeneration;
+                if (!matrixReady && spot.yoke) spot.yoke.computeWorldMatrix(true);
+                if (!matrixReady && spot.head) spot.head.computeWorldMatrix(true);
+                const lensWorld = matrixReady ? spot.lens.getWorldMatrix() : spot.lens.computeWorldMatrix(true);
+                lensBatch.matrices.set(lensWorld.m, lensCount * 16);
+                const lc = spot.lens.material?.emissiveColor;
+                const lo = lensCount * 4;
+                lensBatch.colors[lo] = lc ? lc.r : 0;
+                lensBatch.colors[lo + 1] = lc ? lc.g : 0;
+                lensBatch.colors[lo + 2] = lc ? lc.b : 0;
+                lensBatch.colors[lo + 3] = 1;
+                lensCount++;
+            }
+            const beamAlpha = (spot.beam?.visibility || 0) * (spot.beamMat?.alpha || 0);
+            let beamWorld = null;
+            if (spot.beam && beamAlpha > 0.001) {
+                beamWorld = spot.beam.computeWorldMatrix(true);
+                beamBatch.matrices.set(beamWorld.m, beamCount * 16);
+                const bc = spot.beamMat.emissiveColor;
+                const bo = beamCount * 4;
+                beamBatch.colors[bo] = bc ? bc.r : 0;
+                beamBatch.colors[bo + 1] = bc ? bc.g : 0;
+                beamBatch.colors[bo + 2] = bc ? bc.b : 0;
+                beamBatch.colors[bo + 3] = beamAlpha;
+                const cp = spot.beamMat.clipPlane4;
+                if (cp && cp.normal) {
+                    beamBatch.clips[bo] = cp.normal.x;
+                    beamBatch.clips[bo + 1] = cp.normal.y;
+                    beamBatch.clips[bo + 2] = cp.normal.z;
+                    beamBatch.clips[bo + 3] = cp.d;
+                } else {
+                    beamBatch.clips[bo] = 0;
+                    beamBatch.clips[bo + 1] = -1;
+                    beamBatch.clips[bo + 2] = 0;
+                    beamBatch.clips[bo + 3] = 0.01;
+                }
+                beamCount++;
+            }
+            const prismAlpha = prismBatch && spot.prism?.isVisible
+                ? (spot.prism.visibility || 0) * (spot.prismMat?.alpha || 0)
+                : 0;
+            if (prismAlpha > 0.001) {
+                const prismWorld = beamWorld || spot.prism.computeWorldMatrix(true);
+                prismBatch.matrices.set(prismWorld.m, prismCount * 16);
+                const pc = spot.prismMat.emissiveColor;
+                const po = prismCount * 4;
+                prismBatch.colors[po] = pc ? pc.r : 0;
+                prismBatch.colors[po + 1] = pc ? pc.g : 0;
+                prismBatch.colors[po + 2] = pc ? pc.b : 0;
+                prismBatch.colors[po + 3] = prismAlpha;
+                const cp = spot.prismMat.clipPlane4 || spot.beamMat?.clipPlane4;
+                if (cp && cp.normal) {
+                    prismBatch.clips[po] = cp.normal.x;
+                    prismBatch.clips[po + 1] = cp.normal.y;
+                    prismBatch.clips[po + 2] = cp.normal.z;
+                    prismBatch.clips[po + 3] = cp.d;
+                } else {
+                    prismBatch.clips[po] = 0;
+                    prismBatch.clips[po + 1] = -1;
+                    prismBatch.clips[po + 2] = 0;
+                    prismBatch.clips[po + 3] = 0.01;
+                }
+                prismCount++;
+            }
+        }
+        this._flushSpotBatchEntry(lensBatch, lensCount);
+        this._flushSpotBatchEntry(beamBatch, beamCount);
+        if (prismBatch) this._flushSpotBatchEntry(prismBatch, prismCount);
+    }
+
+    _flushSpotBatchEntry(entry, count) {
+        const previousCount = entry.mesh.thinInstanceCount;
+        if (count !== previousCount) {
+            entry.mesh.thinInstanceCount = count;
+            if (!count || !previousCount) entry.mesh.setEnabled(count > 0);
+        }
+        if (!count) return;
+        // Startup can compile an empty batch before Babylon detects its instance colours.
+        if (!entry.colorsReady) {
+            entry.material.markAsDirty(BABYLON.Material.AttributesDirtyFlag);
+            entry.colorsReady = true;
+        }
+        const uploaded = entry.uploaded ??= {
+            matrices: new Float32Array(entry.matrices.length),
+            colors: new Float32Array(entry.colors.length),
+            clips: entry.clips && new Float32Array(entry.clips.length)
+        };
+        const grew = count > previousCount;
+        VRClubAnimationFixtures._uploadChangedSpotBuffer(entry.mesh, 'matrix', entry.matrices, uploaded.matrices, count * 16, grew);
+        VRClubAnimationFixtures._uploadChangedSpotBuffer(entry.mesh, 'color', entry.colors, uploaded.colors, count * 4, grew);
+        if (entry.clips) {
+            VRClubAnimationFixtures._uploadChangedSpotBuffer(entry.mesh, 'gashouderSpotClip', entry.clips, uploaded.clips, count * 4, grew);
+        }
+    }
+
+    static _uploadChangedSpotBuffer(mesh, kind, current, uploaded, activeLength, dirty) {
+        for (let i = 0; !dirty && i < activeLength; i++) {
+            dirty = current[i] !== uploaded[i];
+        }
+        if (dirty) {
+            mesh.thinInstanceBufferUpdated(kind);
+            uploaded.set(current);
+        }
     }
 
     _sampleSpotFlash(time, audioSpeedMultiplier) {
@@ -1168,6 +1327,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             if (spot.head) spot.head.computeWorldMatrix(true);
             const lensWorld = spot.lens.computeWorldMatrix(true);
             BABYLON.Vector3.TransformCoordinatesToRef(spot._lensFaceOffset, lensWorld, emissionPoint);
+            spot._spotPoseGeneration = this._spotRenderBatchGeneration;
         } else if (spot.head) {
             // Fallback: Get head's world position and transform lens offset by rotation
             const headPos = spot.head.getAbsolutePosition();
@@ -1344,7 +1504,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
      * clip plane and texture scroll. Returns the per-spot geometry record the
      * appearance and light-pool passes read.
      */
-    _updateSpotBeamGeometry(spot, i, direction, time, dtScale, speedMultiplier) {
+    _updateSpotBeamGeometry(spot, _i, direction, _time, _dtScale, _speedMultiplier) {
         const hit = this._resolveSpotSurfaceHit(spot, direction);
         const { centerDistanceToSurface, hitSurface, emissionPoint, surfaceIntersection, surfaceBounds } = hit;
         const bounds = this.roomInterior || (typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : ROOM_BOUNDS);
@@ -1500,10 +1660,6 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             }
             spot.beamMat.clipPlane4 = clip;
             if (spot.prismMat) spot.prismMat.clipPlane4 = spot.beamMat.clipPlane4;
-        }
-        
-        if (spot.lightPool) {
-            spot.lightPool.rotation.z += 0.01 * speedMultiplier * dtScale;
         }
         
         // REMOVED: Old local positioning code (now using world space)
@@ -1692,7 +1848,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 spot.hitSurface = hitSurface;
                 
                 this._placeSpotPool(spot, direction, hitSurface, surfaceIntersection, minorRadius, majorRadius, tiltDirX, tiltDirZ, tiltMagnitude);
+                spot.lightPool.setEnabled?.(true);
                 spot.lightPool.visibility = 1.0;
+                spot.lightPool.isVisible = true;
                 
                 // === POOL MATERIAL - Physics-based brightness ===
                 // Make pool clearly visible on the surface
@@ -1765,7 +1923,13 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             } else {
                 // CRITICAL: Hide floor pools immediately when lights turn off or flashing off
                 spot.lightPool.visibility = 0;
-                if (spot.lightPoolGlow) spot.lightPoolGlow.visibility = 0;
+                spot.lightPool.isVisible = false;
+                spot.lightPool.setEnabled?.(false);
+                if (spot.lightPoolGlow) {
+                    spot.lightPoolGlow.visibility = 0;
+                    spot.lightPoolGlow.isVisible = false;
+                    spot.lightPoolGlow.setEnabled?.(false);
+                }
                 // Disable pool light when beam is off
                 if (spot.poolLight) spot.poolLight.setEnabled(false);
             }
@@ -1869,6 +2033,13 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
     /** Penumbra scatter halo around the light pool (larger on rough walls). */
     _updateSpotPoolGlow(spot, hitSurface, minorRadius, majorRadius, tiltMagnitude, physicsIntensity, shimmer, spotColor) {
         if (spot.lightPoolGlow) {
+            if (this.isInVRMode && (this.graphicsTier === 'balanced' || this.venueId === 'gashouder')) {
+                spot.lightPoolGlow.visibility = 0;
+                spot.lightPoolGlow.isVisible = false;
+                spot.lightPoolGlow.setEnabled?.(false);
+                return;
+            }
+            spot.lightPoolGlow.setEnabled?.(true);
             // Wall surfaces scatter light more widely (rough brick/concrete)
             const scatterMultiplier = (hitSurface === 'floor') ? 2.2 : 3.0;
             const glowMinor = minorRadius * scatterMultiplier;
@@ -1902,6 +2073,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 spot.lightPoolGlow.scaling.set(glowMinor, glowMinor, 1);
             }
             spot.lightPoolGlow.visibility = 1.0;
+            spot.lightPoolGlow.isVisible = true;
             
             if (spot.poolGlowMat) {
                 // HYPERREALISTIC: Wall scatter is warmer/brighter (Lambertian diffuse scatter)

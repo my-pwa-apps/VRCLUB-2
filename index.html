@@ -285,6 +285,8 @@
                         <button class="vj-button" id="gashouderCrowdAuto" type="button">AUTO: FOLLOW QUALITY TIER</button>
                     </div>
                     <p class="vj-help" id="gashouderCrowdStatus">The count is saved on this device. More dancers use more frame time.</p>
+                    <button class="vj-button vj-button-wide" id="gashouderGPUCrowd" type="button" aria-pressed="false">GPU BACKGROUND DANCERS: OFF</button>
+                    <p class="vj-help" id="gashouderGPUCrowdStatus" role="status">Opt-in experiment. Keeps individual moves; nearby people and the DJ are unchanged.</p>
                 </div>
             </div>
             <div class="vj-section" data-vj-tab-panel="club" hidden>
@@ -492,7 +494,7 @@
     
     <dialog id="gashouderEffectDialog" class="lighting-presets" aria-labelledby="gashouderEffectTitle">
         <h2 id="gashouderEffectTitle">Simulated personal effect</h2>
-        <p>A subtle visual tint and pattern, and a slight music change where supported, last three minutes. This affects only you; you can stop it at any time.</p>
+        <p>A noticeable violet-and-teal tint, gentle visual ripples, a slight dizzy sway, and a subtle music change where supported last three minutes. No flashing. This affects only you; you can stop it at any time.</p>
         <button id="gashouderEffectStart" type="button">Start effect</button>
         <button id="gashouderEffectCancel" type="button">No thanks</button>
     </dialog>
@@ -602,6 +604,7 @@
                     <p class="network-help">Play from your mixer or audio interface. Test on your own first, then invite guests when you are ready.</p>
                     <h3 class="vj-section-title">1. Choose your sound</h3>
                     <p class="network-help">Connect your mixer to this computer. Your browser calls audio access “microphone permission”; we never use a camera.</p>
+                    <p class="network-help">Tribe XR on PC: in Tribe Settings, set Master Output to an interface loopback or virtual audio cable; select its recording input below. Keep Master + Cue Output on your headphones so guests do not hear your cue. The browser cannot capture an ASIO-only output directly.</p>
                     <label for="liveInputDevice">Mixer or audio input</label>
                     <select id="liveInputDevice" class="audio-input"><option value="">Default audio input</option></select>
                     <button id="liveInputDiscover" class="audio-button" type="button">Find my audio inputs</button>
@@ -621,9 +624,12 @@
                     <button id="liveInputMonitor" class="audio-button" type="button" aria-pressed="false" disabled>Hear test audio: OFF</button>
                     <p class="network-help">Use headphones before switching this on to avoid feedback. It only changes what you hear, not what guests receive.</p>
                     <button id="liveInputPerformDJ" class="audio-button" type="button" aria-pressed="true">Perform as DJ in booth: ON</button>
-                    <p class="network-help">During input testing and broadcasting, this places your avatar behind the decks and hides the resident DJ on your device. On desktop, going live returns to the booth view of the dance floor.</p>
+                    <p class="network-help">During input testing and broadcasting, your avatar is hidden from your own view but visible to guests in your room behind the decks. In a desktop host's room it replaces the resident DJ; other event rooms keep their own DJ. The avatar uses club animation, not Tribe controller tracking.</p>
                     <button id="liveInputUploadGlb" class="audio-button" type="button">Upload custom .GLB avatar</button>
-                    <p class="network-help">Custom .glb files stay on this device unless you enable Share uploaded avatar in Show &amp; Lights &gt; Club. Room guests then receive your customized body and may keep a copy; their resident DJ choice stays unchanged. Compatible rigs vary; a Tribe avatar export has not been verified.</p>
+                    <label class="audio-source-hint"><input id="liveInputShareAvatar" type="checkbox"> Share my performer avatar with this event</label>
+                    <p class="network-help">Uploads your selected model for admitted event attendees, including overflow rooms. They can retain a copy. Off by default for each event; turning it off revokes further downloads. Room sharing is a separate choice.</p>
+                    <p id="liveInputShareAvatarStatus" class="network-help" role="status"></p>
+                    <p class="network-help">Custom .glb files stay on this device unless you enable Share uploaded avatar in Show &amp; Lights &gt; Club. Room guests then receive your customized body and may keep a copy. Compatible rigs vary; a Tribe avatar export has not been verified.</p>
                     <h3 class="vj-section-title">3. Share your live set</h3>
                     <label for="liveInputTitle">Name of your set</label>
                     <input id="liveInputTitle" class="audio-input" maxlength="80" value="My live DJ set">
@@ -632,7 +638,9 @@
                         <button id="liveInputGo" class="audio-button audio-primary-button" type="button" disabled>Go live</button>
                         <button id="liveInputPause" class="audio-button" type="button" disabled>Stop broadcast</button>
                         <button id="liveInputInvite" class="audio-button" type="button" disabled>Copy guest link</button>
+                        <button id="liveInputViewBooth" class="audio-button" type="button" disabled>View booth and close Music</button>
                     </div>
+                    <p class="network-help">Keep the club visible in a separate window or overlay while performing. A hidden tab pauses the venue and may interrupt show and avatar updates for guests; browsers can also throttle audio. Reopen Music for the guest link and broadcast controls.</p>
                     <details class="audio-help">
                         <summary>No sound or need help?</summary>
                         <p class="network-help">Choose the mixer or interface, not the laptop microphone. Check its USB cable and turn up its recording output. If your DJ software offers “loopback”, select that output. Some interfaces need a virtual audio cable; the browser cannot directly capture an ASIO-only output.</p>
@@ -726,6 +734,16 @@
                         <span id="crowdAmbienceValue">100%</span>
                     </div>
                 </div>
+            </div>
+
+            <div class="audio-section">
+                <label class="vj-field-label" for="soundMode">Music sound</label>
+                <select class="audio-input" id="soundMode" aria-describedby="soundModeHelp">
+                    <option value="realistic">Realistic: the full room</option>
+                    <option value="comfortable">Comfortable: less delay and echo</option>
+                    <option value="stream">Audio stream: no room, no delay</option>
+                </select>
+                <p class="network-help" id="soundModeHelp">Realistic places the music in the room, with the speakers' travel time, reflections and echo.</p>
             </div>
             
             <!-- Status -->
@@ -1168,6 +1186,8 @@
          MUST load before textureLoader.js and modelLoader.js, which depend on it. -->
     <script src="js/assetCache.js?v=20261114-15"></script>
     <script src="js/audioUtils.js?v=20261114-15"></script>
+    <!-- Pure room-acoustics maths: impulse responses, early reflections, propagation delays, voice and foley. -->
+    <script src="js/roomAcoustics.js?v=20261114-15"></script>
     <!-- Saved music links and Colourizon relay resolution (needs audioUtils + assetCache). -->
     <script src="js/musicLibrary.js?v=20261114-15"></script>
 
@@ -1252,6 +1272,7 @@
     <script src="js/lightingPresets.js?v=20261114-15"></script>
     <script src="js/gashouderVenue.js?v=20261114-15"></script>
     <script src="js/gashouderExperience.js?v=20261114-15"></script>
+    <script src="js/gashouderGPUCrowd.js?v=20261114-15"></script>
 
     <!-- VRClub implementation layers. Each extends the previous class; keep this order. -->
     <script src="js/club/01-core.js?v=20261114-15"></script>

@@ -104,6 +104,10 @@ do not merge the worktree into the Quest or SideQuest source branches.
 all-site update above.
 
 1. Connect the mixer/interface and open **Music / Live input** without joining a room.
+   For Tribe XR on PC, set Master Output to an interface loopback or virtual
+   audio cable and select the corresponding recording input. Keep Master + Cue
+   Output on headphones; see [Tribe's PCVR output guide](https://docs.tribexr.com/splitting-cue-audio-and-master-audio/how-to-output-only-the-master-audio-on-pcvr).
+   Verify the actual signal locally.
 2. Choose **Find my audio inputs**, allow the browser's microphone permission,
    and select the mixer rather than the laptop microphone.
 3. Press **Test my input** and play a track. Left/right meters, signal/clipping
@@ -112,10 +116,12 @@ all-site update above.
 4. Monitoring starts **OFF**. Use headphones before enabling **Hear test audio**;
    this local switch and personal volume do not mute or change the published feed.
 5. Press **Go live** explicitly. If needed, review the existing Online safety
-   guide, return to Music, and press it again. An offline host gets a fresh
+   guide, then press Go live again after returning to Music. An offline host gets a fresh
    private session automatically; an existing session must permit event creation
    or management. A currently broadcasting different DJ is never silently replaced.
 6. Use **Copy guest link**. Admitted guests automatically receive the event audio.
+   **View booth and close Music** restores the desktop booth view; reopen Music
+   for the link and broadcast controls.
 7. **Stop broadcast** returns to private testing, without ending the event.
    **Stop input** releases the recording device. Room loss stops publication and
    leaves only the local test; input loss/page exit/disposal releases capture.
@@ -127,6 +133,51 @@ is pressed. In VR the mixer must still be connected to the device capturing it:
 use the existing Music setup exit to the DOM panel, or the separate-computer flow below.
 The standalone `broadcast/` page without an invitation also permits a local-only
 meter check; an incomplete or invalid invitation never silently becomes a broadcast.
+It is audio-only and does not place the publisher's avatar in the venue. A desktop
+host performing in the club replaces the resident DJ in that room. While that
+event creator broadcasts their tested Live input with **Perform as DJ** on, their
+acknowledged club character/wardrobe and validated head/hand pose are also shown
+in every overflow room. Club avatar gestures
+are procedural, not Tribe controller tracking. The performer's local body is hidden
+from their own view while its pose remains visible to room guests; it returns when
+perform mode stops. Keep the club visible in another
+window or overlay: hidden tabs pause the render-driven show and pose publication,
+and browsers may throttle or interrupt capture. Physical routing, overlay behavior,
+and a real Tribe XR/provider/headset session remain unverified.
+
+Event performer presence reuses the ordinary avatar/arm renderer, not room
+membership: it adds no attendee, voice, chat, social authority or seat occupancy.
+The source room forwards only its admitted event creator's already-sanitized pose
+and acknowledged appearance, coalesced at at most 10 Hz. The event coordinator
+fans it out over admitted listener media sockets only while its publisher is live.
+Two-way creator blocks and event bans apply. Late listeners get the latest fresh
+pose; the source room does not draw a duplicate and the performer still sees no
+local body. Personal DJ hiding also hides the overflow projection. Private models
+stay private unless their owner enables **Share my performer avatar with this event**
+in Music → Live input. This is separate from room sharing, off by default for each
+event, and available only to its creator with a selected uploaded avatar.
+
+Event consent uploads one validated GLB and its fitted-look descriptor to private R2,
+independently of room-sharing objects. Admitted, unblocked event members can download
+it through `/live/<id>/avatar` with their listener admission token in Authorization;
+the private publisher link does not authorize avatar access. Downloads require a
+fresh, live performer and recheck source/listener membership and revocation around
+storage I/O. The same renderer supplies the uploaded body and tracked hands in root
+and overflow rooms without duplicate social peers. Turning sharing off restores the
+ordinary club/room look and revokes further downloads. Creator departure, event end
+or expiry also remove the object; uploads finishing after revocation are discarded.
+Clothing changes reuse the validated model. Attendees can retain downloaded copies;
+revocation cannot erase them. Consent is session/event-only, never carried into a
+later event. No uploaded model is automatically promoted from room scope.
+
+Stopping performance/publication, losing either connection, leaving, rotation,
+end or expiry clears the projection and restores the room's existing resident-DJ
+choice without writing preferences. Samples expire after three seconds, including
+if a hidden source tab stops sending. A social host handover does not change the
+event performer. Poses are ephemeral, not written to durable storage. Deploy the
+updated shared relay as well as the frontend; a frontend-only deployment cannot
+share the performer across rooms. This is tested presence/render behavior, not
+physical-headset or 256-person performance evidence.
 
 #### A DJ performing from a separate computer
 
@@ -656,8 +707,11 @@ body before opening **Edit my character**; VR uses **Comfort → Me**.
 GLB and complete fitted-look descriptor to current room members. They may retain a copy.
 It does not publish an avatar URL or change everyone else's resident DJ.
 
-Only `worker/wrangler.dev.jsonc` binds the private `nocturne-dev-avatars` R2 bucket.
-Production relay configuration is unchanged. Models are capped at 8 MiB, with bounded
+`worker/wrangler.dev.jsonc` binds the private `nocturne-dev-avatars` R2 bucket.
+`worker/wrangler.toml` now binds a separate private `nocturne-production-avatars`
+bucket for the shared relay. Provision it and its seven-day orphan lifecycle before
+deploying this change; no bucket has been provisioned merely by editing the config.
+Models are capped at 8 MiB, with bounded
 embedded PNG/JPEG images and indexed geometry, no external files/extensions, and one
 humanoid skin. An active room admission authorizes upload/download with a private token
 in Authorization, not a URL. Downloads recheck membership and two-way blocks.
@@ -672,6 +726,14 @@ npx --yes wrangler@4.141.0 r2 bucket create nocturne-dev-avatars --location weur
 npx --yes wrangler@4.141.0 r2 bucket lifecycle add nocturne-dev-avatars expire-orphaned-room-avatars --expire-days 7 --force --config worker\wrangler.dev.jsonc
 npx --yes wrangler@4.141.0 deploy --config worker\wrangler.dev.jsonc
 ```
+
+For the shared production relay, provision `nocturne-production-avatars` instead,
+using `worker\wrangler.toml`, and apply the same seven-day expiration rule before
+`npm run deploy:worker`. Deploy the updated Gashouder frontend too. Keep production
+and development storage separate. Event metadata/poses and consent are ephemeral;
+coordinator eviction cannot restore a sharing grant, and the lifecycle bounds any
+orphaned object. A creator can disable and re-enable sharing if a coordinator
+restart requires uploading again.
 
 Never enable a public bucket URL or copy private models into the deployment bundle.
 Shared uploaded people use the procedural rig, preserving the same original geometry

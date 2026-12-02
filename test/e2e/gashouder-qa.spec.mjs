@@ -1,7 +1,181 @@
 import { test, expect } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
 import { enterVR, exitVR, expectHealthyRuntime, useQuestHarness } from './support.mjs';
+import { renderFrames, snapshotResourceBudget } from './xr-measure.mjs';
 
 useQuestHarness({ music: true });
+
+test('Gashouder personal effect adds gentle visual ripples, slight dizzy sway and colour tint without lifting black', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    const result = await page.evaluate(async () => {
+        const B = window.BABYLON;
+        const canvas = document.createElement('canvas');
+        canvas.width = 320; canvas.height = 160;
+        const engine = new B.Engine(canvas, false, { preserveDrawingBuffer: true });
+        const scene = new B.Scene(engine);
+        scene.clearColor = new B.Color4(0, 0, 0, 1);
+        const camera = new B.FreeCamera('effectTestCamera', new B.Vector3(0, 0, -2), scene);
+        camera.setTarget(B.Vector3.Zero());
+        camera.mode = B.Camera.ORTHOGRAPHIC_CAMERA;
+        camera.orthoLeft = -1; camera.orthoRight = 1;
+        camera.orthoBottom = -0.5; camera.orthoTop = 0.5;
+        scene.imageProcessingConfiguration.isEnabled = false;
+        const texture = new B.DynamicTexture('effectTestChart', { width: 320, height: 160 }, scene, false);
+        const ctx = texture.getContext();
+        const drawBars = () => {
+            for (const [i, colour] of ['#000000', '#808080', '#ffffff', '#ff0000', '#00ff00', '#0000ff'].entries()) {
+                ctx.fillStyle = colour;
+                ctx.fillRect(i * 320 / 6, 0, 320 / 6 + 1, 160);
+            }
+            texture.update();
+        };
+        drawBars();
+        const material = new B.StandardMaterial('effectTestMaterial', scene);
+        material.disableLighting = true;
+        material.emissiveTexture = texture;
+        material.emissiveColor.set(0, 0, 0);
+        const plane = B.MeshBuilder.CreatePlane('effectTestChart', { width: 2, height: 1 }, scene);
+        plane.material = material;
+        const club = Object.assign({}, window.GashouderExperience, {
+            _gashouderExperience: { active: false }
+        });
+        const capture = async () => {
+            scene.render();
+            return engine.readPixels(0, 0, 320, 160);
+        };
+        try {
+            await scene.whenReadyAsync();
+            const before = await capture();
+            club._syncGashouderExperienceCamera(camera);
+            const inactivePasses = camera._postProcesses.filter(pass => pass?.name === 'gashouderPersonalEffect').length;
+            club._gashouderExperience.active = true;
+            club._gashouderExperience.timeOverride = 0.8;
+            club._syncGashouderExperienceCamera(camera);
+            const pass = club._gashouderExperience.pass;
+            const deadline = performance.now() + 10_000;
+            while (!pass.isReady()) {
+                if (performance.now() > deadline) throw new Error('Personal effect shader did not compile.');
+                await new Promise(resolve => requestAnimationFrame(resolve));
+            }
+            const after = await capture();
+            const held = await capture();
+            club._gashouderExperience.timeOverride = 2.1;
+            const moved = await capture();
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(0, 0, 320, 160);
+            texture.update();
+            const blackFrame = await capture();
+            club.stopGashouderExperience();
+            drawBars();
+            const stopped = await capture();
+            club._gashouderExperience.timeOverride = 9;
+            club._syncGashouderExperienceCamera(camera);
+            const stoppedLater = await capture();
+            const stoppedPasses = camera._postProcesses.filter(pass => pass?.name === 'gashouderPersonalEffect').length;
+            let difference = 0, source = 0, liftedBlack = 0, heldDiff = 0, swayMotion = 0, residual = 0;
+            for (let i = 0; i < blackFrame.length; i += 4) {
+                liftedBlack = Math.max(liftedBlack, blackFrame[i], blackFrame[i + 1], blackFrame[i + 2]);
+            }
+            for (let i = 0; i < before.length; i += 4) {
+                const peak = Math.max(before[i], before[i + 1], before[i + 2]);
+                for (let c = 0; c < 3; c++) {
+                    if (peak > 40) {
+                        difference += Math.abs(after[i + c] - before[i + c]);
+                        source += before[i + c];
+                    }
+                    heldDiff = Math.max(heldDiff, Math.abs(after[i + c] - held[i + c]));
+                    swayMotion += Math.abs(moved[i + c] - after[i + c]);
+                    residual = Math.max(residual, Math.abs(stopped[i + c] - before[i + c]),
+                        Math.abs(stoppedLater[i + c] - before[i + c]));
+                }
+            }
+            return {
+                relativeChange: difference / source,
+                liftedBlack,
+                heldDiff,
+                inactivePasses,
+                stoppedPasses,
+                residual,
+                meanSway: swayMotion / (320 * 160 * 3)
+            };
+        } finally {
+            club.stopGashouderExperience();
+            texture.dispose();
+            scene.dispose();
+            engine.dispose();
+        }
+    });
+    expect(result.relativeChange).toBeGreaterThan(0.12);
+    expect(result.liftedBlack).toBe(0);
+    expect(result.heldDiff).toBeLessThanOrEqual(1);
+    expect(result.meanSway).toBeGreaterThan(0.35);
+    expect(result.inactivePasses).toBe(0);
+    expect(result.stoppedPasses).toBe(0);
+    expect(result.residual).toBe(0);
+});
+
+test('Gashouder tabletop instructions render readable rather than mirrored', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await page.evaluate(() => window.vrClub.modelLoadPromise);
+    const source = await page.evaluate(async () => {
+        const club = window.vrClub, B = window.BABYLON;
+        const table = club.gashouderSeatingLayout()[0];
+        club.engine.stopRenderLoop();
+        const camera = new B.FreeCamera('cardReadabilityTest', new B.Vector3(table.x, 3, table.z + 0.19), club.scene);
+        camera.upVector.set(0, 0, 1);
+        camera.setTarget(new B.Vector3(table.x, 1.076, table.z + 0.19));
+        camera.mode = B.Camera.ORTHOGRAPHIC_CAMERA;
+        camera.orthoLeft = -0.4; camera.orthoRight = 0.4;
+        camera.orthoTop = 0.225; camera.orthoBottom = -0.225;
+        const cards = club.scene.getMeshByName('gashouderExperienceCards');
+        const original = club.scene.activeCamera;
+        club.scene.activeCamera = camera;
+        camera.layerMask = 0x10000000;
+        const mask = cards.layerMask;
+        cards.layerMask = camera.layerMask;
+        await club.scene.whenReadyAsync();
+        club.scene.render();
+        window.__restoreCardTest = () => {
+            cards.layerMask = mask;
+            club.scene.activeCamera = original;
+            camera.dispose();
+            club.engine.runRenderLoop(club._renderLoop);
+        };
+        return club._gashouderExperienceTexture.getContext().canvas.toDataURL();
+    });
+    try {
+        const shot = await page.locator('#canvas').screenshot();
+        await testInfo.attach('tabletop-instructions', { body: shot, contentType: 'image/png' });
+        const { default: sharp } = await import('sharp');
+        const actual = await sharp(shot).extract({ left: 384, top: 232, width: 512, height: 256 })
+            .resize(128, 64).removeAlpha().greyscale().raw().toBuffer();
+        const expected = await sharp(Buffer.from(source.split(',')[1], 'base64'))
+            .resize(128, 64).removeAlpha().greyscale().raw().toBuffer();
+        const correlation = (line, flip) => {
+            let a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+            for (let y = line * 32; y < (line + 1) * 32; y++) {
+                for (let x = 0; x < 128; x++) {
+                    const left = expected[y * 128 + x];
+                    const right = actual[(flip ? 63 - y : y) * 128 + x];
+                    a += left; b += right;
+                    aa += left * left; bb += right * right; ab += left * right;
+                }
+            }
+            const n = 128 * 32;
+            return (n * ab - a * b) / Math.sqrt((n * aa - a * a) * (n * bb - b * b));
+        };
+        for (const line of [0, 1]) {
+            expect(correlation(line, false), 'rendered glyphs must align with the original canvas text').toBeGreaterThan(0.9);
+            expect(correlation(line, false) - correlation(line, true),
+                'the visible side must not show a vertically mirrored upload').toBeGreaterThan(0.5);
+        }
+    } finally {
+        await page.evaluate(() => { window.__restoreCardTest(); delete window.__restoreCardTest; });
+    }
+});
 
 test('Gashouder stage has walkable side stairs and an open underside', async ({ page }) => {
     test.setTimeout(600_000);
@@ -13,9 +187,19 @@ test('Gashouder stage has walkable side stairs and an open underside', async ({ 
         const club = window.vrClub, camera = club.camera, scene = club.scene;
         const stage = window.GASHOUDER_VENUE.stage;
         const floors = club._teleportFloorMeshes();
-        const teleport = ['Left', 'Right'].map(side =>
-            Array.from({ length: stage.stairSteps }, (_, i) =>
-                floors.includes(scene.getMeshByName(`gashouderStageStair${side}${i}`))));
+        const stairsMesh = scene.getMeshByName('gashouderStageStairs');
+        const outerX = stage.width / 2 + stage.stairSteps * stage.stairDepth;
+        const teleport = [-1, 1].map(side =>
+            Array.from({ length: stage.stairSteps }, (_, i) => {
+                const stepX = stage.x + side * (outerX - (i + 0.5) * stage.stairDepth);
+                const ray = new window.BABYLON.Ray(
+                    new window.BABYLON.Vector3(stepX, 3, stage.stairZ),
+                    new window.BABYLON.Vector3(0, -1, 0),
+                    4
+                );
+                return floors.includes(stairsMesh) && stairsMesh.subMeshes.length === 1 &&
+                    ray.intersectsMesh(stairsMesh, false).hit;
+            }));
         club.engine.stopRenderLoop();
         const walk = (x, z, dx, dz, n, level = 0) => {
             camera.position.set(x, 1.7 + level, z);
@@ -72,11 +256,73 @@ test('Gashouder stage has walkable side stairs and an open underside', async ({ 
     await expectHealthyRuntime(page);
 });
 
+test('Gashouder inactive VR menu stays world-locked before effect use and after stop or expiry', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await page.evaluate(() => window.vrClub.modelLoadPromise);
+    await enterVR(page);
+    await page.evaluate(() => {
+        window.vrClub.toggleVRQuickMenu(true);
+        window.vrClub._showVRQuickMenuPage('home');
+    });
+    const sampleMenu = () => page.evaluate(async () => {
+        const club = window.vrClub, B = window.BABYLON;
+        const root = club._vrQuickMenuRoot;
+        const camera = club.vrHelper.baseExperience.camera;
+        const eye = camera.rigCameras[0] || camera;
+        const viewport = eye.viewport.toGlobal(club.engine.getRenderWidth(), club.engine.getRenderHeight());
+        const corner = new B.Vector3(0.5, 0.3, 0);
+        const projected = () => B.Vector3.Project(corner, root.computeWorldMatrix(true),
+            eye.getTransformationMatrix(), viewport);
+        const initial = projected(), matrix = Array.from(root.getWorldMatrix().m);
+        let pixelDrift = 0, worldDrift = 0, effectPasses = 0;
+        for (let frame = 0; frame < 30; frame++) {
+            await new Promise(resolve => club.scene.onAfterRenderObservable.addOnce(resolve));
+            const point = projected();
+            pixelDrift = Math.max(pixelDrift, Math.hypot(point.x - initial.x, point.y - initial.y));
+            worldDrift = Math.max(worldDrift, ...Array.from(root.getWorldMatrix().m,
+                (value, index) => Math.abs(value - matrix[index])));
+            for (const cam of club.scene.cameras) {
+                effectPasses += cam._postProcesses.filter(pass => pass?.name === 'gashouderPersonalEffect').length;
+            }
+        }
+        return { pixelDrift, worldDrift, effectPasses, active: !!club._gashouderExperience?.active };
+    });
+    const fresh = await sampleMenu();
+    for (const mode of ['stop', 'expiry']) {
+        expect(await page.evaluate(() => window.vrClub.startGashouderExperience())).toBe(true);
+        await page.waitForFunction(() => window.vrClub._gashouderExperience.pass.isReady());
+        await page.evaluate(mode => {
+            const club = window.vrClub;
+            if (mode === 'stop') club.stopGashouderExperience();
+            else {
+                club._gashouderExperience.endsAt = Date.now() - 1;
+                document.dispatchEvent(new Event('visibilitychange'));
+            }
+        }, mode);
+        const sample = await sampleMenu();
+        expect(sample.active).toBe(false);
+        expect(sample.effectPasses).toBe(0);
+        expect(sample.worldDrift).toBe(0);
+        expect(sample.pixelDrift).toBeLessThan(0.001);
+    }
+    expect(fresh.active).toBe(false);
+    expect(fresh.effectPasses).toBe(0);
+    expect(fresh.worldDrift).toBe(0);
+    expect(fresh.pixelDrift).toBeLessThan(0.001);
+    await exitVR(page);
+    await expectHealthyRuntime(page);
+});
+
 test('Gashouder table effect requires consent, stays personal and can be stopped in VR', async ({ page }) => {
     await page.goto('/?venue=gashouder');
     await page.locator('#enterClubBtn').click();
     await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
     await page.evaluate(() => window.vrClub.modelLoadPromise);
+    const attachedEffects = () => page.evaluate(() => window.vrClub.scene.cameras.reduce((count, camera) =>
+        count + camera._postProcesses.filter(pass => pass?.name === 'gashouderPersonalEffect').length, 0));
+    expect(await attachedEffects()).toBe(0);
     const selectCard = () => {
         const club = window.vrClub, B = window.BABYLON;
         const table = club.gashouderSeatingLayout()[0];
@@ -88,6 +334,7 @@ test('Gashouder table effect requires consent, stays personal and can be stopped
     await expect(page.locator('#gashouderEffectDialog')).toBeVisible();
     await page.locator('#gashouderEffectCancel').click();
     expect(await page.evaluate(() => !!window.vrClub._gashouderExperience?.active)).toBe(false);
+    expect(await attachedEffects()).toBe(0);
     await page.evaluate(selectCard);
     await page.locator('#gashouderEffectStart').click();
     await page.waitForFunction(() => window.vrClub._gashouderExperience?.pass?.isReady());
@@ -118,17 +365,44 @@ test('Gashouder table effect requires consent, stays personal and can be stopped
     expect(stop.count).toBeLessThanOrEqual(12);
     await page.evaluate(button => window.vrClub._activateVRQuickMenuButton(button), stop.button);
     expect(await page.evaluate(() => window.vrClub._gashouderExperience.active)).toBe(false);
+    expect(await attachedEffects()).toBe(0);
     await page.waitForFunction(() => Math.abs(window.vrClub._gashouderExperienceFilter.gain.value) < 0.02);
+    const pressMenu = async open => {
+        await page.evaluate(() => window.__iwerDevice.controllers.right.updateButtonValue('b-button', 1));
+        await page.waitForFunction(open => window.vrClub._vrQuickMenuRoot.isEnabled() === open, open);
+        await page.evaluate(() => window.__iwerDevice.controllers.right.updateButtonValue('b-button', 0));
+        await renderFrames(page, 3);
+    };
+    expect(await page.evaluate(selectCard)).toEqual({ hit: true, pressed: true });
+    await page.evaluate(() => window.vrClub._activateVRQuickMenuButton({ action: 'close' }));
+    await pressMenu(true);
+    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPage)).toBe('home');
+    expect(await page.evaluate(() => !!window.vrClub._gashouderExperience?.active)).toBe(false);
+    await pressMenu(false);
+    expect(await page.evaluate(selectCard)).toEqual({ hit: true, pressed: true });
+    await pressMenu(false);
+    await pressMenu(true);
+    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPage)).toBe('home');
+    await pressMenu(false);
     expect(await page.evaluate(selectCard)).toEqual({ hit: true, pressed: true });
     expect(await page.evaluate(() => window.vrClub._vrQuickMenuPage)).toBe('gashouderExperience');
     await page.evaluate(() => window.vrClub._activateVRQuickMenuButton({ action: 'startGashouderExperience' }));
     await page.waitForFunction(() => window.vrClub._gashouderExperience?.pass?.isReady());
+    await pressMenu(true);
+    expect(await page.evaluate(() => ({
+        page: window.vrClub._vrQuickMenuPage, active: window.vrClub._gashouderExperience.active
+    }))).toEqual({ page: 'home', active: true });
+    await page.evaluate(() => window.vrClub._showVRQuickMenuPage('comfort'));
+    expect(await page.evaluate(() => window.vrClub._vrQuickMenuButtons.some(
+        button => button.action === 'stopGashouderExperience'))).toBe(true);
     await page.evaluate(() => {
         window.vrClub._gashouderExperience.endsAt = Date.now() - 1;
         document.dispatchEvent(new Event('visibilitychange'));
     });
     expect(await page.evaluate(() => window.vrClub._gashouderExperience.active)).toBe(false);
+    expect(await attachedEffects()).toBe(0);
     await exitVR(page);
+    expect(await attachedEffects()).toBe(0);
     await expectHealthyRuntime(page);
 });
 
@@ -235,7 +509,7 @@ test('Gashouder repairs appear in the rendered scene and headset session', async
     expect(scene.rings[1]).toBeLessThan(14.5);
     expect(scene.cableTop).toBeGreaterThan(scene.hub[0]);
     expect(scene.cableTop).toBeLessThan(scene.hub[1]);
-    expect(scene.material).toBe('steelGirder');
+    expect(scene.material).toBe('gashouderStageDeckMat');
     expect(scene.doors).toEqual([true, true]);
     expect(scene.backing).toBe(true);
     expect(scene.labels[0]).toBe('ALL 24 SPOTS');
@@ -387,4 +661,375 @@ test('a saved Gashouder dancer target survives reload', async ({ page }) => {
     await page.locator('#enterClubBtn').click();
     await page.waitForFunction(() => window.vrClub?.gashouderCrowdOverride === 200, null, { timeout: 180_000 });
     expect(await page.evaluate(() => window.vrClub.getGashouderCrowdSize())).toBe(200);
+});
+
+test('GPU background dancers batch real draws while preserving nearby bodies, independent motion and lifecycle', async ({ page }) => {
+    test.setTimeout(600_000);
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true);
+    await page.evaluate(() => window.vrClub.modelLoadPromise);
+    expect(await page.evaluate(() => window.vrClub.gashouderGPUCrowdEnabled)).toBe(false);
+    await page.evaluate(() => window.vrClub.engine.setHardwareScalingLevel(2));
+    await page.evaluate(() => window.vrClub.setGashouderCrowdCount(96));
+    await page.waitForFunction(() => window.vrClub.npcAvatars.filter(npc =>
+        npc.name.startsWith('dancer') && npc.root.isEnabled()).length === 96, null, { timeout: 180_000 });
+    await page.evaluate(() => {
+        const scene = window.vrClub.scene;
+        window.gpuDancerDraws = 0;
+        scene.onBeforeRenderObservable.add(() => { window.gpuDancerDraws = 0; });
+        for (const npc of window.vrClub.npcAvatars.filter(npc => window.GashouderGPUCrowd.eligible(npc))) {
+            for (const mesh of npc.meshes) mesh.onBeforeDrawObservable.add(() => { window.gpuDancerDraws++; });
+        }
+        scene.onNewMeshAddedObservable.add(mesh => {
+            if (mesh.name.startsWith('gashouderGPU_')) mesh.onBeforeDrawObservable.add(() => { window.gpuDancerDraws++; });
+        });
+    });
+    await page.waitForTimeout(1000);
+    const snapshot = () => page.evaluate(() => {
+        const club = window.vrClub, gpu = club._gashouderGPUCrowd;
+        const dancers = club.npcAvatars.filter(npc => window.GashouderGPUCrowd.eligible(npc) && npc.root.isEnabled());
+        const dj = club.npcAvatars.find(npc => npc.name === 'djPerformer');
+        const matrices = gpu ? [...gpu.records.values()].flatMap(record => record.batches) : [];
+        return {
+            error: gpu?.error, pending: !!gpu?.pending,
+            gpu: dancers.filter(npc => npc._gpuCrowd).length,
+            cpu: dancers.filter(npc => !npc._gpuCrowd).length,
+            activeAnimations: club.scene._activeAnimatables.filter(a => !a.paused).length,
+            emittedDraws: window.gpuDancerDraws,
+            batches: matrices.filter(batch => batch.mesh.isEnabled()).length,
+            phaseCount: new Set(dancers.filter(npc => npc._gpuCrowd).map(npc => npc._gpuCrowd.phase.toFixed(3))).size,
+            colliders: dancers.every(npc => npc.collider?.isEnabled()),
+            dj: !!dj && !dj._gpuCrowd && dj.root.isEnabled(),
+            bytes: gpu?.bytes || 0
+        };
+    });
+    const before = await snapshot();
+    await page.locator('#vjToggle').click();
+    await page.locator('#vjTabClub').click();
+    await page.locator('#gashouderGPUCrowd').click();
+    await page.waitForFunction(() => {
+        const club = window.vrClub, gpu = club._gashouderGPUCrowd;
+        const eye = club.scene.activeCamera.globalPosition || club.scene.activeCamera.position;
+        const eligible = club.npcAvatars.filter(npc => window.GashouderGPUCrowd.eligible(npc) && npc.root.isEnabled()
+            && (npc.root.position.x - eye.x) ** 2 + (npc.root.position.z - eye.z) ** 2 > 144).length;
+        return gpu?.error || gpu?.actors.size >= eligible && gpu.actors.size > 24 && !gpu.pending;
+    }, null, { timeout: 240_000 }).catch(async error => {
+        console.log('GPU_CROWD_PREPARATION', await snapshot(), await page.evaluate(() => ({
+            records: [...window.vrClub._gashouderGPUCrowd.records.values()].map(record =>
+                ({ key: record.key, ready: record.ready, batches: record.batches.length, bytes: record.bytes })),
+            report: window.vrClub._gashouderGPUCrowd.report
+        })));
+        throw error;
+    });
+    const after = await snapshot();
+    console.log('GPU_CROWD_AB', JSON.stringify({ before, after }));
+    expect(after.error).toBe('');
+    expect(after.gpu).toBeGreaterThan(24);
+    expect(after.cpu).toBeGreaterThan(0);
+    expect(after.phaseCount).toBeGreaterThan(12);
+    expect(after.activeAnimations).toBeLessThan(before.activeAnimations * 0.7);
+    expect(after.emittedDraws).toBeLessThan(before.emittedDraws);
+    expect(after.colliders).toBe(true);
+    expect(after.dj).toBe(true);
+    expect(after.bytes).toBeLessThanOrEqual(48 * 1024 * 1024);
+    const pixels = await page.evaluate(async () => {
+        const club = window.vrClub, B = window.BABYLON, scene = club.scene, gpu = club._gashouderGPUCrowd;
+        const npc = [...gpu.actors].find(npc => npc._gpuCrowd.blend === 1);
+        const state = npc._gpuCrowd;
+        const visibility = scene.meshes.map(mesh => [mesh, mesh.isVisible]);
+        const activeCamera = scene.activeCamera;
+        const clearColor = scene.clearColor;
+        const fogMode = scene.fogMode;
+        const lights = scene.lights.map(light => [light, light.isEnabled()]);
+        const compareLight = new B.HemisphericLight('gpuPoseComparisonLight', new B.Vector3(0, 1, -1), scene);
+        compareLight.intensity = 1;
+        compareLight.groundColor.set(0.25, 0.25, 0.25);
+        compareLight.specular.set(0.1, 0.1, 0.1);
+        const camera = new B.FreeCamera('gpuPoseComparison', new B.Vector3(
+            npc.root.position.x, npc.root.position.y + 1, npc.root.position.z - 3), scene);
+        camera.setTarget(new B.Vector3(npc.root.position.x, npc.root.position.y + 1, npc.root.position.z));
+        camera.mode = B.Camera.ORTHOGRAPHIC_CAMERA;
+        camera.orthoLeft = -1.2; camera.orthoRight = 1.2;
+        camera.orthoBottom = -1.2; camera.orthoTop = 1.2;
+        club.engine.stopRenderLoop(club._renderLoop);
+        scene.animationsEnabled = false;
+        state.phase = 0.25;
+        try {
+            scene.activeCamera = camera;
+            scene.clearColor = new B.Color4(0, 0, 0, 1);
+            scene.fogMode = B.Scene.FOGMODE_NONE;
+            lights.forEach(([light]) => light.setEnabled(false));
+            visibility.forEach(([mesh]) => { mesh.isVisible = false; });
+            for (const batch of state.record.batches) {
+                batch.mesh.isVisible = true;
+                batch.mesh.thinInstanceCount = 1;
+                batch.matrices.set(npc.meshes[batch.originalIndex].computeWorldMatrix(true).m, 0);
+                window.GashouderGPUCrowd.writeFrame(batch.frames, 0, state.clip, state.phase);
+                batch.blend[0] = 1;
+                for (const kind of ['matrix', 'gashouderFrames', 'gashouderBlend']) batch.mesh.thinInstanceBufferUpdated(kind);
+            }
+            await Promise.all(state.record.batches.map(batch => batch.mesh.material.forceCompilationAsync(batch.mesh, { useInstances: true })));
+            const capture = async () => {
+                scene.render();
+                return club.engine.readPixels(0, 0, club.engine.getRenderWidth(), club.engine.getRenderHeight());
+            };
+            const baked = await capture();
+            state.record.batches.forEach(batch => { batch.mesh.isVisible = false; });
+            gpu.release(npc);
+            npc.meshes.forEach(mesh => mesh.skeleton?.prepare(true));
+            await Promise.all(npc.meshes.filter(mesh => mesh.isVisible && mesh.material)
+                .map(mesh => mesh.material.forceCompilationAsync(mesh)));
+            const ordinary = await capture();
+            let difference = 0, signal = 0, lit = 0;
+            for (let i = 0; i < baked.length; i += 4) {
+                const maxChan = Math.max(ordinary[i], ordinary[i + 1], ordinary[i + 2], baked[i], baked[i + 1], baked[i + 2]);
+                if (maxChan <= 4) continue;
+                if (Math.max(ordinary[i], ordinary[i + 1], ordinary[i + 2]) > 15) lit++;
+                for (let c = 0; c < 3; c++) {
+                    difference += Math.abs(baked[i + c] - ordinary[i + c]);
+                    signal += ordinary[i + c];
+                }
+            }
+            const png = pixels => {
+                const canvas = document.createElement('canvas');
+                canvas.width = club.engine.getRenderWidth(); canvas.height = club.engine.getRenderHeight();
+                canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), canvas.width, canvas.height), 0, 0);
+                return canvas.toDataURL('image/png').split(',')[1];
+            };
+            return { difference: difference / Math.max(1, signal), lit, baked: png(baked), ordinary: png(ordinary) };
+        } finally {
+            visibility.forEach(([mesh, visible]) => { mesh.isVisible = visible; });
+            npc.meshes.forEach((mesh, i) => { mesh.isVisible = state.visible[i]; });
+            scene.activeCamera = activeCamera;
+            scene.clearColor = clearColor;
+            scene.fogMode = fogMode;
+            compareLight.dispose();
+            lights.forEach(([light, enabled]) => light.setEnabled(enabled));
+            scene.animationsEnabled = true;
+            camera.dispose();
+            gpu.flush();
+            club.engine.runRenderLoop(club._renderLoop);
+        }
+    });
+    console.log('GPU_CROWD_PIXELS', { difference: pixels.difference, lit: pixels.lit });
+    for (const [label, png] of [['GPU', pixels.baked], ['CPU', pixels.ordinary]]) {
+        const path = test.info().outputPath(`${label}-pose.png`);
+        await writeFile(path, Buffer.from(png, 'base64'));
+        await test.info().attach(`${label} pose`, { path, contentType: 'image/png' });
+    }
+    expect(pixels.lit).toBeGreaterThan(100);
+    expect(pixels.difference).toBeLessThan(0.06);
+    const handoff = await page.evaluate(() => {
+        const club = window.vrClub;
+        const npc = [...club._gashouderGPUCrowd.actors][0];
+        const phase = npc._gpuCrowd.phase, group = window.GashouderGPUCrowd.activeGroupOf(npc);
+        club.camera.position.copyFrom(npc.root.position);
+        club.camera.position.y += 1.7;
+        club.camera.getViewMatrix(true);
+        club._gashouderGPUCrowd.begin();
+        return {
+            gpu: !!npc._gpuCrowd, shown: npc.meshes.some(mesh => mesh.isVisible),
+            playing: group.isPlaying,
+            error: Math.abs(window.VRClubAudioCrowd._loopFraction(group) - phase)
+        };
+    });
+    expect(handoff).toEqual({ gpu: false, shown: true, playing: true, error: expect.any(Number) });
+    expect(handoff.error).toBeLessThan(0.001);
+    await page.locator('#vjClose').click();
+    await enterVR(page);
+    await page.waitForFunction(() => window.vrClub._gashouderGPUCrowd.actors.size > 0);
+    expect(await page.evaluate(() => window.vrClub._gashouderGPUCrowd.error)).toBe('');
+    await exitVR(page);
+    await page.evaluate(() => {
+        window.vrClub.setGashouderCrowdCount(0);
+        window.vrClub.setPeopleVisible('bystanders', false);
+    });
+    await page.waitForFunction(() => {
+        const gpu = window.vrClub._gashouderGPUCrowd;
+        return gpu.actors.size === 0 && gpu.bytes === 0 && !gpu.pending;
+    }, null, { timeout: 60_000 });
+    await page.evaluate(() => window.vrClub.setPeopleVisible('bystanders', true));
+    await page.locator('#vjToggle').click();
+    await page.locator('#vjTabClub').click();
+    await page.locator('#gashouderGPUCrowd').click();
+    await expect(page.locator('#gashouderGPUCrowdStatus')).toContainText('off');
+    expect(await page.evaluate(() => ({
+        batches: window.vrClub.scene.meshes.filter(mesh => mesh.name.startsWith('gashouderGPU_')).length,
+        actors: window.vrClub.npcAvatars.filter(npc => npc._gpuCrowd).length
+    }))).toEqual({ batches: 0, actors: 0 });
+    await expectHealthyRuntime(page);
+});
+
+test('Gashouder spotlight batches retain RGB tint and dimming after empty startup compilation', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    const result = await page.evaluate(async () => {
+        const B = window.BABYLON;
+        const canvas = document.createElement('canvas');
+        canvas.width = 360; canvas.height = 240;
+        const engine = new B.Engine(canvas, false, { preserveDrawingBuffer: true });
+        const scene = new B.Scene(engine);
+        scene.clearColor = new B.Color4(0, 0, 0, 1);
+        scene.imageProcessingConfiguration.isEnabled = false;
+        const camera = new B.FreeCamera('batchColourCamera', new B.Vector3(0, 0, -8), scene);
+        camera.setTarget(B.Vector3.Zero());
+        camera.mode = B.Camera.ORTHOGRAPHIC_CAMERA;
+        camera.orthoLeft = -3; camera.orthoRight = 3;
+        camera.orthoBottom = -2; camera.orthoTop = 2;
+        const club = {
+            scene, materialFactory: new window.MaterialFactory(scene),
+            _flushSpotBatchEntry: window.VRClubAnimationFixtures.prototype._flushSpotBatchEntry
+        };
+        try {
+            window.VRClubEffects.prototype._createSpotRenderBatch.call(club, 3, 2.6);
+            const batches = Object.values(club._spotRenderBatch);
+            // Readiness can compile the still-empty batches before their first animation update.
+            await Promise.all(batches.map(batch => batch.material.forceCompilationAsync(batch.mesh, { useInstances: true })));
+            for (const [kind, batch] of Object.entries(club._spotRenderBatch)) {
+                for (let i = 0; i < 3; i++) {
+                    const matrix = kind === 'lens'
+                        ? B.Matrix.Compose(new B.Vector3(2, 1, 2), B.Quaternion.RotationAxis(B.Axis.X, Math.PI / 2),
+                            new B.Vector3((i - 1) * 2, 0.9, 0))
+                        : B.Matrix.Compose(new B.Vector3(0.45, 1.5, 0.45), B.Quaternion.Identity(),
+                            new B.Vector3((i - 1) * 2, -0.8, 0));
+                    batch.matrices.set(matrix.m, i * 16);
+                    if (batch.clips) batch.clips.set([0, 0, 0, -1], i * 4);
+                }
+            }
+            const capture = async level => {
+                for (const batch of batches) {
+                    for (let i = 0; i < 3; i++) {
+                        batch.colors.set([i === 0 ? level : 0, i === 1 ? level : 0, i === 2 ? level : 0, 1], i * 4);
+                    }
+                    club._flushSpotBatchEntry(batch, 3);
+                }
+                await scene.whenReadyAsync();
+                scene.render();
+                const pixels = await engine.readPixels(0, 0, 360, 240);
+                const sums = Array.from({ length: 2 }, () => Array.from({ length: 3 }, () => [0, 0, 0]));
+                for (let y = 0; y < 240; y++) for (let x = 0; x < 360; x++) {
+                    const sumsAt = sums[y < 120 ? 0 : 1][Math.floor(x / 120)];
+                    for (let c = 0; c < 3; c++) sumsAt[c] += pixels[(y * 360 + x) * 4 + c];
+                }
+                return sums;
+            };
+            const full = await capture(1), dim = await capture(0.25), black = await capture(0);
+            return { full, dim, black };
+        } finally {
+            club.materialFactory.dispose();
+            scene.dispose();
+            engine.dispose();
+        }
+    });
+    for (let row = 0; row < 2; row++) for (let colour = 0; colour < 3; colour++) {
+        const full = result.full[row][colour];
+        expect(full[colour]).toBeGreaterThan(10_000);
+        expect(full.filter((_, channel) => channel !== colour).every(value => value === 0)).toBe(true);
+        expect(result.dim[row][colour][colour]).toBeLessThan(full[colour] * 0.75);
+        expect(result.dim[row][colour][colour]).toBeGreaterThan(0);
+        expect(result.black[row][colour]).toEqual([0, 0, 0]);
+    }
+});
+
+test('Gashouder batches moving heads, rigging, bass bins and extends laser sheets across desktop and XR', async ({ page }) => {
+    test.setTimeout(300_000);
+    await page.goto('/?venue=gashouder&preset=techno');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await page.evaluate(() => window.vrClub.modelLoadPromise);
+
+    const inspectGashouder = async () => page.evaluate(() => {
+        const club = window.vrClub, scene = club.scene;
+        club.takeLightControl();
+        club.lightsActive = true;
+        club.lasersActive = true;
+        club.laserSheetActive = true;
+        club.mirrorBallActive = true;
+        club.masterIntensity = 1;
+        club.spotBrightness = 1;
+        for (const spot of club.spotlights) spot._rigLevel = 1;
+        const ctx = { time: 20, dt: 1 / 60, dtScale: 1, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0, average: 0 } };
+        club.updateSpotlights(ctx);
+        club.updateLaserSheet(ctx);
+        club.updateMirrorBall(ctx);
+        club.laserSheet.computeWorldMatrix(true);
+        const sheetBounds = club.laserSheet.getBoundingInfo().boundingBox;
+        const binDraws = ['bass_bin_left', 'bass_bin_right', 'bass_bin_rear_left', 'bass_bin_rear_right']
+            .map(key => club.modelLoader.loadedModels[key]?.container.meshes.filter(m => m.getTotalVertices?.() > 0).length);
+        const idlePrismCount = club._spotRenderBatch?.prism?.mesh.thinInstanceCount ?? -1;
+        club.spotPrismActive = true;
+        club.updateSpotlights(ctx);
+        scene.render();
+        const activePrismCount = club._spotRenderBatch?.prism?.mesh.thinInstanceCount ?? -1;
+        const prismAttrs = club._spotRenderBatch?.prism?.mesh.subMeshes[0].effect?.getAttributesNames() || [];
+        const prismReady = prismAttrs.includes('instanceColor') && prismAttrs.includes('gashouderSpotClip');
+        club.spotPrismActive = false;
+        club.updateSpotlights(ctx);
+        return {
+            spotBatches: ['lens', 'beam'].map(k => club._spotRenderBatch?.[k]?.mesh.thinInstanceCount),
+            prismCounts: [idlePrismCount, activePrismCount, club._spotRenderBatch?.prism?.mesh.thinInstanceCount],
+            spotColourAttributes: ['lens', 'beam'].map(k =>
+                club._spotRenderBatch[k].mesh.subMeshes[0].effect.getAttributesNames().includes('instanceColor'))
+                .concat(prismReady),
+            legacySpotMeshes: scene.meshes.filter(m => /^(?:spotBeam|spotPrism|lightPool|lightPoolGlow|lens)\d+$/.test(m.name)).length,
+            surfacePools: club.spotlights.every(spot =>
+                spot.lightPool.getTotalVertices() > 0 && spot.lightPoolGlow.getTotalVertices() > 0 &&
+                spot.poolMat.opacityTexture === club._poolGradientTexture &&
+                spot.poolGlowMat.opacityTexture === club._poolGradientTexture &&
+                spot.poolGlowMat.disableDepthWrite === false),
+            stairsDraws: scene.getMeshByName('gashouderStageStairs')?.subMeshes.length || 0,
+            legacyStairs: scene.meshes.filter(m => /^gashouderStageStair(?:Left|Right)\d+$/.test(m.name)).length,
+            speakerRiggingDraws: scene.getMeshByName('gashouderSpeakerRigging')?.subMeshes.length || 0,
+            standaloneSpeakerRigs: scene.meshes.filter(m => /^(?:speakerRig_|binRig_)/.test(m.name)).length,
+            binDraws,
+            instancedLasers: club.lasers.slice(1).every(l => l.clamp.isAnInstance && l.housing.isAnInstance && l.emitter.isAnInstance),
+            instancedFogLeds: club.fogMachines.slice(1).every(f => f.led.isAnInstance),
+            instancedPinspots: club.mirrorBallHousings.slice(1).every(h =>
+                h.mesh.isAnInstance && h.lens.isAnInstance && h.lightSource.isAnInstance && h.flare.isAnInstance)
+                && club.mirrorBallBeams.slice(1).every(b => b.mesh.isAnInstance),
+            sheetLength: club._laserSheetLength,
+            sheetPitch: club._laserSheetBasePitch,
+            sheetMaxZ: sheetBounds.maximumWorld.z
+        };
+    });
+
+    const desktop = await inspectGashouder();
+    const desktopBudget = await snapshotResourceBudget(page, 20);
+    console.log('GASHOUDER_BUDGET_DESKTOP', JSON.stringify({
+        submissions: desktopBudget.engineSceneSubmissionsPerFrame,
+        proxyDraws: desktopBudget.activeSubmeshProxyDraws,
+        activeMaterials: desktopBudget.renderStateInventory.activeMaterials
+    }));
+    expect(desktop.spotBatches).toEqual([24, 24]);
+    expect(desktop.prismCounts).toEqual([0, 24, 0]);
+    expect(desktop.spotColourAttributes).toEqual([true, true, true]);
+    expect(desktop.legacySpotMeshes).toBe(48);
+    expect(desktop.surfacePools).toBe(true);
+    expect(desktop.stairsDraws).toBe(1);
+    expect(desktop.legacyStairs).toBe(0);
+    expect(desktop.speakerRiggingDraws).toBe(1);
+    expect(desktop.standaloneSpeakerRigs).toBe(0);
+    expect(desktop.binDraws).toEqual([2, 2, 2, 2]);
+    expect(desktop.instancedLasers).toBe(true);
+    expect(desktop.instancedFogLeds).toBe(true);
+    expect(desktop.instancedPinspots).toBe(true);
+    expect(desktop.sheetLength).toBe(64);
+    expect(desktop.sheetPitch).toBeCloseTo(0.24, 3);
+    expect(desktop.sheetMaxZ).toBeGreaterThan(22);
+
+    await enterVR(page);
+    const xr = await inspectGashouder();
+    const xrBudget = await snapshotResourceBudget(page, 20);
+    console.log('GASHOUDER_BUDGET_XR', JSON.stringify({
+        submissions: xrBudget.engineSceneSubmissionsPerFrame,
+        proxyDraws: xrBudget.activeSubmeshProxyDraws,
+        activeMaterials: xrBudget.renderStateInventory.activeMaterials
+    }));
+    expect(xr.spotBatches).toEqual([24, 24]);
+    expect(xr.prismCounts).toEqual([0, 24, 0]);
+    expect(xr.spotColourAttributes).toEqual([true, true, true]);
+    expect(xr.surfacePools).toBe(true);
+    expect(xr.sheetMaxZ).toBeGreaterThan(22);
+    await exitVR(page);
+    await expectHealthyRuntime(page);
 });

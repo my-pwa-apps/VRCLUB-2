@@ -266,6 +266,8 @@ window.CharacterStyles = {
         this._crowdSourcePending = {};
         this._availableCrowdSources = containers.filter(Boolean);
         this._djContainers = {};
+        this._gashouderGPUCrowd?.dispose();
+        this._gashouderGPUCrowd = null;
         this._disposeMirrorDouble();
         if (this.avatarManager) this.avatarManager.refreshCharacterStyle();
         for (const { npc, next } of replacements) {
@@ -290,6 +292,7 @@ window.CharacterStyles = {
     },
 
     _disposeCharacterNPC(npc) {
+        this._gashouderGPUCrowd?.release(npc, false);
         if (npc.collider) npc.collider.dispose();
         if (npc.rig) npc.rig.dispose();
         else if (npc.characterEntry) npc.characterEntry.dispose();

@@ -182,7 +182,7 @@ test('DJ uses the same fallback clock without inventing drops and returns to its
     Object.assign(club, {
         _djRig: { ok: true, root: { isEnabled: () => true }, update() {} },
         _djPerformer: { update(dt, music) { input = { ...music }; return {}; } },
-        _djMusic: {}, _djVisitors: [], _playerCamera: () => null,
+        _djMusic: {},
         showDirector: { _movementName: 'ignition', _setPiece: null, setPieces: {}, _energy: 0.45 }
     });
     await club.startSoundCloud('https://soundcloud.com/example/set');

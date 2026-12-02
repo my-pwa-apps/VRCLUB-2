@@ -1,36 +1,13 @@
 import { test, expect } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { ClubRoom } from '../../worker/src/relay.js';
 import { validateAvatarGlb } from '../../worker/src/avatarAssets.js';
-import { enterClub, useQuestHarness } from './support.mjs';
+import { enterClub, uploadedAvatarFixture, useQuestHarness } from './support.mjs';
 
 useQuestHarness();
 
-function fixture() {
-    if (process.env.VRCLUB_TEST_PERSONAL_AVATAR) return readFileSync(process.env.VRCLUB_TEST_PERSONAL_AVATAR);
-    const source = readFileSync(new URL('../../js/models/avatars/club-crowd-m1.glb', import.meta.url));
-    const length = source.readUInt32LE(12), json = JSON.parse(source.subarray(20, 20 + length));
-    const names = { Body: 'Hips', Hips: 'PelvisAux', Abdomen: 'Spine', Torso: 'Spine1', Chest: 'Spine2' };
-    for (const side of ['L', 'R']) {
-        const prefix = side === 'L' ? 'Left' : 'Right';
-        for (const [from, to] of Object.entries({ Shoulder: 'Shoulder', UpperArm: 'Arm', LowerArm: 'ForeArm',
-            Wrist: 'Hand', UpperLeg: 'UpLeg', LowerLeg: 'Leg', Foot: 'Foot', PT: 'ToeBase' })) {
-            names[`${from}.${side}`] = `${prefix}${to}`;
-        }
-    }
-    for (const node of json.nodes) node.name = names[node.name] || node.name;
-    delete json.animations;
-    const text = Buffer.from(JSON.stringify(json)), padded = Math.ceil(text.length / 4) * 4;
-    const result = Buffer.alloc(20 + padded + source.length - 20 - length, 32);
-    source.copy(result, 0, 0, 20);
-    text.copy(result, 20); source.copy(result, 20 + padded, 20 + length);
-    result.writeUInt32LE(result.length, 8); result.writeUInt32LE(padded, 12);
-    return result;
-}
-
 test('uploaded wardrobe keeps identity, mirrors facing and shares the real customized humanoid with room members', async ({ page, context, browser }) => {
     test.setTimeout(600_000);
-    const model = fixture();
+    const model = uploadedAvatarFixture();
     validateAvatarGlb(model.buffer.slice(model.byteOffset, model.byteOffset + model.byteLength));
     const objects = new Map(), pending = [];
     const room = new ClubRoom({ id: 'browser-avatar-room', waitUntil: promise => pending.push(promise) }, {

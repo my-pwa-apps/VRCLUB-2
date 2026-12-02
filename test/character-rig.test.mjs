@@ -60,13 +60,13 @@ test('Detailed and lightweight DJs keep the physical palm on the headphone shell
             const rawPalm = side => B.Vector3.Cross(at(`index_01_${side}`).subtract(at(`hand_${side}`)),
                 at(`pinky_01_${side}`).subtract(at(`hand_${side}`))).normalize();
             dj._begin('tweak', 99);
-            for (let frame = 0; frame < 120; frame++) rig.update(1 / 60, dj.update(1 / 60, music, null));
+            for (let frame = 0; frame < 120; frame++) rig.update(1 / 60, dj.update(1 / 60, music));
             rig._refreshAll();
             const signs = Object.fromEntries(['l', 'r'].map(side => [side, rawPalm(side).y < 0 ? 1 : -1]));
             dj._begin('cue', 99);
             for (let frame = 0; frame < 240; frame++) {
                 music.beatPhase = (frame / 60 * 124 / 60) % 1;
-                rig.update(1 / 60, dj.update(1 / 60, music, null));
+                rig.update(1 / 60, dj.update(1 / 60, music));
                 rig._refreshAll();
                 if (frame < 150 || frame % 10 !== 0) continue;
                 const side = at('hand_l').x < at('hand_r').x ? 'l' : 'r';
@@ -167,7 +167,7 @@ test('Both detailed DJs reach the real decks and the bartender accepts its proce
             const at = name => rig.pos[rig.ix[name]];
             for (const activity of ['mix', 'tweak', 'cue', 'crowd', 'handsUp', 'wave']) {
                 dj._begin(activity, 99);
-                for (let i = 0; i < 100; i++) rig.update(1 / 60, dj.update(1 / 60, music, null));
+                for (let i = 0; i < 100; i++) rig.update(1 / 60, dj.update(1 / 60, music));
                 for (const side of ['l', 'r']) assert.ok(Math.abs(at(`foot_${side}`).y - rig.ankleH - 0.5) < 0.02);
                 if (activity === 'mix' || activity === 'tweak') for (const hand of [dj.pose.left, dj.pose.right]) {
                     const target = new B.Vector3(hand.x - hand.fx * 0.05, hand.y - hand.fy * 0.05, hand.z - hand.fz * 0.05);

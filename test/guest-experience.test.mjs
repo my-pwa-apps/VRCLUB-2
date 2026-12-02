@@ -8,7 +8,9 @@ function harness(globals = {}) {
         window: {}, console: { warn() {} }, performance: { now: () => 10 },
         localStorage: { getItem: () => null, setItem() {} }, ...globals
     });
-    vm.runInContext(readFileSync(new URL('../js/guestExperience.js', import.meta.url), 'utf8'), context);
+    for (const file of ['showDirector.js', 'guestExperience.js']) {
+        vm.runInContext(readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8'), context);
+    }
     return context.window.GuestExperience;
 }
 
@@ -43,6 +45,12 @@ test('show mood and blackout never bypass lighting authority', () => {
     assert.equal(experience.blackOutShow.call(club), false);
     assert.deepEqual(calls, []);
     club.guardHostControl = () => true;
+    club.venueId = 'gashouder';
+    assert.equal(experience.setShowMood.call(club, 'aesthetic'), false);
+    assert.equal(experience.setShowMood.call(club, 'monolith'), false);
+    assert.equal(experience.setShowMood.call(club, 'gashouder'), true);
+    assert.deepEqual(calls.splice(0), ['gashouder', 1, 'resume']);
+    club.venueId = 'nocturne';
     assert.equal(experience.setShowMood.call(club, 'aesthetic'), true);
     assert.deepEqual(calls, ['aesthetic', 1, 'resume']);
     assert.equal(experience.blackOutShow.call(club), true);

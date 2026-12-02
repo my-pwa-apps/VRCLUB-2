@@ -106,7 +106,7 @@ export function validateAvatarGlb(buffer) {
     return json;
 }
 
-async function readBounded(request, maxBytes) {
+export async function readAvatarBody(request, maxBytes) {
     const reader = request.body?.getReader();
     if (!reader) throw new TypeError('Avatar request has no body.');
     const chunks = [];
@@ -207,7 +207,7 @@ export class RoomAvatarAssets {
         let pendingKey = null;
         try {
             if (request.method === 'POST') {
-                const bytes = await readBounded(request, 512);
+                const bytes = await readAvatarBody(request, 512);
                 const appearance = sanitizeUploadedAppearance(JSON.parse(new TextDecoder().decode(bytes)));
                 if (!this.room.sessions.has(this.room._findSocketById(session.id))) throw new Error('You left the room during avatar customization.');
                 if (!session.uploadedAvatar) return reply({ message: 'Share your model before changing its room appearance.' }, 409);
@@ -219,7 +219,7 @@ export class RoomAvatarAssets {
                 const descriptor = request.headers.get('X-Avatar-Appearance') || 'null';
                 if (descriptor.length > 512) throw new TypeError('Avatar clothing descriptor is too large.');
                 const appearance = sanitizeUploadedAppearance(JSON.parse(descriptor));
-                const buffer = await readBounded(request, AVATAR_ASSET_MAX_BYTES);
+                const buffer = await readAvatarBody(request, AVATAR_ASSET_MAX_BYTES);
                 validateAvatarGlb(buffer);
                 const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buffer)), b => b.toString(16).padStart(2, '0')).join('');
                 pendingKey = `${this.room.state.id}/${session.id}/${hash}`;

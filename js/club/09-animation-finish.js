@@ -130,7 +130,7 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
             this._writeExposure(this._preStrobeExposure);
             this._preStrobeExposure = undefined;
         }
-        const ambient = this.scene?.getLightByName('ambient');
+        const ambient = this._ambientLight || (this._ambientLight = this.scene?.getLightByName('ambient'));
         if (this._preStrobeAmbientIntensity !== undefined) {
             if (ambient) ambient.intensity = this._preStrobeAmbientIntensity;
             this._preStrobeAmbientIntensity = undefined;
@@ -144,7 +144,7 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
         if (this.strobeRetinalFlash?.color) this.strobeRetinalFlash.color.a = 0;
         if (this.strobes && this.strobes.length > 0) {
             // Photosensitive Safe Mode hard-disables strobes regardless of VJ state
-            if (this.strobesActive && !this.photosensitiveSafeMode) {
+            if (this.strobesActive && !this.photosensitiveSafeMode && master > 0) {
                 // Get audio data for reactive strobing
                 const bass = audioData.bass || 0;
                 
@@ -453,7 +453,8 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
                     grill.unfreezeWorldMatrix();
                 }
             }
-            grill.position.z = grill._basePosZ + bassExcursion;
+            const targetZ = grill._basePosZ + bassExcursion;
+            if (grill.position.z !== targetZ) grill.position.z = targetZ;
         }
     }
 

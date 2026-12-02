@@ -330,6 +330,7 @@ export function sanitizeState(state) {
     if (state.hands && typeof state.hands === 'object') {
         result.hands = { left: sanitizeHand(state.hands.left), right: sanitizeHand(state.hands.right) };
     }
+    if (state.performing === true) result.performing = true;
     return result;
 }
 
@@ -762,6 +763,7 @@ export class ClubRoom {
                 if (!state) return;
                 session.lastState = state;
                 session.lastStateAt = Date.now();
+                this._livePerformer(session);
                 for (const [targetWs, target] of this.sessions) {
                     if (target !== session && !target.poseBatch && this._visible(session, target)) {
                         this._send(targetWs, { type: 'state', id: session.id, state });
@@ -1273,6 +1275,42 @@ export class ClubRoom {
             .map(s => ({ id: s.id, pid: s.pid, blocked: [...s.blocked] }));
     }
 
+    _livePerformer(session) {
+        if (!this._liveEvent || !session.liveEvent?.canManage || session.simulated) return;
+        const active = session.lastState?.performing === true;
+        if (!active && !session._performerActive) return;
+        const now = Date.now();
+        if (active && now - (session._performerSentAt || 0) < 100) return;
+        session._performerSentAt = now;
+        session._performerActive = active;
+        session._pendingPerformer = {
+            event: this._liveEvent.id,
+            body: { member: session.id, pid: session.pid, room: this._roomName, at: now,
+                performer: active ? {
+                    id: session.id, pid: session.pid, name: session.name, avatar: session.avatar,
+                    appearance: session.appearance, state: session.lastState
+                } : null }
+        };
+        if (session._performerSending) return;
+        session._performerSending = true;
+        this.state.waitUntil((async () => {
+            try {
+                while (session._pendingPerformer && this.sessions.has(this._findSocketById(session.id))) {
+                    const pending = session._pendingPerformer;
+                    session._pendingPerformer = null;
+                    try {
+                        await liveEventCall(this.env, pending.event, 'performer', pending.body);
+                    } catch (error) {
+                        console.error('[Live event] Performer presence update failed', { name: error.name });
+                    }
+                }
+            } finally {
+                session._performerSending = false;
+                session._pendingPerformer = null;
+            }
+        })());
+    }
+
     _liveHeartbeat(force = false, now = Date.now()) {
         if (!this._liveEvent || (!force && now - this._lastLiveHeartbeatAt < LIVE_HEARTBEAT_MS)) return false;
         const id = this._liveEvent.id;
@@ -1436,6 +1474,22 @@ export default {
             const forwarded = new Request(request);
             forwarded.headers.delete('Cookie');
             const response = await env.CLUB_ROOM.get(env.CLUB_ROOM.idFromName(room)).fetch(forwarded);
+            const headers = new Headers(response.headers);
+            for (const [name, value] of Object.entries(cors)) headers.set(name, value);
+            return new Response(response.body, { status: response.status, headers });
+        }
+        const eventAvatar = /^\/live\/([^/]+)\/avatar$/.exec(url.pathname);
+        if (eventAvatar) {
+            const cors = { 'access-control-allow-origin': origin, 'vary': 'Origin', 'cache-control': 'no-store' };
+            if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors,
+                'access-control-allow-methods': 'GET, PUT, POST, DELETE',
+                'access-control-allow-headers': 'Authorization, Content-Type, X-Avatar-Appearance' } });
+            if (!liveEventsEnabled(env) || !LIVE_EVENT_ID.test(eventAvatar[1])) {
+                return Response.json({ message: 'Invalid live event.' }, { status: 400, headers: cors });
+            }
+            const forwarded = new Request(request);
+            forwarded.headers.delete('Cookie');
+            const response = await liveEventStub(env, eventAvatar[1]).fetch(forwarded);
             const headers = new Headers(response.headers);
             for (const [name, value] of Object.entries(cors)) headers.set(name, value);
             return new Response(response.body, { status: response.status, headers });

@@ -81,8 +81,10 @@ single-mesh humanoid uploads, preserving the original face texture and removing
 only instance-owned covered triangles. Its uploaded-body editor offers original,
 casual and smart outfits, two garment colours, glasses and headwear; unsupported
 fits retain the current look. `js/uploadedAvatarSharing.js` owns optional room
-model transfer. Sharing requires an explicit choice; guests can retain downloaded
-models. No private uploaded model is bundled with the application. Clothing fit,
+model transfer and a separate, off-by-default sharing choice for each live event.
+Event consent lets admitted attendees see the performer across overflow rooms;
+withdrawing it revokes further downloads. Guests can retain downloaded copies.
+No private uploaded model is bundled with the application. Clothing fit,
 accessory alignment and cost on a physical headset remain unmeasured.
 Old eight-field v1 and complete v2 wardrobes remain valid. The editor saves
 complete v3 descriptors, negotiating `appearanceAccessories` and
@@ -201,6 +203,7 @@ css/styles.css             Splash screen and desktop control styling
 js/vendor/                 Pinned Babylon.js runtime and loader libraries
 js/assetCache.js           IndexedDB cache, in-flight dedup, fetch timeouts (loaders depend on it)
 js/audioUtils.js           Pure, tested audio URL security policy
+js/roomAcoustics.js        Pure room acoustics: impulse responses, early reflections, delays, voice and foley
 js/podcasts.js             Historical podcast utility, not loaded or bundled in Quest
 js/musicLibrary.js         Quest user-provided saved sets, shared by the Music panel, VR menu and VJ desk
 js/textureLoader.js        Texture caching and pooling
@@ -226,7 +229,7 @@ js/characterStyles.js      Shared room style, personal lightweight override and 
 js/avatarRig.js            Procedural player body on the dancer skeleton: planted gait, turning, head, IK arms and legs
 js/frameStats.js           Frame-time distribution recorder (frame interval, update and submit CPU time, p95/p99, missed frames)
 js/playerHeight.js         Pure player-height maths: standing eye-height estimator and the Seated mode view lift
-js/djPerformer.js          The DJ's live set as a pose for AvatarRig: mixing, cueing, knobs, crowd, hands up on a drop, waves at visitors, on the beat
+js/djPerformer.js          The DJ's beat-driven AvatarRig poses: mixing, cueing, knob turns, crowd scanning and hands up on a drop
 js/crowdDance.js           The crowd's choreographer: who dances which move, on the beat; claps in a build, hands up on a drop, sway or stand when the kick goes
 js/minglerClock.js         Shared room-time mingler round: deterministic positions, activities and clip phase, independent of host, startup and graphics tier
 js/sfuClient.js            Room-authorised SFU audio transport; loaded before networkClient
@@ -237,6 +240,7 @@ js/avatarManager.js        Remote guests as clip-driven Quaternius people: idle/
 js/multiplayer.js          One multiplayer session for the whole club (DOM panel and VR menu): connect, mic, gestures, block, mute, kick/ban/lock, shared music
 js/gashouderVenue.js       Separate Gashouder shell, roof, stage, event rig, presets, and placements
 js/gashouderExperience.js  Optional, local Gashouder tabletop effect and its shared decorative props
+js/gashouderGPUCrowd.js    Opt-in interpolated bone-texture batches for background Gashouder dancers
 js/club/01-core.js         VRClub constructor, shared state, and device settings
 js/club/02-lifecycle.js    Scene initialization and disposal
 js/club/03-rendering.js    Pipelines, materials, shadows, floor, and walls

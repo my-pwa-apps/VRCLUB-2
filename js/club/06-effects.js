@@ -184,77 +184,6 @@ class VRClubEffects extends VRClubFixtures {
             // the scene. The animation loop drives intensity to 0 when a spot is off.
             spot.intensity = 0;
             
-            // SPOTLIGHT BEAM - Cone that extends FROM fixture DOWN to floor/wall
-            // When cylinder points DOWN, its +Y local axis points toward surface
-            // So: diameterTop (at +Y local) should be WIDE (at surface hit)
-            //     diameterBottom (at -Y local) should be NARROW (at fixture)
-            // Higher tessellation creates smoother cone edges for hyperrealistic look
-            const beam = BABYLON.MeshBuilder.CreateCylinder("spotBeam" + i, {
-                diameterTop: beamFloorDiameter, // Wide end at surface
-                diameterBottom: 0.25,  // Fits the 0.34 m lens even at maximum tilt stretch
-                height: 1,             // Will be scaled to actual beam length
-                tessellation: 12,      // Higher tessellation for smoother cone (was 8)
-                cap: BABYLON.Mesh.NO_CAP
-            }, this.scene);
-            
-            // HYPERREALISTIC: Beam positioned in WORLD SPACE (not parented to head)
-            // This ensures beam visually connects from fixture lens to floor pool
-            // Position will be set dynamically in animation loop
-            beam.position = new BABYLON.Vector3(pos.x, 4, pos.z); // Initial position (will be updated)
-            beam.rotationQuaternion = BABYLON.Quaternion.Identity(); // Use quaternion for proper world-space rotation
-            
-            beam.isPickable = false;
-            
-            // HYPERREALISTIC VOLUMETRIC BEAM - Animated smoke/dust particles in light cone
-            // Real light beams show visible particles drifting through the beam
-            const beamMat = new BABYLON.StandardMaterial("spotBeamMat" + i, this.scene);
-            beamMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            beamMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            beamMat.emissiveColor = this.currentSpotColor.clone(); // Will be updated in animation loop
-            
-            if (this._beamGradientTexture) {
-                beamMat.opacityTexture = this._beamGradientTexture;
-            }
-            
-            beamMat.alpha = 0.18; // Base alpha (will be dynamically adjusted in render loop)
-            beamMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
-            beamMat.backFaceCulling = false; // Visible from all angles
-            beamMat.disableLighting = true; // Self-illuminated
-            beamMat.useAlphaFromDiffuseTexture = false;
-            beamMat.emissiveFresnelParameters = new BABYLON.FresnelParameters();
-            beamMat.emissiveFresnelParameters.leftColor = BABYLON.Color3.Black();
-            beamMat.emissiveFresnelParameters.rightColor = BABYLON.Color3.White();
-            beamMat.emissiveFresnelParameters.bias = 0;
-            beamMat.emissiveFresnelParameters.power = 2;
-            
-            // CRITICAL: Beam must respect depth buffer to NOT render through NPCs
-            // ALPHA_COMBINE properly discards fragments behind opaque geometry
-            beamMat.disableDepthWrite = true; // Don't write to depth (transparent object)
-            beamMat.separateCullingPass = false;
-            beamMat.needDepthPrePass = false;
-            beamMat.zOffset = 0; // Preserve physically correct stereo depth and occlusion
-            
-            // HYPERREALISTIC: Clip plane to hide beam below floor level (y < 0)
-            // This allows beam to extend past floor for tilted angles while hiding the portion below
-            // Babylon.js clips fragments where dot(normal, pos) + d < 0
-            // To clip y < 0 (keep y >= 0): normal = (0, -1, 0), d = 0 → clips where -y < 0 (y > 0)? NO
-            // Actually: normal = (0, 1, 0), d = 0 clips where y + 0 < 0, i.e. y < 0 ✓
-            // But StandardMaterial uses clipPlane differently - it clips where result > 0
-            // So we need normal (0, -1, 0), d = 0 to clip where -y + 0 > 0, i.e. y < 0 ✓
-            beamMat.clipPlane4 = new BABYLON.Plane(0, -1, 0, 0.01); // Clip below floor level
-            
-            beam.material = beamMat;
-            beam.visibility = 1.0;
-            beam.renderingGroupId = 1; // Render after opaque objects
-            
-            // PERFORMANCE: Removed beamGlow (outer glow cylinder) - caused doubled beam effect
-            const beamGlow = null;
-            const beamGlowMat = null;
-
-            
-            // HYPERREALISTIC LIGHT POOL - Physics-accurate spotlight floor projection
-            // Based on real optics: inverse-square falloff, Lambert's cosine law, Fresnel scattering
-            
             // Create physics-accurate radial gradient texture (reuse across all pools)
             if (!this._poolGradientTexture) {
                 const gradientSize = 512; // High resolution for smooth physics-based falloff
@@ -263,19 +192,11 @@ class VRClubEffects extends VRClubFixtures {
                 gradientCanvas.height = gradientSize;
                 const ctx = gradientCanvas.getContext('2d');
                 
-                // PHYSICS-ACCURATE GRADIENT using inverse-square law with Gaussian hot spot
-                // Real spotlight beam profiles have:
-                // 1. Bright central hot spot (Gaussian distribution)
-                // 2. Field angle region (inverse-square falloff)
-                // 3. Soft penumbra edge (Fresnel scattering)
                 const gradient = ctx.createRadialGradient(
                     gradientSize/2, gradientSize/2, 0,
                     gradientSize/2, gradientSize/2, gradientSize/2
                 );
                 
-                // Physics model: I(r) = I₀ * exp(-r²/σ²) for hot spot + 1/r² falloff
-                // Hot spot (beam angle) typically 10-15% of total, field (flood angle) 50-60%
-                // σ = 0.15 for tight hot spot, with inverse-square beyond
                 const hotSpotSize = 0.12; // 12% of radius is hot spot
                 const fieldSize = 0.55;   // 55% is field angle
                 
@@ -295,128 +216,142 @@ class VRClubEffects extends VRClubFixtures {
                 this._poolGradientTexture.hasAlpha = true;
                 this._poolGradientTexture.update();
             }
-            
-            // Main light pool with soft gradient
-            const lightPool = BABYLON.MeshBuilder.CreateDisc("lightPool" + i, {
-                radius: 1.0, // Larger base radius for better visibility
+
+            const batchedSpots = Boolean(this.gashouderLighting);
+            let beam, beamMat, lightPool, poolMat, lightPoolGlow, poolGlowMat;
+            if (batchedSpots) {
+                beamMat = {
+                    emissiveColor: this.currentSpotColor.clone(),
+                    alpha: 0.18,
+                    clipPlane4: new BABYLON.Plane(0, -1, 0, 0.01)
+                };
+                beam = new BABYLON.TransformNode("spotBeam" + i, this.scene);
+                beam.position = new BABYLON.Vector3(pos.x, 4, pos.z);
+                beam.rotationQuaternion = BABYLON.Quaternion.Identity();
+                beam.material = beamMat;
+                beam.visibility = 1.0;
+                beam.renderingGroupId = 1;
+
+            } else {
+                // SPOTLIGHT BEAM - Cone that extends FROM fixture DOWN to floor/wall
+                beam = BABYLON.MeshBuilder.CreateCylinder("spotBeam" + i, {
+                    diameterTop: beamFloorDiameter,
+                    diameterBottom: 0.25,
+                    height: 1,
+                    tessellation: 12,
+                    cap: BABYLON.Mesh.NO_CAP
+                }, this.scene);
+                beam.position = new BABYLON.Vector3(pos.x, 4, pos.z);
+                beam.rotationQuaternion = BABYLON.Quaternion.Identity();
+                beam.isPickable = false;
+
+                beamMat = new BABYLON.StandardMaterial("spotBeamMat" + i, this.scene);
+                beamMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+                beamMat.specularColor = new BABYLON.Color3(0, 0, 0);
+                beamMat.emissiveColor = this.currentSpotColor.clone();
+                if (this._beamGradientTexture) beamMat.opacityTexture = this._beamGradientTexture;
+                beamMat.alpha = 0.18;
+                beamMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+                beamMat.backFaceCulling = false;
+                beamMat.disableLighting = true;
+                beamMat.useAlphaFromDiffuseTexture = false;
+                beamMat.emissiveFresnelParameters = new BABYLON.FresnelParameters();
+                beamMat.emissiveFresnelParameters.leftColor = BABYLON.Color3.Black();
+                beamMat.emissiveFresnelParameters.rightColor = BABYLON.Color3.White();
+                beamMat.emissiveFresnelParameters.bias = 0;
+                beamMat.emissiveFresnelParameters.power = 2;
+                beamMat.disableDepthWrite = true;
+                beamMat.separateCullingPass = false;
+                beamMat.needDepthPrePass = false;
+                beamMat.zOffset = 0;
+                beamMat.clipPlane4 = new BABYLON.Plane(0, -1, 0, 0.01);
+                beam.material = beamMat;
+                beam.visibility = 1.0;
+                beam.renderingGroupId = 1;
+            }
+
+            lightPool = BABYLON.MeshBuilder.CreateDisc("lightPool" + i, {
+                radius: 1.0,
                 tessellation: 32
             }, this.scene);
             lightPool.rotation.x = Math.PI / 2;
-            // HYPERREALISTIC: Position pool at floor level (y=0.01, just above to prevent z-fighting)
-            // The pool should look like it's ON the floor, not floating
             lightPool.position = new BABYLON.Vector3(pos.x, 0.01, pos.z - 5);
             lightPool.isPickable = false;
-            
-            // Material with radial gradient for soft edges
-            const poolMat = new BABYLON.StandardMaterial("poolMat" + i, this.scene);
+
+            poolMat = new BABYLON.StandardMaterial("poolMat" + i, this.scene);
             poolMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
             poolMat.specularColor = new BABYLON.Color3(0, 0, 0);
             poolMat.emissiveColor = this.currentSpotColor.clone();
-            poolMat.opacityTexture = this._poolGradientTexture; // Use gradient for soft edges
-            poolMat.alpha = 0.9; // High alpha for visible pool
-            poolMat.alphaMode = BABYLON.Engine.ALPHA_ADD; // Additive blending for light effect
+            poolMat.opacityTexture = this._poolGradientTexture;
+            poolMat.alpha = 0.9;
+            poolMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
             poolMat.disableLighting = true;
             poolMat.backFaceCulling = false;
-            // Transparent mesh settings
             poolMat.disableDepthWrite = true;
             poolMat.depthFunction = BABYLON.Constants.LEQUAL;
             lightPool.material = poolMat;
-            // Use default rendering group (0) so pool renders with floor
             lightPool.renderingGroupId = 0;
-            
-            // HYPERREALISTIC SOFT OUTER GLOW - Very soft ambient light spread
-            // Creates the "light spill" effect around the main pool
-            const lightPoolGlow = BABYLON.MeshBuilder.CreateDisc("lightPoolGlow" + i, {
-                radius: 1.5, // Larger glow radius
+
+            lightPoolGlow = BABYLON.MeshBuilder.CreateDisc("lightPoolGlow" + i, {
+                radius: 1.5,
                 tessellation: 32
             }, this.scene);
             lightPoolGlow.rotation.x = Math.PI / 2;
-            lightPoolGlow.position = new BABYLON.Vector3(pos.x, 0.005, pos.z - 5); // Just below main pool
+            lightPoolGlow.position = new BABYLON.Vector3(pos.x, 0.005, pos.z - 5);
             lightPoolGlow.isPickable = false;
-            lightPoolGlow.renderingGroupId = 0; // Same group as floor
-            
-            // Very soft glow with same gradient texture
-            const poolGlowMat = new BABYLON.StandardMaterial("poolGlowMat" + i, this.scene);
+
+            poolGlowMat = new BABYLON.StandardMaterial("poolGlowMat" + i, this.scene);
             poolGlowMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
             poolGlowMat.emissiveColor = this.currentSpotColor.scale(0.5);
-            poolGlowMat.opacityTexture = this._poolGradientTexture; // Same soft gradient
-            poolGlowMat.alpha = 0.25; // Very subtle ambient glow
+            poolGlowMat.opacityTexture = this._poolGradientTexture;
+            poolGlowMat.alpha = 0.25;
             poolGlowMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
             poolGlowMat.disableLighting = true;
             poolGlowMat.backFaceCulling = false;
             lightPoolGlow.material = poolGlowMat;
             lightPoolGlow.renderingGroupId = 1;
-            
-            // Core layer removed for performance - using main pool + glow ring only
+
+            const beamGlow = null;
+            const beamGlowMat = null;
             const lightPoolCore = null;
             const poolCoreMat = null;
             
             // Crossed ribbons form one fan in the same local space as the ordinary cone.
-            const prism = new BABYLON.Mesh("spotPrism" + i, this.scene);
-            const positions = [], uvs = [], indices = [], colors = [], rayCenters = [];
-            for (let ray = 0; ray < 13; ray++) {
-                const ring = ray === 0 ? 0 : (ray <= 4 ? 0.38 : 0.8);
-                const count = ray <= 4 ? 4 : 8;
-                const angle = ray === 0 ? 0 : ((ray <= 4 ? ray - 1 : ray - 5) * Math.PI * 2 / count);
-                const x = ring * Math.cos(angle), z = ring * Math.sin(angle);
-                rayCenters.push([x, z]);
-                for (let plane = 0; plane < 2; plane++) {
-                    const wx = plane === 0 ? 0.045 : 0;
-                    const wz = plane === 1 ? 0.045 : 0;
-                    const base = positions.length / 3;
-                    positions.push(x * 0.14 - wx * 0.33, -0.5, z * 0.14 - wz * 0.33,
-                        x * 0.14 + wx * 0.33, -0.5, z * 0.14 + wz * 0.33,
-                        x + wx, 0.5, z + wz, x - wx, 0.5, z - wz);
-                    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-                    for (let vertex = 0; vertex < 4; vertex++) colors.push(1, 1, 1, 1);
-                    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-                }
+            let prism, prismMat;
+            if (batchedSpots) {
+                prismMat = {
+                    emissiveColor: this.currentSpotColor.clone(),
+                    alpha: 0,
+                    clipPlane4: beamMat.clipPlane4
+                };
+                prism = new BABYLON.TransformNode("spotPrism" + i, this.scene);
+                prism.position = new BABYLON.Vector3(pos.x, 4, pos.z);
+                prism.rotationQuaternion = BABYLON.Quaternion.Identity();
+                prism.material = prismMat;
+                prism.isVisible = false;
+                prism.visibility = 0;
+                prism.renderingGroupId = beam.renderingGroupId;
+            } else {
+                prism = new BABYLON.Mesh("spotPrism" + i, this.scene);
+                VRClubEffects._buildSpotPrismVertexData().applyToMesh(prism);
+                prism.hasVertexAlpha = true;
+                prismMat = new BABYLON.StandardMaterial("spotPrismMat" + i, this.scene);
+                prismMat.diffuseColor = BABYLON.Color3.Black();
+                prismMat.specularColor = BABYLON.Color3.Black();
+                prismMat.emissiveColor = this.currentSpotColor.clone();
+                prismMat.opacityTexture = this._beamGradientTexture;
+                prismMat.alpha = 0;
+                prismMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+                prismMat.backFaceCulling = false;
+                prismMat.disableLighting = true;
+                prismMat.disableDepthWrite = true;
+                prismMat.clipPlane4 = beamMat.clipPlane4;
+                prism.material = prismMat;
+                prism.rotationQuaternion = BABYLON.Quaternion.Identity();
+                prism.isPickable = false;
+                prism.isVisible = false;
+                prism.renderingGroupId = beam.renderingGroupId;
             }
-            // Feather each shaft into its neighbours without another mesh or material.
-            for (const [x, z] of rayCenters) {
-                for (let plane = 0; plane < 2; plane++) {
-                    const base = positions.length / 3;
-                    for (let column = 0; column < 5; column++) {
-                        const across = (column - 2) / 2;
-                        const dx = plane === 0 ? across * 0.45 : 0;
-                        const dz = plane === 1 ? across * 0.45 : 0;
-                        const alpha = 0.6 * (1 - Math.abs(across));
-                        positions.push(x * 0.14 + dx * 0.035, -0.5, z * 0.14 + dz * 0.035,
-                            x + dx, 0.5, z + dz);
-                        uvs.push(column / 4, 0, column / 4, 1);
-                        colors.push(1, 1, 1, alpha, 1, 1, 1, alpha);
-                    }
-                    for (let column = 0; column < 4; column++) {
-                        const v = base + column * 2;
-                        indices.push(v, v + 2, v + 3, v, v + 3, v + 1);
-                    }
-                }
-            }
-            const prismData = new BABYLON.VertexData();
-            prismData.positions = positions;
-            prismData.uvs = uvs;
-            prismData.indices = indices;
-            prismData.colors = colors;
-            prismData.normals = [];
-            BABYLON.VertexData.ComputeNormals(positions, indices, prismData.normals);
-            prismData.applyToMesh(prism);
-            prism.hasVertexAlpha = true;
-            const prismMat = new BABYLON.StandardMaterial("spotPrismMat" + i, this.scene);
-            prismMat.diffuseColor = BABYLON.Color3.Black();
-            prismMat.specularColor = BABYLON.Color3.Black();
-            prismMat.emissiveColor = this.currentSpotColor.clone();
-            prismMat.opacityTexture = this._beamGradientTexture;
-            prismMat.alpha = 0;
-            prismMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
-            prismMat.backFaceCulling = false;
-            prismMat.disableLighting = true;
-            prismMat.disableDepthWrite = true;
-            prismMat.clipPlane4 = beamMat.clipPlane4;
-            prism.material = prismMat;
-            prism.rotationQuaternion = BABYLON.Quaternion.Identity();
-            prism.isPickable = false;
-            prism.isVisible = false;
-            prism.renderingGroupId = beam.renderingGroupId;
             
             // === HYPERREALISTIC POOL LIGHT ===
             // DISABLED: Pool lights (PointLights) caused shader uniform buffer overflow
@@ -462,6 +397,9 @@ class VRClubEffects extends VRClubFixtures {
         });
         
         this.spotColorList = spotColors;
+        if (this.gashouderLighting && this.spotlights.length > 0) {
+            this._createSpotRenderBatch(this.spotlights.length, this.spotlights[0].beamFloorDiameter || 2.6);
+        }
         
         // LED wall backlight
         const ledLight = new BABYLON.PointLight("ledLight", new BABYLON.Vector3(0, 4, -25), this.scene);
@@ -470,6 +408,177 @@ class VRClubEffects extends VRClubFixtures {
         ledLight.range = 25;
         ledLight.setEnabled(false); // Start disabled - LED wall light controlled by ledWallActive
         
+    }
+
+    static _buildSpotPrismVertexData() {
+        const positions = [], uvs = [], indices = [], colors = [], rayCenters = [];
+        for (let ray = 0; ray < 13; ray++) {
+            const ring = ray === 0 ? 0 : (ray <= 4 ? 0.38 : 0.8);
+            const count = ray <= 4 ? 4 : 8;
+            const angle = ray === 0 ? 0 : ((ray <= 4 ? ray - 1 : ray - 5) * Math.PI * 2 / count);
+            const x = ring * Math.cos(angle), z = ring * Math.sin(angle);
+            rayCenters.push([x, z]);
+            for (let plane = 0; plane < 2; plane++) {
+                const wx = plane === 0 ? 0.045 : 0;
+                const wz = plane === 1 ? 0.045 : 0;
+                const base = positions.length / 3;
+                positions.push(x * 0.14 - wx * 0.33, -0.5, z * 0.14 - wz * 0.33,
+                    x * 0.14 + wx * 0.33, -0.5, z * 0.14 + wz * 0.33,
+                    x + wx, 0.5, z + wz, x - wx, 0.5, z - wz);
+                uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+                for (let vertex = 0; vertex < 4; vertex++) colors.push(1, 1, 1, 1);
+                indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+            }
+        }
+        // Feather each shaft into its neighbours without another mesh or material.
+        for (const [x, z] of rayCenters) {
+            for (let plane = 0; plane < 2; plane++) {
+                const base = positions.length / 3;
+                for (let column = 0; column < 5; column++) {
+                    const across = (column - 2) / 2;
+                    const dx = plane === 0 ? across * 0.45 : 0;
+                    const dz = plane === 1 ? across * 0.45 : 0;
+                    const alpha = 0.6 * (1 - Math.abs(across));
+                    positions.push(x * 0.14 + dx * 0.035, -0.5, z * 0.14 + dz * 0.035,
+                        x + dx, 0.5, z + dz);
+                    uvs.push(column / 4, 0, column / 4, 1);
+                    colors.push(1, 1, 1, alpha, 1, 1, 1, alpha);
+                }
+                for (let column = 0; column < 4; column++) {
+                    const v = base + column * 2;
+                    indices.push(v, v + 2, v + 3, v, v + 3, v + 1);
+                }
+            }
+        }
+        const prismData = new BABYLON.VertexData();
+        prismData.positions = positions;
+        prismData.uvs = uvs;
+        prismData.indices = indices;
+        prismData.colors = colors;
+        prismData.normals = [];
+        BABYLON.VertexData.ComputeNormals(positions, indices, prismData.normals);
+        return prismData;
+    }
+
+    static _attachSpotBeamClipPlugin(mat) {
+        return new class extends BABYLON.MaterialPluginBase {
+            constructor() {
+                super(mat, 'GashouderSpotBeamClip', 205, undefined, true, true);
+                this.doNotSerialize = true;
+            }
+            getAttributes(attributes) {
+                attributes.push('gashouderSpotClip');
+            }
+            getCustomCode(shaderType) {
+                if (shaderType === 'vertex') {
+                    return {
+                        CUSTOM_VERTEX_DEFINITIONS: `
+                            attribute vec4 gashouderSpotClip;
+                            varying vec4 vGashouderSpotClip;
+                        `,
+                        CUSTOM_VERTEX_MAIN_END: `
+                            vGashouderSpotClip = gashouderSpotClip;
+                        `
+                    };
+                }
+                if (shaderType === 'fragment') {
+                    return {
+                        CUSTOM_FRAGMENT_DEFINITIONS: `
+                            varying vec4 vGashouderSpotClip;
+                        `,
+                        CUSTOM_FRAGMENT_MAIN_BEGIN: `
+                            if (dot(vPositionW, vGashouderSpotClip.xyz) + vGashouderSpotClip.w > 0.0) discard;
+                        `
+                    };
+                }
+                return null;
+            }
+        }();
+    }
+
+    _createSpotRenderBatch(count, beamFloorDiameter) {
+        const scene = this.scene;
+        const makeBatch = (mesh, mat, groupId, withAlpha = true, extraClip = false) => {
+            mesh.material = mat;
+            mesh.isPickable = false;
+            mesh.alwaysSelectAsActiveMesh = true;
+            mesh.renderingGroupId = groupId;
+            mesh.useVertexColors = true;
+            mesh.hasVertexAlpha = withAlpha;
+            const matrices = new Float32Array(count * 16);
+            const colors = new Float32Array(count * 4);
+            mesh.thinInstanceSetBuffer('matrix', matrices, 16, false);
+            mesh.thinInstanceSetBuffer('color', colors, 4, false);
+            let clips = null;
+            if (extraClip) {
+                clips = new Float32Array(count * 4);
+                mesh.thinInstanceSetBuffer('gashouderSpotClip', clips, 4, false);
+            }
+            mesh.thinInstanceCount = 0;
+            mesh.setEnabled(false);
+            return { mesh, material: mat, matrices, colors, clips };
+        };
+
+        const lensMat = this.materialFactory.createStandardMaterial('spotlightLensBatchMat', {
+            mutable: true,
+            diffuseColor: [0, 0, 0],
+            specularColor: [0, 0, 0],
+            emissiveColor: [1, 1, 1],
+            disableLighting: true
+        });
+        lensMat.backFaceCulling = false;
+        const lensMesh = BABYLON.MeshBuilder.CreateCylinder('spotlightLensBatch', {
+            diameter: 0.34, height: 0.02, tessellation: 20
+        }, scene);
+        if (this.glowLayer) this.glowLayer.addIncludedOnlyMesh(lensMesh);
+
+        const beamMat = new BABYLON.StandardMaterial('spotBeamBatchMat', scene);
+        beamMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        beamMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        beamMat.emissiveColor = new BABYLON.Color3(1, 1, 1);
+        if (this._beamGradientTexture) beamMat.opacityTexture = this._beamGradientTexture;
+        beamMat.alpha = 1.0;
+        beamMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        beamMat.backFaceCulling = false;
+        beamMat.disableLighting = true;
+        beamMat.useAlphaFromDiffuseTexture = false;
+        beamMat.emissiveFresnelParameters = new BABYLON.FresnelParameters();
+        beamMat.emissiveFresnelParameters.leftColor = BABYLON.Color3.Black();
+        beamMat.emissiveFresnelParameters.rightColor = BABYLON.Color3.White();
+        beamMat.emissiveFresnelParameters.bias = 0;
+        beamMat.emissiveFresnelParameters.power = 2;
+        beamMat.disableDepthWrite = true;
+        beamMat.separateCullingPass = false;
+        beamMat.needDepthPrePass = false;
+        beamMat.zOffset = 0;
+        VRClubEffects._attachSpotBeamClipPlugin(beamMat);
+        const beamMesh = BABYLON.MeshBuilder.CreateCylinder('spotBeamBatch', {
+            diameterTop: beamFloorDiameter, diameterBottom: 0.25, height: 1, tessellation: 12, cap: BABYLON.Mesh.NO_CAP
+        }, scene);
+
+        const prismMat = new BABYLON.StandardMaterial('spotPrismBatchMat', scene);
+        prismMat.diffuseColor = BABYLON.Color3.Black();
+        prismMat.specularColor = BABYLON.Color3.Black();
+        prismMat.emissiveColor = new BABYLON.Color3(1, 1, 1);
+        if (this._beamGradientTexture) prismMat.opacityTexture = this._beamGradientTexture;
+        prismMat.alpha = 1.0;
+        prismMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        prismMat.backFaceCulling = false;
+        prismMat.disableLighting = true;
+        prismMat.useAlphaFromDiffuseTexture = false;
+        prismMat.disableDepthWrite = true;
+        prismMat.separateCullingPass = false;
+        prismMat.needDepthPrePass = false;
+        prismMat.zOffset = 0;
+        VRClubEffects._attachSpotBeamClipPlugin(prismMat);
+        const prismMesh = new BABYLON.Mesh('spotPrismBatch', scene);
+        VRClubEffects._buildSpotPrismVertexData().applyToMesh(prismMesh);
+
+        this._spotRenderBatch = {
+            lens: makeBatch(lensMesh, lensMat, 2, false, false),
+            beam: makeBatch(beamMesh, beamMat, 1, true, true),
+            prism: makeBatch(prismMesh, prismMat, 1, true, true)
+        };
     }
 
 
@@ -522,17 +631,20 @@ class VRClubEffects extends VRClubFixtures {
         // Fan dimensions. Longer than the room on purpose: a swept beam runs on until it meets a surface,
         // and the opaque shell's depth test ends the fan exactly on the floor, walls or ceiling. A fan that
         // stopped short drew a hard straight edge across mid-air. Same opening angle as before (22 m at 24 m).
-        const length = 40;
+        const gashouderSheet = Boolean(this.gashouderLighting);
+        const length = gashouderSheet ? 64 : 40;
         const widthEnd = 22 * length / 24;
         this._laserSheetLength = length;
         this._laserSheetWidthEnd = widthEnd;
         
-        const RINGS = 20, COLS = 24;
+        const RINGS = gashouderSheet ? 28 : 20, COLS = 24;
         const positions = [], normals = [], uvs = [], colors = [], indices = [];
         for (let i = 0; i <= RINGS; i++) {
             const t = i / RINGS;
             const r = t * length;
-            const falloff = Math.min(1, Math.pow(2 / Math.max(r, 1e-3), 0.7)) * Math.exp(-0.02 * r);
+            const falloff = gashouderSheet
+                ? Math.min(1, Math.pow(3.5 / Math.max(r, 1e-3), 0.52)) * Math.exp(-0.0085 * r)
+                : Math.min(1, Math.pow(2 / Math.max(r, 1e-3), 0.7)) * Math.exp(-0.02 * r);
             for (let j = 0; j <= COLS; j++) {
                 const u = j / COLS;
                 const edge = (0.7 + 0.9 * Math.pow(Math.abs(2 * u - 1), 8)) / 1.6;
@@ -609,13 +721,15 @@ class VRClubEffects extends VRClubFixtures {
         hazeSheet.material = hazeMat;
         this.laserSheetHaze = hazeSheet;
 
-        // The second truss projector's fan. Same geometry and, deliberately, the same
-        // materials: colour, alpha and smoke flow stay in lockstep with the first fan and
-        // the pair costs two more draw calls, not two more noise textures.
-        const sheetB = sheet.clone("laserSheetRight");
+        // The second truss projector's fan. Hardware instances share the source
+        // geometry and materials, so colour, alpha and smoke flow stay in lockstep
+        // and both projectors cost the two source draws, not two more noise textures.
+        // Visibility stays independent through isVisible; the source is never hidden
+        // while this follower is meant to draw.
+        const sheetB = sheet.createInstance("laserSheetRight");
         sheetB.parent = this._laserSheetMounts.ceilingRight.housing;
         sheetB.position.set(0, 0, 0.25);
-        const hazeB = hazeSheet.clone("laserSheetHazeRight");
+        const hazeB = hazeSheet.createInstance("laserSheetHazeRight");
         hazeB.parent = this._laserSheetMounts.ceilingRight.housing;
         hazeB.position.set(0, 0.012, 0.25);
         hazeB.scaling.set(0.985, 1, 0.985);
@@ -731,14 +845,15 @@ class VRClubEffects extends VRClubFixtures {
         // and a smaller phase trail make the crossing a slow drift (~0.4 m/s, under 1 m/s)
         // that stays just above head height (2.0-3.6 m at mid-room). test/sheet.test.mjs
         // measures it on the real Babylon maths; retune against that, not by eye.
-        const restYaw = mountSide => this.gashouderLighting?.laserSheetPositions
+        const gashouderSheet = Boolean(this.gashouderLighting?.laserSheetPositions);
+        const restYaw = mountSide => gashouderSheet
             ? this.gashouderLighting.laserSheetPositions[mountSide === 'ceilingRight' ? 1 : 0].yaw
             : (mountSide === 'ceilingRight' ? -0.20 : 0.20);
-        this._laserSheetBasePitch = 0.53;
+        this._laserSheetBasePitch = gashouderSheet ? 0.24 : 0.53;
         this._laserSheetBaseYaw = restYaw(leadSide);
-        this._laserSheetPitchRange = 0.06;
+        this._laserSheetPitchRange = gashouderSheet ? 0.075 : 0.06;
         this._laserSheetYawRange = 0.12;
-        this._laserSheetTrail = 0.5;
+        this._laserSheetTrail = gashouderSheet ? 0.45 : 0.5;
 
         const mounts = this._laserSheetMounts;
         this._laserSheetFollower = null;
@@ -951,6 +1066,52 @@ class VRClubEffects extends VRClubFixtures {
         ];
 
         const baseMat = this.materialFactory.getPreset('lightFixture');
+        const sharedMirrorLensMat = new BABYLON.StandardMaterial('mirrorLensMatShared', this.scene);
+        sharedMirrorLensMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorLensMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorLensMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorLensMat.disableLighting = true;
+        sharedMirrorLensMat.backFaceCulling = false;
+
+        const sharedMirrorSourceMat = new BABYLON.StandardMaterial('mirrorSourceMatShared', this.scene);
+        sharedMirrorSourceMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorSourceMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorSourceMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorSourceMat.disableLighting = true;
+        sharedMirrorSourceMat.backFaceCulling = false;
+
+        const sharedMirrorFlareMat = new BABYLON.StandardMaterial('mirrorFlareMatShared', this.scene);
+        sharedMirrorFlareMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorFlareMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorFlareMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorFlareMat.opacityTexture = this._mirrorSpotFalloffTexture || this._mirrorBeamGradientTexture;
+        sharedMirrorFlareMat.alpha = 0.4;
+        sharedMirrorFlareMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        sharedMirrorFlareMat.disableLighting = true;
+        sharedMirrorFlareMat.disableDepthWrite = true;
+        sharedMirrorFlareMat.backFaceCulling = false;
+
+        const sharedMirrorBeamMat = new BABYLON.PBRMaterial('mirrorSpotBeamMatShared', this.scene);
+        sharedMirrorBeamMat.albedoColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorBeamMat.metallic = 0;
+        sharedMirrorBeamMat.roughness = 1;
+        sharedMirrorBeamMat.maxSimultaneousLights = this.maxLights;
+        sharedMirrorBeamMat.emissiveTexture = this._mirrorBeamGradientTexture;
+        sharedMirrorBeamMat.emissiveColor = this.mirrorBallSpotlightColor.scale(0.6);
+        sharedMirrorBeamMat.emissiveIntensity = 1.35;
+        sharedMirrorBeamMat.opacityTexture = this._mirrorBeamGradientTexture;
+        sharedMirrorBeamMat.alpha = 0.07;
+        sharedMirrorBeamMat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+        sharedMirrorBeamMat.disableDepthWrite = true;
+        sharedMirrorBeamMat.opacityFresnel = new BABYLON.FresnelParameters();
+        sharedMirrorBeamMat.opacityFresnel.leftColor = new BABYLON.Color3(0.04, 0.04, 0.04);
+        sharedMirrorBeamMat.opacityFresnel.rightColor = new BABYLON.Color3(0.95, 0.95, 0.95);
+        sharedMirrorBeamMat.opacityFresnel.bias = 0.08;
+        sharedMirrorBeamMat.opacityFresnel.power = 1.8;
+        sharedMirrorBeamMat.backFaceCulling = false;
+        sharedMirrorBeamMat.disableLighting = true;
+        sharedMirrorBeamMat.unlit = true;
+
         const riggingClampParts = [];
         const riggingMountParts = [];
         const bezelParts = [];
@@ -1048,19 +1209,21 @@ class VRClubEffects extends VRClubFixtures {
                 riggingMountParts.push(arm);
             }
             
-            // Main fixture body (tapered cylindrical pinspot barrel aimed along `direction`)
+            // Main fixture body (tapered cylindrical pinspot barrel aimed along `direction`, instanced across all 4 pinspots)
             const barrelOffset = 0.05;
             const barrelLength = 0.56;
             const frontApertureDist = barrelOffset + barrelLength * 0.5; // 0.33m forward of pivot
-            const housing = BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotHousing${index}`, {
-                diameterTop: 0.34,     // Front aperture end (+Y along direction)
-                diameterBottom: 0.40,  // Rear heatsink end (-Y)
-                height: barrelLength,
-                tessellation: 24
-            }, this.scene);
+            const housing = index
+                ? this.mirrorBallHousings[0].mesh.createInstance(`mirrorSpotHousing${index}`)
+                : BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotHousing${index}`, {
+                    diameterTop: 0.34,     // Front aperture end (+Y along direction)
+                    diameterBottom: 0.40,  // Rear heatsink end (-Y)
+                    height: barrelLength,
+                    tessellation: 24
+                }, this.scene);
             housing.position = config.pos.add(direction.scale(barrelOffset));
             housing.rotationQuaternion = barrelQuat;
-            housing.material = sharedMirrorHousingMat;
+            if (!index) housing.material = sharedMirrorHousingMat;
             housing.isPickable = false;
 
             // Rear cooling heatsink cap
@@ -1086,61 +1249,42 @@ class VRClubEffects extends VRClubFixtures {
             
             // Recessed glass condenser lens (cylindrical element flush inside the front bezel)
             const lensDist = frontApertureDist - 0.015;
-            const lens = BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotLens${index}`, {
-                diameter: 0.30,
-                height: 0.024,
-                tessellation: 28
-            }, this.scene);
+            const lens = index
+                ? this.mirrorBallHousings[0].lens.createInstance(`mirrorSpotLens${index}`)
+                : BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotLens${index}`, {
+                    diameter: 0.30,
+                    height: 0.024,
+                    tessellation: 28
+                }, this.scene);
             lens.position = config.pos.add(direction.scale(lensDist));
             lens.rotationQuaternion = barrelQuat;
-            
-            const lensMat = new BABYLON.StandardMaterial(`mirrorLensMat${index}`, this.scene);
-            lensMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            lensMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            lensMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
-            lensMat.disableLighting = true;
-            lensMat.backFaceCulling = false;
-            lens.material = lensMat;
+            if (!index) lens.material = sharedMirrorLensMat;
             lens.renderingGroupId = 2;
             lens.isPickable = false;
             
             // Deep recessed LED/discharge emitter die inside the reflector barrel (smaller than barrel so it never pokes through)
-            const lightSource = BABYLON.MeshBuilder.CreateSphere(`mirrorLightSource${index}`, {
-                diameter: 0.16,
-                segments: 12
-            }, this.scene);
+            const lightSource = index
+                ? this.mirrorBallHousings[0].lightSource.createInstance(`mirrorLightSource${index}`)
+                : BABYLON.MeshBuilder.CreateSphere(`mirrorLightSource${index}`, {
+                    diameter: 0.16,
+                    segments: this.isQuestBrowser ? 6 : 12
+                }, this.scene);
             lightSource.position = config.pos.add(direction.scale(lensDist - 0.04));
-            
-            const sourceMat = new BABYLON.StandardMaterial(`mirrorSourceMat${index}`, this.scene);
-            sourceMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            sourceMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            sourceMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
-            sourceMat.disableLighting = true;
-            sourceMat.backFaceCulling = false;
-            lightSource.material = sourceMat;
+            if (!index) lightSource.material = sharedMirrorSourceMat;
             lightSource.renderingGroupId = 2;
             lightSource.isPickable = false;
             
             // Soft optical aperture bloom disc just outside the front lens face
             const emissionPos = config.pos.add(direction.scale(frontApertureDist + 0.012));
-            const flare = BABYLON.MeshBuilder.CreateDisc(`mirrorFlare${index}`, {
-                radius: 0.20,
-                tessellation: 28
-            }, this.scene);
+            const flare = index
+                ? this.mirrorBallHousings[0].flare.createInstance(`mirrorFlare${index}`)
+                : BABYLON.MeshBuilder.CreateDisc(`mirrorFlare${index}`, {
+                    radius: 0.20,
+                    tessellation: 28
+                }, this.scene);
             flare.position = emissionPos.clone();
             flare.rotationQuaternion = discQuat;
-            
-            const flareMat = new BABYLON.StandardMaterial(`mirrorFlareMat${index}`, this.scene);
-            flareMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            flareMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            flareMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
-            flareMat.opacityTexture = this._mirrorSpotFalloffTexture || this._mirrorBeamGradientTexture;
-            flareMat.alpha = 0.4;
-            flareMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
-            flareMat.disableLighting = true;
-            flareMat.disableDepthWrite = true;
-            flareMat.backFaceCulling = false;
-            flare.material = flareMat;
+            if (!index) flare.material = sharedMirrorFlareMat;
             flare.renderingGroupId = 2;
             flare.isPickable = false;
 
@@ -1154,80 +1298,42 @@ class VRClubEffects extends VRClubFixtures {
                 mesh: housing, 
                 material: sharedMirrorHousingMat,
                 lens: lens,
-                lensMaterial: lensMat,
+                lensMaterial: sharedMirrorLensMat,
                 lightSource: lightSource,
-                sourceMaterial: sourceMat,
+                sourceMaterial: sharedMirrorSourceMat,
                 flare: flare,
-                flareMaterial: flareMat
+                flareMaterial: sharedMirrorFlareMat
             });
             
             // === COLLIMATED INCIDENT PINSPOT BEAM ===
-            // Extends from the front lens aperture (`emissionPos`) to the mirror-ball wrap plane just past
-            // the illuminated hemisphere so the tight cone cleanly envelopes the 1.2m faceted sphere.
-            // Because `barrelQuat` maps local +Y onto `direction` (fixture -> ball):
-            //   - local -Y (`diameterBottom`) sits at the fixture's 0.30m lens aperture
-            //   - local +Y (`diameterTop`) reaches the 1.2m mirror ball
             const targetPoint = ballPosition.subtract(direction.scale(0.18));
             const beamLength = BABYLON.Vector3.Distance(emissionPos, targetPoint);
-            const beam = BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotBeam${index}`, {
-                diameterTop: 1.18,     // Envelopes the 1.20m mirror ball at the target end (+Y)
-                diameterBottom: 0.26,  // Matches the 0.30m front lens aperture at the fixture end (-Y)
-                height: beamLength,
-                tessellation: 24,
-                cap: BABYLON.Mesh.NO_CAP
-            }, this.scene);
+            const beam = index
+                ? this.mirrorBallBeams[0].mesh.createInstance(`mirrorSpotBeam${index}`)
+                : BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotBeam${index}`, {
+                    diameterTop: 1.18,     // Envelopes the 1.20m mirror ball at the target end (+Y)
+                    diameterBottom: 0.26,  // Matches the 0.30m front lens aperture at the fixture end (-Y)
+                    height: 1,
+                    tessellation: 24,
+                    cap: BABYLON.Mesh.NO_CAP
+                }, this.scene);
             
-            // Position at midpoint between lens face and mirror-ball target plane, oriented along `direction`
             beam.position = BABYLON.Vector3.Center(emissionPos, targetPoint);
             beam.rotationQuaternion = barrelQuat.clone();
-            
-            // === ULTRA-REALISTIC VOLUMETRIC BEAM ===
-            const beamTexture = this._mirrorBeamGradientTexture;
-            
-            // Use PBR material with gradient texture for professional quality
-            const beamMat = new BABYLON.PBRMaterial("mirrorSpotBeamMat" + index, this.scene);
-            
-            // No base color - pure emission and transparency
-            beamMat.albedoColor = new BABYLON.Color3(0, 0, 0);
-            beamMat.metallic = 0;
-            beamMat.roughness = 1;
-            beamMat.maxSimultaneousLights = this.maxLights;
-            
-            // Apply gradient texture to emissive channel
-            beamMat.emissiveTexture = beamTexture;
-            beamMat.emissiveColor = this.mirrorBallSpotlightColor.scale(0.6);
-            beamMat.emissiveIntensity = 1.35;
-            
-            // Use gradient as alpha mask for realistic edge softness
-            beamMat.opacityTexture = beamTexture;
-            beamMat.alpha = 0.07;
-            beamMat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
-            beamMat.disableDepthWrite = true;
-            
-            // Soft grazing fade so cylinder silhouettes never show a hard polygon edge
-            beamMat.opacityFresnel = new BABYLON.FresnelParameters();
-            beamMat.opacityFresnel.leftColor = new BABYLON.Color3(0.04, 0.04, 0.04);
-            beamMat.opacityFresnel.rightColor = new BABYLON.Color3(0.95, 0.95, 0.95);
-            beamMat.opacityFresnel.bias = 0.08;
-            beamMat.opacityFresnel.power = 1.8;
-            
-            // Important settings for realism
-            beamMat.backFaceCulling = false;
-            beamMat.disableLighting = true;
-            beamMat.unlit = true;
-            
-            beam.material = beamMat;
+            beam.scaling.y = beamLength;
+            if (!index) beam.material = sharedMirrorBeamMat;
             beam.isPickable = false;
             beam.visibility = 1.0;
             beam.renderingGroupId = 1;
-            beam.setEnabled(false);
+            beam.computeWorldMatrix(true);
             beam.freezeWorldMatrix();
             beam.doNotSyncBoundingInfo = true;
+            beam.setEnabled(false);
             
             this.mirrorBallBeams.push({
                 mesh: beam,
-                material: beamMat,
-                texture: beamTexture,
+                material: sharedMirrorBeamMat,
+                texture: this._mirrorBeamGradientTexture,
                 origin: emissionPos.clone(),
                 direction: direction.clone(),
                 length: beamLength,
@@ -1235,12 +1341,16 @@ class VRClubEffects extends VRClubFixtures {
             });
             
             // UPGRADE: Freeze static fixture hardware (housing, base, bezel, lens, source, flare don't move)
+            housing.computeWorldMatrix(true);
             housing.freezeWorldMatrix();
             housing.doNotSyncBoundingInfo = true;
+            lens.computeWorldMatrix(true);
             lens.freezeWorldMatrix();
             lens.doNotSyncBoundingInfo = true;
+            lightSource.computeWorldMatrix(true);
             lightSource.freezeWorldMatrix();
             lightSource.doNotSyncBoundingInfo = true;
+            flare.computeWorldMatrix(true);
             flare.freezeWorldMatrix();
             flare.doNotSyncBoundingInfo = true;
         });
@@ -1722,14 +1832,19 @@ class VRClubEffects extends VRClubFixtures {
     _updateMirrorReflectionBatch() {
         const batch = this.mirrorReflectionBatch;
         if (!batch || !this.mirrorBall) return;
-        const spotCount = this.tierSettings.mirrorSpots;
-        const rayCount = this.tierSettings.mirrorRays;
+        const questBalanced = this.isInVRMode && this.venueId === 'gashouder' && this.graphicsTier === 'balanced';
+        const spotCount = questBalanced ? Math.floor(this.tierSettings.mirrorSpots * 0.75)
+            : this.tierSettings.mirrorSpots;
+        const rayCount = questBalanced ? Math.floor(this.tierSettings.mirrorRays * 0.75)
+            : this.tierSettings.mirrorRays;
         const ox = this.mirrorBall.position.x;
         const oy = this.mirrorBall.position.y;
         const oz = this.mirrorBall.position.z;
         const spotScale = this.venueId === 'gashouder' ? 1.85 : 1.0;
         const useFacets = !!(batch.facetNormals && batch.facetCenters && batch.facetIndices &&
             this.mirrorBallBeams && this.mirrorBallBeams.length);
+        let visibleSpots = 0;
+        let visibleRays = 0;
         if (useFacets) {
             const yaw = this.mirrorBallRotation || 0;
             const cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
@@ -1755,36 +1870,37 @@ class VRClubEffects extends VRClubFixtures {
                     ) && hit.t > 0;
                 }
 
-                const colorOffset = i * 4;
                 let attenuation = 0;
                 if (valid) {
+                    const drawOffset = visibleSpots * 4;
+                    const matrixOffset = visibleSpots * 16;
                     const size = Math.min(0.42, 0.18 + hit.t * 0.012) * spotScale;
                     const incidence = Math.abs(trace.dx * hit.nx + trace.dy * hit.ny + trace.dz * hit.nz);
                     const stretch = Math.min(2.5, 1 / Math.max(0.4, incidence));
                     attenuation = 1 / (1 + (hit.t / 16) ** 2);
-                    batch.spotColors[colorOffset] = 1;
-                    batch.spotColors[colorOffset + 1] = 1;
-                    batch.spotColors[colorOffset + 2] = 1;
-                    batch.spotColors[colorOffset + 3] =
+                    batch.spotColors[drawOffset] = 1;
+                    batch.spotColors[drawOffset + 1] = 1;
+                    batch.spotColors[drawOffset + 2] = 1;
+                    batch.spotColors[drawOffset + 3] =
                         Math.min(1, trace.strength * 2.4) * attenuation / stretch;
-                    this._writeMirrorSpotMatrix(batch.spotMatrices, i * 16, hit,
+                    this._writeMirrorSpotMatrix(batch.spotMatrices, matrixOffset, hit,
                         trace.dx, trace.dy, trace.dz, size);
-                } else {
-                    batch.spotColors.fill(0, colorOffset, colorOffset + 4);
-                    batch.spotMatrices.fill(0, i * 16, i * 16 + 16);
+                    visibleSpots++;
                 }
 
                 if (i < rayCount) {
-                    const rayOffset = i * 4;
                     if (valid) {
+                        const drawRayOffset = visibleRays * 4;
+                        const drawMatrixOffset = visibleRays * 16;
                         const sx = px + nx * 0.008, sy = py + ny * 0.008, sz = pz + nz * 0.008;
-                        this._writeMirrorRayMatrix(batch.rayMatrices, i * 16,
+                        this._writeMirrorRayMatrix(batch.rayMatrices, drawMatrixOffset,
                             sx, sy, sz, trace.dx, trace.dy, trace.dz, hit.t);
-                        batch.rayColors[rayOffset] = 1;
-                        batch.rayColors[rayOffset + 1] = 1;
-                        batch.rayColors[rayOffset + 2] = 1;
-                        batch.rayColors[rayOffset + 3] =
+                        batch.rayColors[drawRayOffset] = 1;
+                        batch.rayColors[drawRayOffset + 1] = 1;
+                        batch.rayColors[drawRayOffset + 2] = 1;
+                        batch.rayColors[drawRayOffset + 3] =
                             Math.min(1, trace.strength * 1.5) * attenuation;
+                        visibleRays++;
                         if (batch.rayOrigins && batch.rayDirections && batch.rayLengths && batch.rayStrengths) {
                             const vectorOffset = i * 3;
                             batch.rayOrigins[vectorOffset] = sx;
@@ -1797,8 +1913,6 @@ class VRClubEffects extends VRClubFixtures {
                             batch.rayStrengths[i] = trace.strength;
                         }
                     } else {
-                        batch.rayColors.fill(0, rayOffset, rayOffset + 4);
-                        batch.rayMatrices.fill(0, i * 16, i * 16 + 16);
                         if (batch.rayOrigins && batch.rayDirections && batch.rayLengths && batch.rayStrengths) {
                             const vectorOffset = i * 3;
                             batch.rayOrigins.fill(0, vectorOffset, vectorOffset + 3);
@@ -1810,6 +1924,8 @@ class VRClubEffects extends VRClubFixtures {
                 }
             }
         } else {
+            visibleSpots = spotCount;
+            visibleRays = rayCount;
             for (let i = 0; i < spotCount; i++) {
                 const theta = batch.directions[i * 2] - this.mirrorBallRotation;
                 const phi = batch.directions[i * 2 + 1];
@@ -1839,8 +1955,11 @@ class VRClubEffects extends VRClubFixtures {
             }
         }
         batch.rayCount = rayCount;
-        batch.spots.thinInstanceCount = spotCount;
-        batch.rays.thinInstanceCount = rayCount;
+        batch.spots.thinInstanceCount = visibleSpots;
+        batch.rays.thinInstanceCount = visibleRays;
+        // Zero thin instances otherwise fall back to drawing the source geometry.
+        batch.spots.isVisible = visibleSpots > 0;
+        batch.rays.isVisible = visibleRays > 0;
         batch.spots.thinInstanceBufferUpdated('matrix');
         if (batch.spotColors) batch.spots.thinInstanceBufferUpdated('color');
         batch.rays.thinInstanceBufferUpdated('matrix');

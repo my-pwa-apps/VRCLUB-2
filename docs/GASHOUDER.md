@@ -80,8 +80,10 @@ Detailed scope is tracked in the [QuestDev asset inventory](gashouder/questdev-a
 [architectural reconstruction record](gashouder/architectural-reconstruction.md).
 
 The 1.8 m stage is an open steel balcony with a low-clearance space underneath,
-support girders, front guardrail and twelve-step stairs at both sides. A sign
-warns of the low headroom; taller guests may need to crouch. Architectural setup also
+support girders and twelve-step stairs at both sides. It reuses NOCTURNE's balcony
+tread-plate and worn-panel textures, open stair treads (merged into one draw),
+stringers, base plates and cyan nosings. Only the stairs have railings; the DJ-facing
+edge is unobstructed and there is no warning sign. Taller guests may need to crouch underneath. Architectural setup also
 loads the selected local player-body asset while intentionally leaving out dancers
 and the resident DJ. Both hall openings have closed collidable doors: no exterior
 has been built. The main-entrance viewpoint remains inside the hall. Tracked and
@@ -91,8 +93,11 @@ They reuse the balcony furniture and existing desktop/VR seating and network pos
 their stage-facing positions clear the entrance, stage, bystanders and 200-dancer
 layout. Tables share one merged mesh, stools reuse the loaded model, and no lights
 or per-frame updates are added. The tables also have simulated tablet props: selecting
-one offers an optional, local three-minute static visual tint and subtle music filter.
-Confirmation is required, the effect can be stopped at any time, and external player
+one offers an optional, local three-minute violet-and-teal visual tint, gentle liquid
+wave distortion, a slight dizzy sway and subtle music filter. It adds no flashing and
+preserves black. Confirmation is required; closing or accepting its VR prompt returns
+the menu to HOME, so B/Y reopens the normal menu. COMFORT retains the stop action.
+The effect can be stopped at any time, and external player
 audio cannot be filtered. It does not change the shared show or audio analysis.
 Headset appearance and performance are unmeasured.
 
@@ -125,18 +130,23 @@ The monumental wrap-around 72 × 16 curved LED wall (44.64 m along its arc,
 shell. It uses the single-mesh/single-texture update path, while 272 addressable
 linear LED battens are flush-mounted along the 40 radial roof trusses and concentric
 rings as one thin-instanced draw call with radial waves, hub ripples, and turbine
-chases. A dedicated **Gashouder** automatic program is beat-locked, host-synchronized,
-and keeps the existing Safe Mode strobe suppression.
+chases. **Gashouder**, previously called Gashouder Classic, is the sole
+available automatic program for this venue. Immersion is retained in the source
+but is not selectable or adopted from room snapshots. NOCTURNE and AESTHETIC
+remain available in the other venue. Older hosts sending another program are
+mapped to Gashouder; their cue indices need not represent the same look.
 
 VR entry starts just inside the main entrance, facing the stage. Its floor position
 is `GASHOUDER_VENUE.vrEntry`, also used by the Main Entrance travel preset; tracked
 eye height remains the headset's own.
 
-The Gashouder Show panel and VR SHOW page offer an experimental **Ahead analysis**
-toggle, off by default and saved on this device. When enabled for a finite, seekable
-stream or local file, a separate silent audio element samples a 16-second window
-starting 60 seconds ahead; its energy is blended with live energy to guide only the
-next automatic Gashouder movement. Live beat tracking, cue timing, playback and
+The Gashouder Show panel and VR SHOW page offer an **Ahead analysis**
+toggle, **enabled by default** and saved on this device (`vrclub.gashouderShowLookahead`).
+When enabled for a finite, seekable stream or local file, a separate silent audio
+element samples up to a minute ahead; the 60-second window blends with live energy to
+guide the next automatic Gashouder movement, while the 4-to-12-second near-future
+window anticipates drops (triggering the four-bar `countdown` into `ignition`) and
+post-peak drop-offs (`cutToBlack`). Live beat tracking, cue timing, playback and
 Safe Mode are unchanged. The analyzer follows playback but stops at a bounded
 lookahead; live/network audio, non-seekable sources, and sources blocked from
 analysis fall back to the existing live-reactive show. This may request the same
@@ -144,6 +154,37 @@ audio a second time and use extra bandwidth. Show and Music report whether the
 current source has a usable preview or why it is unavailable; VR SHOW updates the
 same status while open. A silent preview cannot distinguish quiet music from a
 blocked analyser, so it is reported as uncertain rather than ready.
+
+The Gashouder stage laser sheets extend 64 m at a shallower 0.24 rad base pitch with
+gentler distance attenuation so the fans sweep deep across the 53.8 m hall and light
+distant haze motes. Moving-head lenses, cones and multi-beam prisms share three
+thin-instanced batches (`spotlightLensBatch`, `spotBeamBatch`, `spotPrismBatch`).
+Their first populated frame refreshes the shader's colour attributes so desktop
+startup uses the same per-head tint and dimming as VR. Populated batches skip
+unchanged transform, colour and beam-clip uploads independently without changing
+the show update rate; growing a batch refreshes its buffers before drawing.
+High-poly circular roof and event trusses (`gashouderRadialRoofTrusses` and
+`gashouderCircularEventTruss`) partition into four cardinal-sector submeshes so
+each eye frustum-culls unseen rear/side sectors without adding draw calls on
+low-poly shell meshes, and the ceiling LED grid uses its static thin-instance
+bounds rather than forcing unconditional selection.
+The sheet projectors slowly pan and tilt together: +/-0.075 rad of pitch and
++/-0.12 rad of yaw on overlapping roughly 40-54 second sweeps at normal speed.
+Both motion choices retain movement on both axes; NOCTURNE's tuning is unchanged.
+The Gashouder light pools and halos retain their original individual meshes and
+materials, depth-write behaviour and brightness. Beam-driven particle lighting uses a conservative spatial
+cell index over the same beam AABBs, and ceiling-laser air lighting reuses each
+rendered ribbon's cached direction. Ceiling laser clamps/housings/emitters, fog status LEDs and mirror-ball pinspot
+barrels/optics/cones use hardware instances; and Gashouder merges its speaker/bass-bin
+rigging chains and untextured bass-bin trim submeshes while keeping per-corner scoped
+PA accent lights separate.
+Mirror facet draws compact only valid reflected spots and rays into the
+thin-instance prefix while retaining the full physics sampling arrays; empty
+batches hide their source geometry. Crowd gaze sampling avoids per-sample callbacks
+and repeated array searches, retaining distance/salience and original-order ties.
+The VJ desk checks frustum visibility before idle proximity, knob and panel-signature work;
+booth light-hold renewal, squeeze edges and press expiry still run offscreen.
+Held controls continue updating offscreen and redraw immediately on return.
 
 The Gashouder keeps its own pre-port spotlight look: 30-degree cones with subtle
 variation, fixed authored beam pools, and eased pan/tilt motion. Do not apply the
@@ -163,6 +204,21 @@ Extra dancers load one at a time; reducing the count disposes those above the or
 24. High counts can severely reduce frame rate or exhaust device memory. The override
 is stored as `vrclub.gashouderCrowdCount`, remains local, and is not shared with a room.
 This is not a measured Quest capacity or performance guarantee.
+**GPU background dancers** is a separate, off-by-default personal experiment in
+Club/Crowd and VR Crowd → Dancer count. It requires WebGL 2 and the standard
+lightweight cast. Repertoire dancers, single-clip dancers and outer-ring bystanders
+beyond 12 m enter source-specific thin-instance batches;
+inside 10 m they return to ordinary skeletons at their current move and phase.
+The DJ, remote guests, collisions, shadows and shared show are unchanged.
+`CrowdDance` still chooses each person's thirteen moves, timing, response and speed.
+Animations are baked incrementally on demand into half-float bone textures at their
+authored 20 Hz, interpolated every rendered frame, with 0.2 s move crossfades.
+The atlas budget is 48 MiB, released on disable, style replacement or disposal;
+unused ready sources retire as the camera/count changes. Preparation and errors
+are shown in the panel. Unsupported devices/styles keep ordinary bodies and
+explicitly report why. Instancing reduces draw/animation work, not triangle count;
+source batches use conservative whole-batch visibility rather than per-body culling.
+It is not a measured physical-Quest speedup or a promise that 200 dancers run well.
 The expensive 200-dancer browser regression is opt-in:
 `$env:VRCLUB_CROWD_STRESS='1'; npx playwright test gashouder-qa -g "experimental Gashouder dancer"`.
 
@@ -170,6 +226,10 @@ The roof shell and event truss use merged static meshes; the animated strip disp
 uses thin instances. These are implementation optimizations, not measured headset
 performance claims. Software-renderer performance sweeps are useful only for relative
 regressions; they do not establish a Quest 3/3S crowd ceiling.
+The floor keeps its warehouse environment on all tiers; the separate fallback
+cube is only allocated on browser/tier combinations that support SSR. Remote
+name tags skip repeat uploads for unchanged names and are only created once
+locally enabled, without affecting emoji or multiplayer state.
 The five roof rings retain their 128-segment sweep and original sampled normals and UVs,
 with 32 segments around each tube. This reduces the merged rings from 166,410 to 40,960
 triangles; the tube's maximum deviation from a circular section is under 0.7 mm.
@@ -177,3 +237,18 @@ Their appearance and performance on a physical headset have not been compared.
 The current mode also omits a fixed bar, balcony/mezzanine, repeated interior arches,
 basement and underground facility entrances; these remain distinct scope items,
 not implicit reuses of NOCTURNE's similarly named features.
+
+On Quest browsers, the automatic Gashouder crowd is capped at four dancers while an
+explicit personal dancer override remains authoritative, and Auto VR refresh rate
+targets 72 Hz when supported so the stereo render budget starts at 13.89 ms unless
+explicitly overridden in VR Comfort. Quest roof rings, truss tubes and tiny overhead
+fixture parts retain the same dimensions and placement with lower radial tessellation;
+Gashouder VR omits the secondary spotlight halo pass (relying on pipeline bloom over
+the 24 primary pools), bounds LED wall/ceiling XR uploads, applies peripheral fixed
+foveation, and uses 3D beam/sheet AABB early-outs plus a 4-frame rotating air-lighting
+sample across its eight overhead fog plumes while replaying eased light states on
+intervening frames. GPU background-dancer batches use bounded growing instance
+buffers, dirty-checked matrix/blend uploads, detached carrier-skeleton no-ops, and
+conservative per-batch frustum culling. Reducing the dancer count disposes excess
+Gashouder dancer instances and releases their per-instance animation state so they
+can be rebuilt only if requested again.

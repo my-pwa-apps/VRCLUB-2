@@ -71,7 +71,23 @@ class ShowDirector {
     static BUILD_TREND_MIN_RISE = 0.035;
 
     /** Look keys that describe the cue itself and must never be written onto the club. */
-    static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel']);
+    static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel',
+        'roofLevel', 'roofMode', 'suspendedMotion']);
+    static GASHOUDER_PROGRAMS = Object.freeze(['gashouder']);
+    static NOCTURNE_PROGRAMS = Object.freeze(['nocturne', 'aesthetic']);
+    static PROGRAM_LABELS = Object.freeze({
+        monolith: 'GASHOUDER IMMERSION', gashouder: 'GASHOUDER',
+        nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC'
+    });
+
+    static programsForVenue(venueId) {
+        return venueId === 'gashouder' ? ShowDirector.GASHOUDER_PROGRAMS : ShowDirector.NOCTURNE_PROGRAMS;
+    }
+
+    static remoteProgram(venueId, program) {
+        if (ShowDirector.programsForVenue(venueId).includes(program)) return program;
+        return venueId === 'gashouder' ? 'gashouder' : 'nocturne';
+    }
     // Names only; VJDirector.LED_HARMONIES owns the hue maths (a unit test keeps them in step).
     static LED_HARMONY_NAMES = new Set(['match', 'analogous', 'complement', 'triad', 'follow']);
 
@@ -162,8 +178,46 @@ class ShowDirector {
         return this.enabled && !this.club.vjManualMode;
     }
 
+    isGashouderProgram() {
+        return ShowDirector.GASHOUDER_PROGRAMS.includes(this.program);
+    }
+
+    // Cue-owned overrides, not console settings: manual/legacy ownership never inherits them.
+    get immersionLook() {
+        return this.program === 'monolith' && this.isDriving() ? this.looks[this._cue?.look] : undefined;
+    }
+
+    get cuePosition() {
+        const phase = (this.club.barPhase || 0) * ShowDirector.BEATS_PER_BAR;
+        return this._barCounter - this._cueStartBar +
+            (this._beatInBar + phase - Math.floor(phase)) / ShowDirector.BEATS_PER_BAR;
+    }
+
+    get immersionGatherGroups() {
+        return this.immersionLook && this._setPiece === this.setPieces.countdown
+            ? 2 + Math.min(4, this._setPieceBar) : 6;
+    }
+
+    suspendedMotion(hasAudio) {
+        if (!this.immersionLook?.suspendedMotion || this._hold ||
+            this.club.photosensitiveSafeMode || this._blackoutBeats > 0) return 0;
+        const vj = this.club.vjDirector;
+        if (vj?.showMasterIntensity === 0 || vj?.blackoutUntil > performance.now()) return 0;
+        if (this.follower ? this._remoteSuspensionOff : !hasAudio || this.suspensionOff()) return 0;
+        const bars = this.cuePosition;
+        // Ease in over one beat and out over the final two; never extend through a held cue.
+        return Math.max(0, Math.min(1, bars * 4, (this._cue.bars - bars) * 2));
+    }
+
+    suspensionOff() {
+        const audio = this.club.audioElement;
+        const network = this.club._networkMusic;
+        return this.isHeld() || network !== this._suspensionNetwork ||
+            (!network && (audio?.paused || audio?.seeking || (audio?.src || '') !== this._suspensionSource));
+    }
+
     setProgram(program) {
-        if (!['nocturne', 'aesthetic', 'gashouder'].includes(program)) throw new TypeError('Unknown light show.');
+        if (!Object.hasOwn(ShowDirector.PROGRAM_LABELS, program)) throw new TypeError('Unknown light show.');
         if (program === this.program) return;
         this.program = program;
         this._aestheticImmersionPass = 0;
@@ -331,18 +385,142 @@ class ShowDirector {
                 ignition: [['gashouderPeak', 16], ['gashouderSweep', 12], ['gashouderOrbit', 16], ['gashouderLift', 8]],
                 afterglow: [['gashouderCathedral', 16], ['gashouderAfterglow', 16]]
             };
-            for (const [name, cues] of Object.entries(phrases)) {
-                this.movements[name] = {
-                    ...this.movements[name],
-                    cues: cues.map(([look, bars]) => ({ look, bars }))
-                };
-            }
+            this._setPhrases(phrases);
         }
+        if (program === 'monolith') this._buildImmersion();
         this._setPiece = null;
         this._blackoutBeats = 0;
         this._hold = null;
         this._validateLooks();
         this._enterMovement('arrival');
+    }
+
+    _setPhrases(phrases) {
+        for (const [name, cues] of Object.entries(phrases)) {
+            this.movements[name] = {
+                ...this.movements[name],
+                cues: cues.map(([look, bars]) => ({ look, bars }))
+            };
+        }
+    }
+
+    _buildImmersion() {
+        const base = {
+            hue: 0.6, intensity: 0.72, punch: 0.1, palette: 'analogous', colorLock: true,
+            lightsActive: false, lasersActive: false, laserSheetActive: false,
+            strobesActive: false, spotStrobeActive: false, spotPrismActive: false,
+            strobeSpeed: 1,
+            mirrorBallActive: false, mirrorBallRaysActive: false, mirrorBallSpeed: 0.35,
+            smokeActive: true, fogBurstMode: 'continuous', fogIntensity: 1.15, fogImmersion: 0,
+            ledWallActive: false, ledPattern: 5, ledLevel: 0.45, ledWallSpeed: 0.5,
+            ledMonochrome: false, ledMulti: false,
+            spotlightMode: 1, spotlightPattern: 1, spotlightSpeed: 0.55,
+            spotSequence: 0, spotSequenceRate: 4, laserSpeed: 0.55,
+            laserSheetOrigin: 'both', laserSheetMotion: 'lateral',
+            roofMode: 0, roofLevel: 0.38
+        };
+        const cathedral = {
+            hue: 0.63, lightsActive: true, spotlightPattern: 2, spotPrismActive: true,
+            roofMode: 1, roofLevel: 0.48
+        };
+        const sheet = {
+            hue: 0.51, laserSheetActive: true, roofLevel: 0.20, intensity: 0.76, laserSpeed: 0.45
+        };
+        const turbine = {
+            hue: 0.76, lightsActive: true, spotlightPattern: 6, spotSequence: 2,
+            spotlightSpeed: [0.65, 1.05], roofMode: 2, roofLevel: 0.72,
+            ledWallActive: true, ledPattern: 11, ledLevel: 0.64,
+            strobesActive: true, strobePattern: 'chase', strobeSync: 'bar'
+        };
+        const crown = {
+            hue: 0.77, lasersActive: true, laserSpeed: 0.95, roofMode: 1,
+            ledWallActive: true, ledPattern: 11, ledLevel: 0.62, roofLevel: 0.58,
+            strobesActive: true, strobePattern: 'chase', strobeSync: 'bar'
+        };
+        const loadedHaze = { fogBurstMode: 'auto', fogIntensity: 1.65, fogImmersion: 0.68 };
+        const climb = {
+            ...loadedHaze, hue: 0.85, intensity: [0.66, 0.86], lightsActive: true, spotlightPattern: 5,
+            spotSequence: 4, spotlightSpeed: [0.5, 0.85], roofMode: 3, roofLevel: 0.67,
+            ledWallActive: true, ledPattern: 11, ledLevel: 0.62
+        };
+        const bloom = {
+            ...loadedHaze, hue: 0.91, intensity: 0.92, punch: 0.19, lightsActive: true,
+            spotlightPattern: 7, spotlightSpeed: 0.85, ledWallActive: true, ledPattern: 11,
+            ledLevel: 0.82, roofMode: 2, roofLevel: 0.78,
+            strobesActive: true, strobePattern: 'sides', strobeSync: 'bar'
+        };
+        const facets = {
+            hue: 0.63, mirrorBallActive: true, mirrorBallRaysActive: true, roofLevel: 0.25
+        };
+        const amber = {
+            hue: 0.085, intensity: [0.55, 0.73], ledWallActive: true, roofLevel: 0.49
+        };
+        const looks = {
+            monolithWake: { intensity: [0.54, 0.82], hue: 0.625, roofLevel: 0.67, smokeActive: false },
+            monolithCathedral: cathedral,
+            monolithSheet: sheet,
+            monolithFilm: {
+                hue: 0.56, ledWallActive: true, ledPattern: 18, ledLevel: 0.94,
+                lightsActive: true, spotlightPattern: 5, spotlightSpeed: 0.48,
+                spotSequence: 2, spotSequenceRate: 4, roofMode: 2, roofLevel: 0.42
+            },
+            monolithTurbine: turbine,
+            monolithFacets: facets,
+            monolithCrown: crown,
+            monolithClimb: climb,
+            monolithBloom: bloom,
+            monolithSuspended: {
+                ...loadedHaze, hue: 0.57, intensity: 0.66, punch: 0, lightsActive: true,
+                spotlightPattern: 3, spotlightSpeed: 0.32, ledWallActive: true, ledLevel: 0.24,
+                roofLevel: 0.20, suspendedMotion: true,
+                strobesActive: true, strobePattern: 'sides', strobeSync: 'beat'
+            },
+            monolithAfterimage: { ...sheet, hue: 0.54, laserSheetMotion: 'vertical' },
+            monolithReturn: {
+                ...bloom, fogBurstMode: 'continuous', fogImmersion: 0, hue: 0.10, ledPattern: 5,
+                strobesActive: false
+            },
+            monolithAmber: amber,
+            monolithGather: { ...climb, spotSequence: 0, spotlightPattern: 3, intensity: [0.53, 0.86] },
+            monolithStillAir: { ...facets, intensity: 0.51, mirrorBallRaysActive: false, roofLevel: 0.32 },
+            monolithReform: { ...amber, intensity: [0.48, 0.69], roofLevel: 0.52 }
+        };
+        this.looks = Object.fromEntries(Object.entries(looks).map(([name, look]) =>
+            [name, Object.freeze({ ...base, ...look })]));
+        this._setPhrases({
+            arrival: [['monolithWake', 8], ['monolithCathedral', 16], ['monolithSheet', 8]],
+            pulse: [['monolithFilm', 38], ['monolithTurbine', 16], ['monolithFacets', 12], ['monolithCrown', 16]],
+            ascent: [['monolithTurbine', 12], ['monolithSheet', 8], ['monolithClimb', 16]],
+            ignition: [['monolithBloom', 8], ['monolithSuspended', 2], ['monolithAfterimage', 8],
+                ['monolithCrown', 12], ['monolithReturn', 8]],
+            afterglow: [['monolithFacets', 16], ['monolithAmber', 16]]
+        });
+
+        // All rungs are reconstructible by bar, including a follower entering partway through.
+        const piece = (title, bars, cues) => ({
+            title, bars,
+            onStart(show) { show._immersionPieceStart = -1; show._blackoutBeats = 0; },
+            onBar(show, bar) {
+                const position = Math.min(bar, bars - 1);
+                let i = cues.length - 1;
+                while (position < cues[i][0]) i--;
+                const [start, look] = cues[i];
+                if (start !== show._immersionPieceStart) {
+                    show._immersionPieceStart = start;
+                    show._applyCue({ look, bars: (cues[i + 1]?.[0] ?? bars) - start });
+                }
+                show._cueStartBar = show._setPieceStartBar + start;
+                show._cueBarsElapsed = Math.max(0, position - start);
+            }
+        });
+        this.setPieces = {
+            countdown: piece('THE RING GATHERS', 4, [[0, 'monolithGather']]),
+            breakdown: piece('IN THE HAZE', 96, [[0, 'monolithStillAir'], [4, 'monolithSheet'],
+                [12, 'monolithCathedral'], [24, 'monolithClimb'], [40, 'monolithStillAir'],
+                [56, 'monolithSheet'], [72, 'monolithCathedral'], [88, 'monolithClimb']]),
+            release: piece('THE DOME OPENS', 1, [[0, 'monolithBloom']]),
+            cutToBlack: piece('THE ROOF RETURNS', 2, [[0, 'monolithStillAir'], [1, 'monolithReform']])
+        };
     }
 
     aestheticSpotBeat(beat) {
@@ -511,6 +689,22 @@ class ShowDirector {
             this._beginSetPiece('breakdown', 'afterglow');
             return;
         }
+        if (this.isGashouderProgram() && this._barsSinceMovement >= this._movement.minBars &&
+            this.club.isGashouderLookaheadEnabled?.()) {
+            const nearPreview = this.club.getGashouderLookaheadWindow?.(4, 8);
+            if (Number.isFinite(nearPreview)) {
+                if (this._movementName !== 'ignition' && nearPreview >= 0.34 && nearPreview - this._energy >= 0.06 &&
+                    (this.program !== 'monolith' || this._cueBarsElapsed >= this._cue.bars)) {
+                    this._beginSetPiece('countdown', 'ignition');
+                    return;
+                }
+                if (this._movementName === 'ignition' && nearPreview < 0.12 && this._energy - nearPreview >= 0.08 &&
+                    (this.program !== 'monolith' || this._cueBarsElapsed >= this._cue.bars)) {
+                    this._beginSetPiece('cutToBlack', 'arrival');
+                    return;
+                }
+            }
+        }
         if (this._cueBarsElapsed >= this._cue.bars) {
             this._advanceCue();
         }
@@ -523,6 +717,13 @@ class ShowDirector {
     }
 
     _hasBuildMomentum() {
+        if (this.isGashouderProgram() && this.club.isGashouderLookaheadEnabled?.()) {
+            const nearPreview = this.club.getGashouderLookaheadWindow?.(4, 8);
+            const farPreview = Number.isFinite(nearPreview) ? nearPreview : this.club.getGashouderLookaheadEnergy?.();
+            if (Number.isFinite(farPreview) && farPreview - this._energy >= ShowDirector.BUILD_TREND_MIN_RISE) {
+                return true;
+            }
+        }
         if (this._energyHistoryCount < this._energyHistory.length) return false;
         const history = this._energyHistory;
         const current = history[(this._energyHistoryIndex - 1 + history.length) % history.length];
@@ -574,7 +775,7 @@ class ShowDirector {
      */
     _pickMovement() {
         let e = this._energy;
-        if (this.program === 'gashouder' && this.club.isGashouderLookaheadEnabled?.()) {
+        if (this.isGashouderProgram() && this.club.isGashouderLookaheadEnabled?.()) {
             const preview = this.club.getGashouderLookaheadEnergy?.();
             if (Number.isFinite(preview)) e = e * 0.4 + preview * 0.6;
         }
@@ -622,6 +823,8 @@ class ShowDirector {
 
         const look = this.looks[cue.look];
         if (!look) return;
+        this._suspensionSource = look.suspendedMotion ? this.club.audioElement?.src || '' : '';
+        this._suspensionNetwork = look.suspendedMotion ? this.club._networkMusic : undefined;
         if (this.program === 'aesthetic' && look.fogImmersion && !this.follower) {
             this._aestheticImmersionHue = ((look.hue ?? 0.58) + this._aestheticImmersionPass * 0.2) % 1;
             this._aestheticImmersionPass = (this._aestheticImmersionPass + 1) % 5;
@@ -694,7 +897,7 @@ class ShowDirector {
         const vj = club.vjDirector;
         if (vj) {
             // Aesthetic followers retain the host's colour snapshot through cue and Safe Mode recomposition.
-            if (!(['aesthetic', 'gashouder'].includes(this.program) && this.follower)) {
+            if (!((this.program === 'aesthetic' || this.isGashouderProgram()) && this.follower)) {
                 if (look.hue !== undefined && typeof vj.setMasterHue === 'function') {
                     const hue = this.program === 'aesthetic' && look.fogImmersion
                         ? this._aestheticImmersionHue ?? look.hue : look.hue;
@@ -764,7 +967,7 @@ class ShowDirector {
         const trackedEnvelope = vj.beatEnvelope || 0;
         // How hard the fixtures themselves (not just the exposure) hit on the kick.
         // Read by the club's frame update; the look's punch sets the depth.
-        club.kickDepth = Math.min(1, 0.30 + punch * 1.4);
+        club.kickDepth = look.suspendedMotion ? 0 : Math.min(1, 0.30 + punch * 1.4);
         // How far the rig dips between kicks. With the kick band the beat grid is trustworthy (every pulse is a real
         // kick), so the rig breathes properly: about a sixth of the look's level for an average punch, more for a
         // punchy look. Without it, and under Photosensitive Safe Mode, the old shallow breath. VJDirector caps the
@@ -937,6 +1140,10 @@ class ShowDirector {
         this._beatMismatch = 0;
         if (on) this.enabled = true;
         else {
+            if (this.immersionLook?.suspendedMotion) {
+                this._suspensionSource = this.club.audioElement?.src || '';
+                this._suspensionNetwork = this.club._networkMusic;
+            }
             this._barsSinceMovement = 0;
             this._cueStartBar = this._barCounter - (this._cueBarsElapsed || 0);
         }
@@ -968,16 +1175,16 @@ class ShowDirector {
      */
     applyRemote(frame, force = false) {
         if (!this.follower || !frame || frame.m !== 'show') return false;
-        const program = ['aesthetic', 'gashouder'].includes(frame.fx?.showProgram)
-            ? frame.fx.showProgram : 'nocturne';
+        const program = ShowDirector.remoteProgram(this.club.venueId, frame.fx?.showProgram);
         if (program !== this.program) { this.setProgram(program); force = true; }
+        this._remoteSuspensionOff = frame.fx?.suspensionOff === true;
         this._alignBeat(frame.bib);
 
         if (frame.sp) {
             const piece = this.setPieces[frame.sp];
             if (!piece) return false;
             const bar = Math.max(0, Math.floor(frame.spb) || 0);
-            if (this._setPiece !== piece) {
+            if (this._setPiece !== piece || (force && this.program === 'monolith')) {
                 this._setPiece = piece;
                 this._setPieceThen = this.movements[frame.spt] ? frame.spt : 'pulse';
                 this._setPieceStartBar = this._barCounter - bar;

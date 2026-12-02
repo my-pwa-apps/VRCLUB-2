@@ -3,6 +3,20 @@
 // Eliminates code duplication and ensures consistent material settings
 
 class MaterialFactory {
+    createCrowdBatchMaterial(source, name) {
+        if (!source || source.getActiveTextures().length) {
+            throw new Error('GPU crowd batching currently supports untextured crowd materials only.');
+        }
+        const material = source.clone(name);
+        if (this._SpecularAAPlugin && source.pluginManager?.getPlugin('VRClubSpecularAA')
+            && !material.pluginManager?.getPlugin('VRClubSpecularAA')) {
+            new this._SpecularAAPlugin(material);
+        }
+        material.unfreeze();
+        material.maxSimultaneousLights = this.maxLights;
+        return material;
+    }
+
     // Freeze policy is explicit: a material whose colours/intensity are written at
     // runtime passes `mutable: true` in its config; everything else is frozen after
     // creation (freezing a mutated material silently no-ops every write). This used to

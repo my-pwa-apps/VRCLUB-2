@@ -4,6 +4,109 @@ Actionable engineering items for the VRCLUB repository.
 Items are grouped by the review that produced them. Unresolved items are never removed —
 they are carried forward and re-prioritised.
 
+## Review - 2026-12-01 - Gashouder polish & desktop UI
+
+- [ ] **Fix unreadable white-on-white `<select>` dropdown options on desktop**
+
+  **Priority:** High
+  **Category:** UI / Accessibility
+  **Confidence:** High
+  **Area:** Desktop form controls (splash, Show & Lights, Music, Online, Avatar Editor, Lighting Presets)
+  **Affected files:** [styles.css](css/styles.css)
+  **Evidence:** `.audio-input`, `.splash-venue-select`, `.avatar-editor__form select`, and `.lighting-presets select` set `color: #fff` with a translucent or dark background, while the document defines neither `color-scheme: dark` nor explicit `select option` / `optgroup` background and text colours.
+  **Problem:** On desktop browsers (especially Windows Chromium/Edge/Firefox), native `<select>` popup menus render on a light system background while inheriting `color: #fff`, leaving only the highlighted/selected option legible.
+  **Impact:** Venue selection, Gashouder setup, DJ/character/style pickers, hold timing, sound mode, audio input, and preset slot dropdowns cannot be read when opened on desktop.
+  **Recommended solution:** Set `color-scheme: dark` on `:root` (or dark-themed controls) and add explicit dark `background-color` and high-contrast `color` rules for `select option` and `select optgroup` (preserving `forced-colors: active` compatibility).
+  **Acceptance criteria:** Every desktop `<select>` dropdown (splash, Show & Lights, Music, Online, Avatar Editor, Lighting Presets) renders legible high-contrast options (WCAG AA >= 4.5:1) in Chromium/Edge/Firefox, including hovered/selected and unselected items.
+
+- [ ] **Hide orphaned Show Style help text in Gashouder**
+
+  **Priority:** High
+  **Category:** UI / Copy
+  **Confidence:** High
+  **Area:** Show & Lights panel (Show tab)
+  **Affected files:** [index.html](index.html), [ui-init.js](js/ui-init.js)
+  **Evidence:** Live Chromium inspection of Gashouder confirmed `[data-control="cycleShowProgram"]` is hidden (`ui-init.js:710`), while the `.vj-help` paragraph immediately below it (`index.html:465`, *"Aesthetic holds one colour across the rig… NOCTURNE remains the default."*) remains visible.
+  **Recommended solution:** Wrap the `cycleShowProgram` button and its `.vj-help` paragraph in a shared container (or toggle both together) when `ShowDirector.programsForVenue(venueId).length < 2`.
+  **Acceptance criteria:** In Gashouder, neither the `SHOW STYLE` button nor its NOCTURNE/Aesthetic explanation is visible; both remain visible in NOCTURNE.
+
+- [ ] **Update stale and contradictory Live Input performer copy**
+
+  **Priority:** High
+  **Category:** UI / Copy
+  **Confidence:** High
+  **Area:** Music panel → Live input tab
+  **Affected files:** [index.html](index.html)
+  **Evidence:** `index.html:627` still states that the performer avatar is only visible in the host's own room and that *"other event rooms keep their own DJ"*, contradicting cross-room event performer sharing. `index.html:632` still states *"Custom .glb files stay on this device unless you enable Share uploaded avatar in Show & Lights > Club"*, immediately below the new event-avatar checkbox and its note (`index.html:629-630`).
+  **Recommended solution:** Rewrite the Live Input performer and custom-GLB notes so they accurately explain cross-room performer visibility and clearly distinguish per-event avatar sharing from room-scoped avatar sharing without contradiction.
+  **Acceptance criteria:** Live Input copy accurately describes cross-room performer sharing and has no contradictory statements about custom `.glb` sharing.
+
+- [ ] **Hide Gashouder setup dropdown when NOCTURNE is selected on splash and check 720p fit**
+
+  **Priority:** High
+  **Category:** UI / Layout
+  **Confidence:** High
+  **Area:** Splash screen
+  **Affected files:** [index.html](index.html), [ui-init.js](js/ui-init.js), [styles.css](css/styles.css)
+  **Evidence:** `#gashouderPresetSelect` and its label (`index.html:141-148`) stay visible when `#venueSelect` is `nocturne`. Live Chromium inspection at `1280×720` measured `.splash-content` at `749 px` tall (`viewportH: 720`), causing vertical scroll on 720p screens.
+  **Recommended solution:** Toggle the Gashouder setup label and select based on `#venueSelect.value === 'gashouder'` on load and on `change`, and tighten vertical spacing on `.splash-venue-select` / `.splash-content` so the splash fits cleanly in `1280×720` without scrolling.
+  **Acceptance criteria:** Selecting NOCTURNE hides the Gashouder setup control; selecting Gashouder shows it; `.splash-content` does not overflow vertically at `1280×720`.
+
+- [ ] **Reflow VJ Desk SHOW top row when SHOW STYLE is hidden in Gashouder**
+
+  **Priority:** Medium
+  **Category:** UI / Layout
+  **Confidence:** High
+  **Area:** In-world VJ Desk (SHOW panel)
+  **Affected files:** [vjDesk.js](js/vjDesk.js)
+  **Evidence:** `_vjDeskButtonOnPage()` (`vjDesk.js:522`) hides `cycleShowProgram` in Gashouder, leaving an empty 3rd column on the top row beside `AUTO SHOW` and `SEND DJ HOME`.
+  **Recommended solution:** Expand `AUTO SHOW` and `SEND DJ HOME` to split the top row width evenly when `ShowDirector.programsForVenue(this.venueId).length < 2`.
+  **Acceptance criteria:** In Gashouder, the VJ Desk SHOW top row has two evenly spaced buttons with no blank right-hand gap; NOCTURNE keeps its 3-button top row.
+
+- [ ] **Clean up leftover NOCTURNE venue copy and retired auto-cycler tooltip**
+
+  **Priority:** Medium
+  **Category:** UI / Copy
+  **Confidence:** High
+  **Area:** First-run hint, VR Quick Menu toast, Show tab tooltip
+  **Affected files:** [index.html](index.html), [ui-init.js](js/ui-init.js), [10-ui-menu.js](js/club/10-ui-menu.js)
+  **Evidence:** `#firstRunHint` (`index.html:210`) always reads *"Welcome to NOCTURNE"* in Gashouder; `10-ui-menu.js:1166` always toasts *"NOCTURNE auto show resumed"*; the `SHOW: ON` tooltip in `index.html` still mentions handing the rig back to the retired *"legacy auto-cycler"*.
+  **Recommended solution:** Use the active venue/program name for the first-run hint and VR auto-show toast, and update the `SHOW: ON` tooltip to describe keeping the current moving look when turned off.
+  **Acceptance criteria:** Gashouder displays Gashouder-appropriate welcome and auto-show messages, and no UI tooltip references the retired legacy auto-cycler.
+
+- [ ] **Align desktop and VR Resident DJ selector visibility in Gashouder**
+
+  **Priority:** Medium
+  **Category:** UI / Parity
+  **Confidence:** High
+  **Area:** Show & Lights → Club tab vs VR Quick Menu → CROWD
+  **Affected files:** [ui-init.js](js/ui-init.js), [10-ui-menu.js](js/club/10-ui-menu.js)
+  **Evidence:** VR Quick Menu hides `CHOOSE DJ` in Gashouder (`10-ui-menu.js:476`), whereas desktop Show & Lights → Club still shows `#djStyle` (verified in Chromium).
+  **Recommended solution:** Decide whether Gashouder supports switching Resident DJ; either hide the `#djStyle` section in Gashouder on desktop or expose `CHOOSE DJ` in VR for parity.
+  **Acceptance criteria:** Desktop and VR expose the same Resident DJ selection capability in Gashouder.
+
+- [ ] **Remove unreachable `monolith` / `GASHOUDER IMMERSION` code from `ShowDirector`**
+
+  **Priority:** Low
+  **Category:** Code Hygiene
+  **Confidence:** High
+  **Area:** Show Director bundle size and maintainability
+  **Affected files:** [showDirector.js](js/showDirector.js), [copilot-instructions.md](.github/copilot-instructions.md)
+  **Evidence:** `ShowDirector.GASHOUDER_PROGRAMS` only contains `['gashouder']`, leaving `_buildImmersion()`, `monolith*` looks/movements/set-pieces, and `PROGRAM_LABELS.monolith` unreachable in `js/showDirector.js`.
+  **Recommended solution:** Delete the unused `monolith` show definitions and related dead branches once confirmed not returning, and update docs/tests accordingly.
+  **Acceptance criteria:** No dead `monolith` show definitions remain in `js/showDirector.js`; all show and contract tests pass.
+
+- [ ] **Fix isolated `ShowDirector` reference in `test/character-styles.test.mjs`**
+
+  **Priority:** Low
+  **Category:** Testing
+  **Confidence:** High
+  **Area:** Full test suite (`npm test`)
+  **Affected files:** [character-styles.test.mjs](test/character-styles.test.mjs)
+  **Evidence:** `test/character-styles.test.mjs:111` (*"Host promotion keeps room appearance; disconnection or losing the host restores the saved local style"*) fails with `ReferenceError: ShowDirector is not defined` inside `ClubMultiplayer._syncRole()` (`js/multiplayer.js:1457`).
+  **Recommended solution:** Stub `ShowDirector.programsForVenue` (or load `js/showDirector.js`) in the `character-styles.test.mjs` VM fixture.
+  **Acceptance criteria:** `node --test test/character-styles.test.mjs` passes with zero failures.
+
 ## Triage - 2026-11-04 - Whole-app polish
 
 Historical reports are retained as evidence, not current architecture specifications.

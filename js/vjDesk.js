@@ -519,6 +519,7 @@ const VJDesk = {
     },
 
     _vjDeskButtonOnPage(button) {
+        if (button.control === 'cycleShowProgram' && ShowDirector.programsForVenue(this.venueId).length < 2) return false;
         return !button.page || button.page === (button.panel === 'lights' ? this._vjDeskLightsPage || 'fixtures' : this._vjDeskPlayerPage || 'player');
     },
 
@@ -1049,14 +1050,14 @@ const VJDesk = {
      * letting go of the squeeze lets go. The ray still works as before for anything out of reach; a hand that holds a
      * control keeps it, so the trigger is free for fine control while it is held.
      */
-    _updateVJDeskTouch() {
+    _updateVJDeskTouch(checkProximity = true) {
         const touch = this._vjDeskTouch || (this._vjDeskTouch = {
             hover: { left: null, right: null }, squeezed: { left: false, right: false }, spot: {}
         });
         const drag = this._vjDeskDrag;
         const desk = this._vjDesk;
         const panel = desk && desk.panels.find(item => item.id === 'transport');
-        const live = !!panel && this.isInVRMode && !!desk.playerVisible && this._vjDeskPlayerPage === 'fx' && !this._vjDeskEffectBlocked();
+        const live = checkProximity && !!panel && this.isInVRMode && !!desk.playerVisible && this._vjDeskPlayerPage === 'fx' && !this._vjDeskEffectBlocked();
         if (drag && drag.direct) {
             if (!live || !drag.hand || !this._vjDeskPressedComponent(drag.hand.controller, 'xr-standard-squeeze')) this.releaseVJDesk(true);
             return;
@@ -1155,6 +1156,26 @@ const VJDesk = {
         const desk = this._vjDesk;
         if (!desk) return;
         this._applyVJDeskPlayerVisibility();
+        const camera = this.scene?.activeCamera || this.camera;
+        const canCheckView = camera && typeof camera.isInFrustum === 'function';
+        const inView = !canCheckView || desk.panels.some(panel =>
+            panel.mesh && (!panel.mesh.isEnabled || panel.mesh.isEnabled()) && camera.isInFrustum(panel.mesh));
+        if (desk.inView !== inView) {
+            desk.inView = inView;
+            if (inView) desk.dirty = true;
+        }
+        const now = performance.now();
+        if (this.vjManualMode && this._operatorAtVJDesk()) this.lastVJInteraction = now / 1000;
+        if (this._vjDeskPressed && now > this._vjDeskPressed.until) {
+            this._vjDeskPressed = null;
+            desk.dirty = true;
+        }
+        if (!inView && !this._vjDeskDrag) {
+            this._updateVJDeskTouch(false);
+            this._updateVJDeskHands(ctx && ctx.dt);
+            desk.clock = VJ_DESK.redrawEvery;
+            return;
+        }
         // A knob held by a controller follows its wrist every frame, even when the ray itself barely moves.
         this._updateVJDeskTouch();
         if (this._vjDeskDrag && this._vjDeskDrag.controller && this._vjDeskTwistKnob()) desk.dirty = true;
@@ -1162,13 +1183,11 @@ const VJDesk = {
         if (this._vjDeskDrag && this._vjDeskDrag.direct && this._vjDeskFollowHand()) desk.dirty = true;
         this._syncVJDeskControls(ctx && ctx.dt);
         this._updateVJDeskHands(ctx && ctx.dt);
-        const now = performance.now();
-        if (this.vjManualMode && this._operatorAtVJDesk()) this.lastVJInteraction = now / 1000;
-        if (this._vjDeskPressed && now > this._vjDeskPressed.until) {
-            this._vjDeskPressed = null;
-            desk.dirty = true;
-        }
         desk.clock -= (ctx && ctx.dt) || 0;
+        if (!inView) {
+            desk.clock = VJ_DESK.redrawEvery;
+            return;
+        }
         if (desk.clock > 0 && !desk.dirty) return;
         desk.clock = VJ_DESK.redrawEvery;
         for (const panel of desk.panels) {

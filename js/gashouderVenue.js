@@ -124,14 +124,53 @@ function mergeStatic(parts, name, material, collision = false) {
     return mesh;
 }
 
+/**
+ * Merge 360-degree circular arena parts into one Mesh with up to 4 cardinal-sector
+ * SubMeshes (Front -Z, Right +X, Rear +Z, Left -X) so sector AABBs stay clear of
+ * the hall center and per-eye frustum culling skips unseen sectors behind the headset.
+ */
+function mergeStaticQuadrants(parts, name, material, collision = false) {
+    if (!parts.length) return null;
+    const buckets = [[], [], [], []];
+    for (const part of parts) {
+        const p = part.position;
+        const sector = Math.abs(p.z) >= Math.abs(p.x)
+            ? (p.z <= 0 ? 0 : 2)
+            : (p.x >= 0 ? 1 : 3);
+        buckets[sector].push(part);
+    }
+    const quadMeshes = [];
+    for (const bucket of buckets) {
+        if (!bucket.length) continue;
+        const qMesh = BABYLON.Mesh.MergeMeshes(bucket, true, true, undefined, false, false);
+        if (qMesh) quadMeshes.push(qMesh);
+    }
+    if (!quadMeshes.length) return null;
+    const mesh = quadMeshes.length === 1
+        ? quadMeshes[0]
+        : BABYLON.Mesh.MergeMeshes(quadMeshes, true, true, undefined, true, false);
+    if (!mesh) throw new Error(`Could not create ${name}.`);
+    mesh.name = name;
+    mesh.material = material;
+    mesh.isPickable = false;
+    mesh.checkCollisions = collision;
+    mesh.receiveShadows = false;
+    mesh.cullingStrategy = BABYLON.AbstractMesh.CULLINGSTRATEGY_STANDARD;
+    if (mesh.subMeshes && mesh.subMeshes.length > 1) {
+        for (const sub of mesh.subMeshes) sub.refreshBoundingInfo();
+    }
+    mesh.freezeWorldMatrix();
+    mesh.doNotSyncBoundingInfo = true;
+    return mesh;
+}
+
 function roofHeight(radius) {
     const d = GASHOUDER_VENUE.dimensions;
     return d.centreHeight - (d.centreHeight - d.outerWallHeight) * Math.max(0, Math.min(1, radius / d.innerRadius));
 }
 
-function createRoofRing(scene, name, radius, thickness) {
+function createRoofRing(scene, name, radius, thickness, section = 32) {
     const sweep = 128;
-    const section = 32;
     const source = BABYLON.VertexData.CreateTorus({ diameter: radius * 2, thickness, tessellation: sweep });
     const data = new BABYLON.VertexData();
     data.positions = [];
@@ -220,7 +259,9 @@ const GashouderVenue = {
         const desired = Number.isInteger(this.gashouderCrowdOverride)
             ? this.gashouderCrowdOverride
             : requested;
-        return Math.min(this.getGashouderCrowdLimit(), Math.max(0, desired | 0));
+        const automatic = this.gashouderCrowdOverride === null;
+        const questLimit = automatic && this.isQuestBrowser ? 4 : GASHOUDER_VENUE.maxDancers;
+        return Math.min(this.getGashouderCrowdLimit(), questLimit, Math.max(0, desired | 0));
     },
 
     setGashouderCrowdCount(count) {
@@ -252,6 +293,33 @@ const GashouderVenue = {
         if (presetLimit === 0) return 0;
         if (Number.isInteger(presetLimit)) return Math.min(presetLimit, Math.max(0, requested | 0));
         return Math.max(0, requested | 0);
+    },
+
+    setGashouderGPUCrowd(enabled) {
+        if (this.venueId !== 'gashouder') throw new Error('GPU crowd experiments are only available in Gashouder.');
+        const reason = enabled && window.GashouderGPUCrowd.unsupported(this.engine);
+        if (reason) {
+            this.showErrorMessage(reason);
+            return false;
+        }
+        try {
+            localStorage.setItem('vrclub.gashouderGPUCrowd', enabled ? '1' : '0');
+        } catch (error) {
+            console.error('Could not save GPU crowd preference.', error);
+            this.showErrorMessage('Could not save the GPU crowd preference on this device.');
+            return false;
+        }
+        this._gashouderGPUCrowd?.dispose();
+        this._gashouderGPUCrowd = null;
+        this.gashouderGPUCrowdEnabled = !!enabled;
+        window.dispatchEvent(new CustomEvent('gashoudercrowdchange'));
+        return true;
+    },
+
+    getGashouderGPUCrowdStatus() {
+        return this.gashouderGPUCrowdEnabled
+            ? this._gashouderGPUCrowd?.report || 'GPU experiment enabled; waiting for background dancers.'
+            : 'GPU experiment off. Standard dancers; no extra animation textures.';
     },
 
     gashouderCrowdSlots(sourceIndex) {
@@ -523,7 +591,7 @@ const GashouderVenue = {
         const ringRadii = [3.2, 8.5, 14.2, 19.5, dimensions.innerRadius];
         ringRadii.forEach((radius, index) => {
             const ring = createRoofRing(this.scene, `gashouderRoofRing${index}`, radius,
-                index === ringRadii.length - 1 ? 0.28 : 0.2);
+                index === ringRadii.length - 1 ? 0.28 : 0.2, this.isQuestBrowser ? 16 : 32);
             ring.position.y = roofHeight(radius);
             ringParts.push(ring);
         });
@@ -538,7 +606,8 @@ const GashouderVenue = {
             for (const tangent of [-0.18, 0.18]) {
                 for (const vertical of [-0.18, 0.18]) {
                     const beam = beamBetween(this.scene, `gashouderRadialChord_${bay}_${tangent}_${vertical}`,
-                        point(3.2, tangent, vertical), point(dimensions.innerRadius, tangent, vertical), 0.085, 8);
+                        point(3.2, tangent, vertical), point(dimensions.innerRadius, tangent, vertical), 0.085,
+                        this.isQuestBrowser ? 6 : 8);
                     if (beam) roofParts.push(beam);
                 }
             }
@@ -547,34 +616,34 @@ const GashouderVenue = {
                 const r1 = 3.2 + (dimensions.innerRadius - 3.2) * (brace + 1) / 4;
                 for (const side of [-1, 1]) {
                     const diagonal = beamBetween(this.scene, `gashouderRadialBrace_${bay}_${brace}_${side}`,
-                        point(r0, side * 0.18, 0.18), point(r1, -side * 0.18, -0.18), 0.045, 6);
+                        point(r0, side * 0.18, 0.18), point(r1, -side * 0.18, -0.18), 0.045,
+                        this.isQuestBrowser ? 4 : 6);
                     if (diagonal) roofParts.push(diagonal);
                 }
             }
         }
 
-        mergeStatic(ringParts, 'gashouderCircularRoofRings', steel);
-        mergeStatic(roofParts, 'gashouderRadialRoofTrusses', steel);
-        createRoofPanels(this.scene, this.materialFactory.getPreset('ceiling'), dimensions);
         const hub = BABYLON.MeshBuilder.CreateCylinder('gashouderRoofHub', {
             diameter: 2.8, height: 0.65, tessellation: 48
         }, this.scene);
         hub.position.y = dimensions.centreHeight - 0.35;
-        hub.material = steel;
-        hub.isPickable = false;
-        hub.freezeWorldMatrix();
-        hub.doNotSyncBoundingInfo = true;
+        roofParts.push(hub);
 
-        this.createGashouderDoorway(0, 'main');
-        this.createGashouderDoorway(Math.PI, 'loading');
+        this._gashouderPrimaryDoor = null;
+        this.createGashouderDoorway(0, 'main', roofParts);
+        this.createGashouderDoorway(Math.PI, 'loading', roofParts);
+
+        mergeStatic(ringParts, 'gashouderCircularRoofRings', steel);
+        mergeStaticQuadrants(roofParts, 'gashouderRadialRoofTrusses', steel);
+        createRoofPanels(this.scene, this.materialFactory.getPreset('ceiling'), dimensions);
     },
 
-    createGashouderDoorway(angle, kind) {
+    createGashouderDoorway(angle, kind, sharedSteelParts = null) {
         const { innerRadius } = GASHOUDER_VENUE.dimensions;
         const frameMaterial = this.materialFactory.getPreset('steelGirder');
         const tangent = new BABYLON.Vector3(Math.cos(angle), 0, -Math.sin(angle));
         const centre = new BABYLON.Vector3(Math.sin(angle) * (innerRadius - 0.44), 0, Math.cos(angle) * (innerRadius - 0.44));
-        const frameParts = [];
+        const frameParts = sharedSteelParts || [];
         for (const side of [-1, 1]) {
             const post = BABYLON.MeshBuilder.CreateBox(`gashouder${kind}DoorPost${side}`, {
                 width: 0.12, height: 4.1, depth: 0.16
@@ -588,15 +657,23 @@ const GashouderVenue = {
         header.rotation.y = angle;
         header.position = centre.add(new BABYLON.Vector3(0, 4.12, 0));
         frameParts.push(header);
-        mergeStatic(frameParts, `gashouder${kind}DoorFrame`, frameMaterial, false);
-        const door = BABYLON.MeshBuilder.CreateBox(`gashouder${kind}Door`, {
-            width: 3, height: 4, depth: 0.18
-        }, this.scene);
+        if (!sharedSteelParts) {
+            mergeStatic(frameParts, `gashouder${kind}DoorFrame`, frameMaterial, false);
+        }
+        const door = this._gashouderPrimaryDoor
+            ? this._gashouderPrimaryDoor.createInstance(`gashouder${kind}Door`)
+            : BABYLON.MeshBuilder.CreateBox(`gashouder${kind}Door`, {
+                width: 3, height: 4, depth: 0.18
+            }, this.scene);
         door.position.set(Math.sin(angle) * (innerRadius - 0.35), 2, Math.cos(angle) * (innerRadius - 0.35));
         door.rotation.y = angle;
-        door.material = frameMaterial;
+        if (!this._gashouderPrimaryDoor) {
+            door.material = frameMaterial;
+            this._gashouderPrimaryDoor = door;
+        }
         door.checkCollisions = true;
         door.isPickable = false;
+        door.computeWorldMatrix(true);
         door.freezeWorldMatrix();
         door.doNotSyncBoundingInfo = true;
     },
@@ -604,12 +681,19 @@ const GashouderVenue = {
     createGashouderStage() {
         const stage = GASHOUDER_VENUE.stage;
         const stageMaterial = this.materialFactory.getPreset('steelGirder');
+        const textures = this.concreteTextures || {};
+        const deckMaterial = this._steelMaterial('gashouderStageDeckMat', textures.steelDeck, [0.14, 0.15, 0.15]);
+        const panelMaterial = this._steelMaterial('gashouderStagePanelMat', textures.steelPanel, [0.12, 0.1, 0.09]);
+        const scaleOf = key => this.textureLoader?.textureConfigs?.[key]?.scale || { u: 1, v: 1 };
+        const deckUV = mesh => this._applyWorldUVs(mesh, 1, scaleOf('steelDeck'));
+        const panelUV = mesh => this._applyWorldUVs(mesh, 1.5, scaleOf('steelPanel'));
         const deck = BABYLON.MeshBuilder.CreateBox('gashouderMainStage', {
             width: stage.width, height: stage.deckThickness, depth: stage.depth
         }, this.scene);
         deck.position.set(stage.x, stage.height - stage.deckThickness / 2, stage.z);
-        deck.material = stageMaterial;
-        this._applyWorldUVs(deck, 2, { u: 1, v: 1 });
+        deck.material = deckMaterial;
+        deckUV(deck);
+        deck.isPickable = false;
         deck.checkCollisions = true;
         deck.receiveShadows = true;
         deck.freezeWorldMatrix();
@@ -619,7 +703,9 @@ const GashouderVenue = {
             width: stage.width, height: 0.025, depth: stage.depth
         }, this.scene);
         top.position.set(stage.x, stage.height + 0.0125, stage.z);
-        top.material = this.materialFactory.getPreset('platformTop');
+        top.material = deckMaterial;
+        deckUV(top);
+        top.isPickable = true;
         top.checkCollisions = true;
         top.freezeWorldMatrix();
         top.doNotSyncBoundingInfo = true;
@@ -629,6 +715,7 @@ const GashouderVenue = {
         }, this.scene);
         table.position.set(0, stage.consoleTop - 0.45, stage.consoleZ);
         table.material = this.materialFactory.getPreset('table');
+        table.isPickable = false;
         table.checkCollisions = true;
         table.freezeWorldMatrix();
         table.doNotSyncBoundingInfo = true;
@@ -656,6 +743,11 @@ const GashouderVenue = {
                 }, this.scene);
                 post.position.set(x, (stage.height - stage.deckThickness) / 2, z);
                 structure.push(post);
+                const base = BABYLON.MeshBuilder.CreateBox('gashouderStageBasePlate', {
+                    width: 0.34, height: 0.025, depth: 0.34
+                }, this.scene);
+                base.position.set(x, 0.0125, z);
+                structure.push(base);
             }
             const beam = BABYLON.MeshBuilder.CreateBox('gashouderStageGirder', {
                 width: 0.18, height: 0.18, depth: stage.depth - 0.2
@@ -670,77 +762,61 @@ const GashouderVenue = {
             beam.position.set(0, stage.height - stage.deckThickness - 0.09, z);
             structure.push(beam);
         }
-        const support = mergeStatic(structure, 'gashouderStageSupports', stageMaterial, true);
-        if (support) support.receiveShadows = true;
-
         const { stairWidth, stairDepth, stairSteps, stairZ } = stage;
+        const treadParts = [];
         const rails = [];
-        const rail = (a, b, diameter = 0.045) => {
-            const mesh = beamBetween(this.scene, 'gashouderStageRailPart',
-                new BABYLON.Vector3(...a), new BABYLON.Vector3(...b), diameter, 8);
-            if (mesh) rails.push(mesh);
+        const nosings = [];
+        const beam = (parts, a, b, width, height) => {
+            const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+            const mesh = BABYLON.MeshBuilder.CreateBox('gashouderStageBeamPart', { width, height, depth: length }, this.scene);
+            mesh.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+            mesh.lookAt(new BABYLON.Vector3(...b));
+            parts.push(mesh);
         };
-        const frontZ = stage.z + stage.depth / 2 - 0.06;
-        rail([-stage.width / 2, stage.height + 1.05, frontZ], [stage.width / 2, stage.height + 1.05, frontZ]);
-        rail([-stage.width / 2, stage.height + 0.55, frontZ], [stage.width / 2, stage.height + 0.55, frontZ]);
-        for (let x = -stage.width / 2; x <= stage.width / 2; x += 3) {
-            rail([x, stage.height, frontZ], [x, stage.height + 1.05, frontZ]);
-        }
         for (const side of [-1, 1]) {
             const inner = stage.width / 2;
             const outer = inner + stairSteps * stairDepth;
             for (let i = 0; i < stairSteps; i++) {
                 const height = stage.height * (i + 1) / stairSteps;
                 const tread = BABYLON.MeshBuilder.CreateBox(`gashouderStageStair${side < 0 ? 'Left' : 'Right'}${i}`, {
-                    width: stairDepth + 0.01, height, depth: stairWidth
+                    width: stairDepth + 0.01, height: 0.05, depth: stairWidth
                 }, this.scene);
-                tread.position.set(stage.x + side * (outer - (i + 0.5) * stairDepth), height / 2, stairZ);
-                tread.material = stageMaterial;
-                this._applyWorldUVs(tread, 2, { u: 1, v: 1 });
-                tread.checkCollisions = true;
-                tread.collisionGroup = 2;
-                tread.receiveShadows = true;
-                tread.freezeWorldMatrix();
-                tread.doNotSyncBoundingInfo = true;
-                if (!this._mezzDeck) this._mezzDeck = tread;
+                tread.position.set(stage.x + side * (outer - (i + 0.5) * stairDepth), height - 0.025, stairZ);
+                deckUV(tread);
+                treadParts.push(tread);
+                const nose = BABYLON.MeshBuilder.CreateBox('gashouderStageNosingPart', {
+                    width: 0.02, height: 0.012, depth: stairWidth - 0.04
+                }, this.scene);
+                nose.position.set(stage.x + side * (outer - i * stairDepth - 0.014), height + 0.006, stairZ);
+                nosings.push(nose);
             }
             for (const z of [stairZ - stairWidth / 2, stairZ + stairWidth / 2]) {
-                const start = [stage.x + side * outer, 1.05, z];
-                const end = [stage.x + side * inner, stage.height + 1.05, z];
-                rail(start, end);
-                rail([start[0], 0.55, z], [end[0], stage.height + 0.55, z]);
+                const startX = stage.x + side * outer;
+                const endX = stage.x + side * inner;
+                beam(structure, [startX, -0.09, z], [endX, stage.height - 0.24, z], 0.05, 0.3);
+                for (const [index, lift] of [1.08, 0.72, 0.36].entries()) {
+                    beam(rails, [startX, lift, z], [endX, stage.height + lift, z],
+                        index === 0 ? 0.06 : 0.03, index === 0 ? 0.05 : 0.03);
+                }
                 for (let i = 0; i <= stairSteps; i += 3) {
                     const t = i / stairSteps;
-                    const x = start[0] + (end[0] - start[0]) * t;
+                    const x = startX + (endX - startX) * t;
                     const y = stage.height * t;
-                    rail([x, y, z], [x, y + 1.05, z]);
+                    beam(rails, [x, y, z], [x, y + 1.08, z], 0.05, 0.05);
                 }
             }
         }
-        mergeStatic(rails, 'gashouderStageRails', stageMaterial, true);
-        if (typeof document !== 'undefined') {
-            const texture = new BABYLON.DynamicTexture('gashouderLowClearanceTexture', { width: 512, height: 128 }, this.scene, false);
-            const ctx = texture.getContext();
-            ctx.fillStyle = '#181b1e'; ctx.fillRect(0, 0, 512, 128);
-            ctx.fillStyle = '#fff1aa'; ctx.textAlign = 'center'; ctx.font = 'bold 34px sans-serif';
-            ctx.fillText('LOW CLEARANCE', 256, 52);
-            ctx.font = '28px sans-serif'; ctx.fillText('MIND YOUR HEAD', 256, 100);
-            texture.update(false);
-            const material = this.materialFactory.createPBRMaterial('gashouderLowClearance', {
-                baseColor: [0, 0, 0], metallic: 0, roughness: 1
-            }, false);
-            material.unlit = true;
-            material.albedoTexture = texture;
-            material.emissiveTexture = texture;
-            material.emissiveColor.set(0.5, 0.5, 0.5);
-            const sign = BABYLON.MeshBuilder.CreatePlane('gashouderLowClearanceSign',
-                { width: 0.9, height: 0.225, sideOrientation: BABYLON.Mesh.DOUBLESIDE }, this.scene);
-            sign.position.set(1.5, stage.height - 0.15, frontZ + 0.02);
-            sign.material = material;
-            sign.isPickable = false;
-            sign.freezeWorldMatrix();
-            this.scene.onDisposeObservable.addOnce(() => texture.dispose());
+        const stairs = mergeStatic(treadParts, 'gashouderStageStairs', deckMaterial, true);
+        if (stairs) {
+            stairs.collisionGroup = 2;
+            stairs.receiveShadows = true;
+            this._mezzDeck = stairs;
         }
+        for (const mesh of structure) panelUV(mesh);
+        const support = mergeStatic(structure, 'gashouderStageSupports', panelMaterial, true);
+        if (support) support.receiveShadows = true;
+        mergeStatic(rails, 'gashouderStageRails', stageMaterial, true);
+        mergeStatic(nosings, 'gashouderStageNosings', this._emissive('gashouderStageCyanMat', [0.1, 0.65, 1]), false);
     },
 
     createGashouderEventTruss() {
@@ -766,18 +842,21 @@ const GashouderVenue = {
             for (const radial of [-0.15, 0.15]) {
                 for (const vertical of [-0.15, 0.15]) {
                     const beam = beamBetween(this.scene, `gashouderEventChord${i}_${radial}_${vertical}`,
-                        ringPoint(i, radial, vertical), ringPoint(next, radial, vertical), 0.048, 8);
+                        ringPoint(i, radial, vertical), ringPoint(next, radial, vertical), 0.048,
+                        this.isQuestBrowser ? 6 : 8);
                     if (beam) chords.push(beam);
                 }
             }
             for (const vertical of [-0.15, 0.15]) {
                 const cross = beamBetween(this.scene, `gashouderEventCross${i}_${vertical}`,
-                    ringPoint(i, -0.15, vertical), ringPoint(i, 0.15, vertical), 0.038, 6);
+                    ringPoint(i, -0.15, vertical), ringPoint(i, 0.15, vertical), 0.038,
+                    this.isQuestBrowser ? 4 : 6);
                 if (cross) chords.push(cross);
             }
             if (i % 2 === 0) {
                 const diagonal = beamBetween(this.scene, `gashouderEventBrace${i}`,
-                    ringPoint(i, -0.15, 0.15), ringPoint(next, 0.15, -0.15), 0.034, 6);
+                    ringPoint(i, -0.15, 0.15), ringPoint(next, 0.15, -0.15), 0.034,
+                    this.isQuestBrowser ? 4 : 6);
                 if (diagonal) bracing.push(diagonal);
             }
         }
@@ -805,25 +884,28 @@ const GashouderVenue = {
             for (const depthOff of [-0.15, 0.15]) {
                 for (const vertOff of [-0.15, 0.15]) {
                     const beam = beamBetween(this.scene, `gashouderStageChord${i}_${depthOff}_${vertOff}`,
-                        bridgePoint(i, depthOff, vertOff), bridgePoint(next, depthOff, vertOff), 0.048, 8);
+                        bridgePoint(i, depthOff, vertOff), bridgePoint(next, depthOff, vertOff), 0.048,
+                        this.isQuestBrowser ? 6 : 8);
                     if (beam) chords.push(beam);
                 }
             }
             for (const vertOff of [-0.15, 0.15]) {
                 const cross = beamBetween(this.scene, `gashouderStageCross${i}_${vertOff}`,
-                    bridgePoint(i, -0.15, vertOff), bridgePoint(i, 0.15, vertOff), 0.036, 6);
+                    bridgePoint(i, -0.15, vertOff), bridgePoint(i, 0.15, vertOff), 0.036,
+                    this.isQuestBrowser ? 4 : 6);
                 if (cross) chords.push(cross);
             }
             if (i % 2 === 0) {
                 const diag = beamBetween(this.scene, `gashouderStageBrace${i}`,
-                    bridgePoint(i, -0.15, 0.15), bridgePoint(next, 0.15, -0.15), 0.032, 6);
+                    bridgePoint(i, -0.15, 0.15), bridgePoint(next, 0.15, -0.15), 0.032,
+                    this.isQuestBrowser ? 4 : 6);
                 if (diag) bracing.push(diag);
             }
         }
         for (const vertOff of [-0.15, 0.15]) {
             const cross = beamBetween(this.scene, `gashouderStageCross${bridgeSegments}_${vertOff}`,
                 bridgePoint(bridgeSegments, -0.15, vertOff),
-                bridgePoint(bridgeSegments, 0.15, vertOff), 0.036, 6);
+                bridgePoint(bridgeSegments, 0.15, vertOff), 0.036, this.isQuestBrowser ? 4 : 6);
             if (cross) chords.push(cross);
         }
         for (const x of [-bridgeHalfW + 1.5, -3.2, 3.2, bridgeHalfW - 1.5]) {
@@ -833,7 +915,7 @@ const GashouderVenue = {
             this._addGashouderHoist(`stage_${x}`, roofPoint, bridgeTop, 0, hoistParts, bracing);
         }
 
-        mergeStatic(chords, 'gashouderCircularEventTruss', material);
+        mergeStaticQuadrants(chords, 'gashouderCircularEventTruss', material);
         mergeStatic(bracing, 'gashouderEventTrussBracing', braceMaterial);
         mergeStatic(hoistParts, 'gashouderRigHoistMotors', material);
     },
@@ -849,7 +931,7 @@ const GashouderVenue = {
         motorParts.push(housing);
 
         const drum = BABYLON.MeshBuilder.CreateCylinder(`gashouderHoistDrum_${id}`, {
-            diameter: 0.19, height: 0.5, tessellation: 8
+            diameter: 0.19, height: 0.5, tessellation: this.isQuestBrowser ? 6 : 8
         }, this.scene);
         drum.rotation.z = Math.PI / 2;
         drum.position.set(centre.x, centre.y - 0.06, centre.z);
@@ -859,8 +941,10 @@ const GashouderVenue = {
         motorTop.y += 0.18;
         const motorBottom = centre.clone();
         motorBottom.y -= 0.18;
-        const hanger = beamBetween(this.scene, `gashouderHoistHanger_${id}`, roofPoint, motorTop, 0.025, 6);
-        const chain = beamBetween(this.scene, `gashouderHoistChain_${id}`, motorBottom, loadPoint, 0.025, 6);
+        const hanger = beamBetween(this.scene, `gashouderHoistHanger_${id}`, roofPoint, motorTop, 0.025,
+            this.isQuestBrowser ? 4 : 6);
+        const chain = beamBetween(this.scene, `gashouderHoistChain_${id}`, motorBottom, loadPoint, 0.025,
+            this.isQuestBrowser ? 4 : 6);
         if (hanger) chainParts.push(hanger);
         if (chain) chainParts.push(chain);
     },
@@ -881,7 +965,6 @@ const GashouderVenue = {
         }, scene);
         mesh.material = material;
         mesh.isPickable = false;
-        mesh.alwaysSelectAsActiveMesh = true;
         if (this.glowLayer) this.glowLayer.addIncludedOnlyMesh(mesh);
 
         const entries = [];
@@ -963,6 +1046,7 @@ const GashouderVenue = {
         }
         mesh.thinInstanceSetBuffer('matrix', matrices, 16, true);
         mesh.thinInstanceSetBuffer('color', colors, 4, false);
+        mesh.thinInstanceRefreshBoundingInfo?.(true);
 
         this._gashouderLedMesh = mesh;
         this._gashouderLedMaterial = material;
@@ -983,7 +1067,7 @@ const GashouderVenue = {
 
         const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const hz = this.isInVRMode
-            ? Math.min(45, Math.max(18, this.tierSettings?.vrLedUpdateHz || 30))
+            ? Math.min(30, Math.max(18, this.tierSettings?.vrLedUpdateHz || 30))
             : 45;
         if (now - this._gashouderLedLastUpdate < 1000 / hz) return;
         this._gashouderLedLastUpdate = now;
@@ -992,13 +1076,25 @@ const GashouderVenue = {
         const beat = typeof this.spotRigBeat === 'function'
             ? this.spotRigBeat(now / 1000)
             : (vj ? vj.beatNumber + (vj.barPhase || 0) * 4 : now / 500);
-        const kick = this.kickPulse || (vj?.beatEnvelope || 0) * 0.35;
-        const active = this.ledWallActive !== false;
+        const look = this.showDirector?.immersionLook;
+        const kick = look?.suspendedMotion ? 0 : this.kickPulse || (vj?.beatEnvelope || 0) * 0.35;
         const master = Math.max(0, Math.min(1, this.masterIntensity ?? 1));
-        const wallLevel = Math.max(0.15, Math.min(1, this.ledWallLevel ?? 1));
+        const level = look?.roofLevel ??
+            (this.ledWallActive !== false ? Math.max(0.15, Math.min(1, this.ledWallLevel ?? 1)) : 0);
         const userBright = Math.max(0, Math.min(2, this.ledWallBrightness ?? 1));
         const safeScale = this.photosensitiveSafeMode ? 0.6 : 1.0;
-        const brightness = active ? userBright * wallLevel * master * safeScale : 0;
+        const brightness = userBright * level * master * safeScale;
+        if (brightness <= 0.001) {
+            if (this._gashouderLedWasDark) return;
+            for (let i = 0; i < this._gashouderLedCount; i++) {
+                const c = i * 4;
+                colors[c] = 0; colors[c + 1] = 0; colors[c + 2] = 0; colors[c + 3] = 1;
+            }
+            mesh.thinInstanceBufferUpdated('color');
+            this._gashouderLedWasDark = true;
+            return;
+        }
+        this._gashouderLedWasDark = false;
 
         const primary = this._gashouderLedPrimary;
         const secondary = this._gashouderLedSecondary;
@@ -1022,7 +1118,7 @@ const GashouderVenue = {
         }
 
         // Select architectural ceiling pattern from ShowDirector or LED wall pattern
-        const rawMode = Number.isInteger(this.gashouderCeilingMode) ? this.gashouderCeilingMode : -1;
+        const rawMode = look?.roofMode ?? (Number.isInteger(this.gashouderCeilingMode) ? this.gashouderCeilingMode : -1);
         const ledPat = this.ledPattern | 0;
         const mode = rawMode >= 0 ? rawMode : (
             ledPat === 5 || ledPat === 16 ? 0 // Architectural warm/cool breath
@@ -1036,14 +1132,34 @@ const GashouderVenue = {
         const speed = this.photosensitiveSafeMode ? 0.45 : Math.max(0.3, Math.min(2.0, this.ledWallSpeed || 1));
         const phase = beat * speed;
         const count = this._gashouderLedCount;
+        const baseGain = brightness * (1 + kick * 0.45) * 1.45;
+        const pR = primary.r, pG = primary.g, pB = primary.b;
+        const dR = secondary.r - pR, dG = secondary.g - pG, dB = secondary.b - pB;
+        const ringAccents = this._gashouderLedRingScratch || (this._gashouderLedRingScratch = new Float32Array(4));
+        if (mode === 1) {
+            for (let r = 0; r < 4; r++) {
+                ringAccents[r] = (0.35 + 0.65 * Math.max(0, Math.sin(phase * 0.8 - r * 1.1))) * 0.75;
+            }
+        }
+        const bayMix = mode === 2
+            ? (this._gashouderLedBayMixScratch || (this._gashouderLedBayMixScratch = new Float32Array(GASHOUDER_VENUE.dimensions.structuralBays)))
+            : null;
+        if (bayMix) {
+            const bays = bayMix.length;
+            const phaseHalf = phase * 0.5;
+            for (let b = 0; b < bays; b++) {
+                bayMix[b] = 0.5 + 0.5 * Math.sin((Math.PI * 2 * b / bays) * 2 + phaseHalf);
+            }
+        }
+        const step = mode === 4 ? Math.floor(beat) : 0;
+        const decay = mode === 4
+            ? (this.photosensitiveSafeMode ? 0.75 : (0.35 + 0.65 * Math.max(0, 1 - (beat % 1) * 0.85)))
+            : 0;
+        let dirty = false;
 
         for (let i = 0; i < count; i++) {
             const m = i * 6;
             const c = i * 4;
-            if (brightness <= 0.001) {
-                colors[c] = 0; colors[c + 1] = 0; colors[c + 2] = 0; colors[c + 3] = 1;
-                continue;
-            }
             const kind = meta[m];
             const bay = meta[m + 1];
             const ring = meta[m + 2];
@@ -1061,44 +1177,47 @@ const GashouderVenue = {
             } else if (mode === 1) {
                 // Outward concentric shockwaves from the 14.5m apex hub to the 10m brick wall
                 const wave = Math.sin(phase * 1.6 - rNorm * 6.5);
-                const crest = Math.max(0, wave) ** 2.2;
-                const ringAccent = kind === 1 ? (0.35 + 0.65 * Math.max(0, Math.sin(phase * 0.8 - ring * 1.1))) : 0;
-                v = 0.12 + 0.88 * Math.max(crest, ringAccent * 0.75);
+                const crest = wave > 0 ? wave ** 2.2 : 0;
+                const ringAccent = kind === 1 ? ringAccents[ring & 3] : 0;
+                v = 0.12 + 0.88 * (crest >= ringAccent ? crest : ringAccent);
                 mix = 1 - crest;
             } else if (mode === 2) {
                 // 40-bay radial turbine: 4 sweeping propeller blades across the conical steelwork
                 const blades = Math.sin(angle * 4 - phase * 1.1 + rNorm * 2.4);
-                const spoke = Math.max(0, blades) ** 2.6;
+                const spoke = blades > 0 ? blades ** 2.6 : 0;
                 const ringCrown = kind === 1 && ring <= 1 ? 0.55 : 0.1;
                 v = Math.min(1.2, ringCrown + spoke * 0.95);
-                mix = 0.5 + 0.5 * Math.sin(angle * 2 + phase * 0.5);
+                mix = kind === 0 && bay >= 0 && bay < bayMix.length
+                    ? bayMix[bay]
+                    : 0.5 + 0.5 * Math.sin(angle * 2 + phase * 0.5);
             } else if (mode === 3) {
                 // Stage-to-rear-wall tidal wave sweeping overhead from DJ (zNorm ~ 0) across the arena
                 const sweep = Math.sin(phase * 1.4 - zNorm * 5.8);
-                const pulse = Math.max(0, sweep) ** 2.0;
+                const pulse = sweep > 0 ? sweep * sweep : 0;
                 v = 0.10 + 0.95 * pulse;
                 mix = zNorm;
             } else {
                 // Industrial cathedral matrix: crisp alternating spoke groups & ring steps on the beat grid
-                const step = Math.floor(beat);
                 const bayGroup = (bay + step * 2) % 8 < 2 ? 1 : 0;
                 const ringStep = ((ring + step) % 4 === 0) ? 1 : 0;
                 const hit = kind === 0 ? bayGroup : ringStep;
-                const decay = this.photosensitiveSafeMode ? 0.75 : (0.35 + 0.65 * Math.max(0, 1 - (beat % 1) * 0.85));
                 v = 0.08 + 0.95 * hit * decay;
                 mix = kind === 1 ? 0.85 : 0.15;
             }
 
-            const gain = brightness * v * (1 + kick * 0.45) * 1.45;
-            const r = primary.r * (1 - mix) + secondary.r * mix;
-            const g = primary.g * (1 - mix) + secondary.g * mix;
-            const b = primary.b * (1 - mix) + secondary.b * mix;
-            colors[c] = r * gain;
-            colors[c + 1] = g * gain;
-            colors[c + 2] = b * gain;
+            const gain = baseGain * v;
+            const r = Math.fround((pR + dR * mix) * gain);
+            const g = Math.fround((pG + dG * mix) * gain);
+            const b = Math.fround((pB + dB * mix) * gain);
+            if (!dirty && (colors[c] !== r || colors[c + 1] !== g || colors[c + 2] !== b || colors[c + 3] !== 1)) {
+                dirty = true;
+            }
+            colors[c] = r;
+            colors[c + 1] = g;
+            colors[c + 2] = b;
             colors[c + 3] = 1;
         }
-        mesh.thinInstanceBufferUpdated('color');
+        if (dirty) mesh.thinInstanceBufferUpdated('color');
     },
 
     createGashouderSeating() {
@@ -1133,19 +1252,150 @@ const GashouderVenue = {
                     root.position.z = rootMesh.position.z + stool.z - first.z;
                     root.rotation.y = rootMesh.rotation.y + stool.facing - first.facing;
                     root.computeWorldMatrix(true);
+                    root.freezeWorldMatrix?.();
                     seatMeshes = root.getChildMeshes().filter(mesh => mesh.getTotalVertices && mesh.getTotalVertices() > 0);
                     if (!seatMeshes.length) throw new Error(`Gashouder stool ${index + 1} has no visible meshes.`);
+                } else {
+                    rootMesh.computeWorldMatrix(true);
+                    rootMesh.freezeWorldMatrix?.();
+                }
+                for (const seatMesh of seatMeshes) {
+                    seatMesh.computeWorldMatrix(true);
+                    seatMesh.freezeWorldMatrix?.();
+                    seatMesh.doNotSyncBoundingInfo = true;
                 }
                 const seat = this._seat('a Gashouder stool', stool.id, stool.x, stool.z, 0,
                     GASHOUDER_VENUE.seating.seatHeight, stool.facing, stool.viewX, stool.viewZ);
                 this._tagSeatMeshes(seatMeshes, [seat]);
                 this._collisionBlock(`gashouderStoolBlock${index}`, 0.46, 1.1, 0.46, stool.x, 0.55, stool.z);
             });
+            this._optimizeGashouderLoadedModels();
         }).catch(error => {
             if (this._disposed) return;
             log.warn('Gashouder seating could not be finished:', error);
             this.showToast('Some Gashouder seating could not be loaded.');
         });
+    },
+
+    _optimizeGashouderLoadedModels() {
+        if (this._disposed || !this.scene || !this.modelLoader?.loadedModels) return;
+        const rigs = this.scene.meshes.filter(mesh =>
+            mesh && !mesh.isDisposed?.() && /^(?:speakerRig_|binRig_)/.test(mesh.name) && mesh.getTotalVertices?.() > 0);
+        if (rigs.length > 1) {
+            const rigMat = rigs[0].material;
+            for (const rig of rigs) {
+                rig.unfreezeWorldMatrix?.();
+                rig.computeWorldMatrix(true);
+            }
+            mergeStatic(rigs, 'gashouderSpeakerRigging', rigMat, false);
+        }
+
+        const binKeys = Object.keys(this.modelLoader.loadedModels).filter(key => key.startsWith('bass_bin'));
+        if (!binKeys.length) return;
+        const textureSlots = [
+            'albedoTexture', 'bumpTexture', 'metallicTexture', 'reflectivityTexture',
+            'microSurfaceTexture', 'ambientTexture', 'opacityTexture', 'emissiveTexture',
+            'lightmapTexture', 'environmentBRDFTexture'
+        ];
+        const sharedTextures = new Map();
+        for (const binKey of binKeys) {
+            const record = this.modelLoader.loadedModels[binKey];
+            const sourceUrl = record?.config?.url;
+            if (!sourceUrl || !record?.container?.meshes) continue;
+            for (const mesh of record.container.meshes) {
+                const material = mesh?.material;
+                if (!material?.name) continue;
+                for (const slot of textureSlots) {
+                    const texture = material[slot];
+                    if (!texture || typeof texture.getTextureMatrix !== 'function') continue;
+                    const cacheKey = `${sourceUrl}\0${material.name}\0${slot}`;
+                    const shared = sharedTextures.get(cacheKey);
+                    if (shared) {
+                        if (texture !== shared) material[slot] = shared;
+                    } else {
+                        sharedTextures.set(cacheKey, texture);
+                    }
+                }
+            }
+        }
+        const usedTextures = new Set();
+        for (const material of this.scene.materials || []) {
+            if (typeof material.getActiveTextures !== 'function') continue;
+            for (const texture of material.getActiveTextures()) usedTextures.add(texture);
+        }
+        for (const binKey of binKeys) {
+            const textures = this.modelLoader.loadedModels[binKey]?.container?.textures;
+            if (!Array.isArray(textures)) continue;
+            for (let i = textures.length - 1; i >= 0; i--) {
+                const texture = textures[i];
+                if (texture && !usedTextures.has(texture)) {
+                    textures.splice(i, 1);
+                    texture.dispose();
+                }
+            }
+        }
+        let trimMat = this._gashouderBassBinTrimMat;
+        if (!trimMat) {
+            trimMat = this.materialFactory.createPBRMaterial('gashouderBassBinTrimMat', {
+                baseColor: [1, 1, 1],
+                metallic: 0.15,
+                roughness: 0.62,
+                emissiveColor: [0.03, 0.03, 0.03],
+                mutable: true
+            });
+            trimMat.maxSimultaneousLights = this.maxLights;
+            trimMat.alpha = 1.0;
+            trimMat.transparencyMode = 0;
+            trimMat.backFaceCulling = true;
+            trimMat.disableDepthWrite = false;
+            trimMat.needAlphaBlending = () => false;
+            trimMat.needAlphaTesting = () => false;
+            this._gashouderBassBinTrimMat = trimMat;
+        }
+        for (const binKey of binKeys) {
+            const record = this.modelLoader.loadedModels[binKey];
+            const meshes = record?.container?.meshes;
+            if (!meshes) continue;
+            const untextured = meshes.filter(mesh =>
+                mesh && !mesh.isDisposed?.() && mesh.getTotalVertices?.() > 0 && mesh.material &&
+                (!mesh.material.getActiveTextures || mesh.material.getActiveTextures().length === 0));
+            if (untextured.length <= 1) continue;
+            for (const part of untextured) {
+                part.unfreezeWorldMatrix?.();
+                part.computeWorldMatrix(true);
+                const col = part.material.albedoColor || part.material.baseColor || BABYLON.Color3.White();
+                const vertices = part.getTotalVertices();
+                const colors = new Float32Array(vertices * 4);
+                for (let v = 0; v < vertices; v++) {
+                    const o = v * 4;
+                    colors[o] = col.r;
+                    colors[o + 1] = col.g;
+                    colors[o + 2] = col.b;
+                    colors[o + 3] = 1;
+                }
+                part.setVerticesData(BABYLON.VertexBuffer.ColorKind, colors, false);
+            }
+            const merged = BABYLON.Mesh.MergeMeshes(untextured, true, true, undefined, false, false);
+            if (!merged) continue;
+            merged.name = `${binKey}_trimMerged`;
+            merged.useVertexColors = true;
+            merged.hasVertexAlpha = false;
+            merged.material = trimMat;
+            merged.isPickable = false;
+            merged.renderingGroupId = 0;
+            merged.freezeWorldMatrix();
+            merged.doNotSyncBoundingInfo = true;
+            record.container.meshes = meshes.filter(mesh => mesh && !mesh.isDisposed?.()).concat(merged);
+            if (record.config?.hangFrom) {
+                const light = this.scene.getLightByName(`speakerLight_${record.config.hangFrom}`);
+                if (light && Array.isArray(light.includedOnlyMeshes)) {
+                    light.includedOnlyMeshes = light.includedOnlyMeshes
+                        .filter(mesh => mesh && !mesh.isDisposed?.())
+                        .concat(merged);
+                    merged._resyncLightSources?.();
+                }
+            }
+        }
     },
 
     createGashouderVenue() {

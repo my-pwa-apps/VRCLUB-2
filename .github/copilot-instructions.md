@@ -27,7 +27,7 @@ emits one minified, content-hashed production bundle with esbuild.
 2. `js/vendor/babylonjs.proceduralTextures.min.js`
 3. `js/vendor/babylonjs.loaders.min.js` — **required** for `.glb`
 4. `js/assetCache.js` — `IndexedDBAssetCache`, `InFlightRegistry`, `fetchWithTimeout`
-5. `js/audioUtils.js`, then `js/musicLibrary.js` (`window.MusicLibrary`: user-provided direct audio, relay-resolved Miss Melera Colourizon links and official-player fallback for other SoundCloud saved sets)
+5. `js/audioUtils.js`, then `js/roomAcoustics.js` (pure room-acoustics maths), then `js/musicLibrary.js` (`window.MusicLibrary`: user-provided direct audio, relay-resolved Miss Melera Colourizon links and official-player fallback for other SoundCloud saved sets)
 6. loaders/factories (`textureLoader`, `modelLoader`, `materialFactory`, `lightFactory`)
 7. `js/vjDirector.js`, then `js/showDirector.js`
 8. `js/ledPatterns.js`, then `js/barProps.js` (bottle geometry and label atlas; no club dependency), then `js/restroomArt.js` (the restroom's painted poster atlas and placement plan; needs `js/nocturneLogo.js` only at paint time), then `js/venueDressing.js` (entrance stair hall, bar, lounge couch and restroom), `js/mezzanine.js` (steel balcony and stair, and the walking-surface follow) and `js/cityDistrict.js` (the street outside, at street level) and `js/vjDesk.js` (the VJ desk's show, lights and set-player touch panels at the DJ table), all mixed into `VRClub.prototype`
@@ -110,10 +110,52 @@ Headset appearance and cost are unmeasured.
 The event stage is a 1.8 m steel balcony with low-clearance space underneath and
 twelve-step stairs on both sides. `gashouderStairHeight()` and the walk-surface
 follower must keep floor-level guests below the deck, and each tread is a teleport
-floor. Tabletop simulated-effect props require explicit consent and apply a
-stoppable three-minute personal tint and optional local music filter; never alter
-shared lighting, analysis or broadcast. External-player audio cannot be filtered.
-Headset appearance and performance are unmeasured.
+floor. Deck/treads reuse the balcony's `steelDeck` textures and 1 m UV scale;
+supports/stringers use `steelPanel` at 1.5 m. Open tread plates, base plates,
+cyan nosings and rectangular stair rails follow NOCTURNE's balcony design, with all
+24 stair treads merged into `gashouderStageStairs` (`collisionGroup = 2`).
+Only stairs have rails; keep the front open and omit the low-clearance sign.
+Tabletop simulated-effect props require explicit consent and apply a
+stoppable three-minute personal violet/teal tint, gentle visual ripples, a slight
+dizzy sway and optional local music filter. Preserve black and never add flashing.
+Never alter shared lighting, analysis or broadcast. External-player audio cannot be
+filtered. Headset appearance and performance are unmeasured.
+Gashouder ahead analysis (`vrclub.gashouderShowLookahead`) defaults on: it blends the
+60-second-ahead window into movement choices and uses the 4-to-12-second near-future
+window to anticipate drops (`countdown` into `ignition`) and post-peak drop-offs.
+Gashouder's sole selectable show is Gashouder (`gashouder`, formerly Classic);
+other venues keep NOCTURNE and AESTHETIC. Immersion (`monolith`) remains in
+source but is unavailable through controls or room snapshots. Old host snapshots
+map to Gashouder and may not correspond to the same cue. Safe Mode and reduced
+smoke stay personal.
+Gashouder laser sheets extend 64 m at a shallower 0.24 rad base pitch across the hall.
+They pan and tilt slowly on both motion settings, using +/-0.075 rad pitch and
++/-0.12 rad yaw with a half-rate arena sweep; NOCTURNE retains its existing motion.
+Moving-head lenses, cones and multi-beam prisms use three thin-instanced batches in Gashouder,
+skipping unchanged matrix, colour and clip uploads independently.
+Their first populated upload invalidates material attributes once: startup readiness can
+compile an empty batch without `instanceColor`, otherwise leaving desktop optics white
+until a VR/tier recompile. Keep the rendered RGB/dimming regression.
+The batch flush reuses lens/yoke/head world matrices forced by the current spotlight pose
+update; only force them again when no pose update ran for that frame.
+High-poly circular roof and event trusses (`gashouderRadialRoofTrusses` and
+`gashouderCircularEventTruss`) use four cardinal-sector submeshes for per-eye frustum culling,
+while low-poly shell meshes remain single draws and the ceiling LED batch refreshes its static
+thin-instance bounds instead of forcing active-mesh selection.
+Gashouder surface pools and halos retain their original individual meshes,
+materials, brightness and depth behavior. Smoke
+particle beam candidates come from a conservative spatial index over the same
+AABBs, and laser-smoke lighting reuses the rendered ribbon direction;
+overhead laser clamps/housings/emitters, fog LEDs and mirror-ball pinspot parts use
+hardware instances; and Gashouder merges PA/bin rigging plus untextured bass-bin trim
+submeshes while keeping each stack's scoped `speakerLight_*` separate.
+Mirror facet reflections compact only visible valid instances for drawing while retaining
+the full ray/spot physics arrays; empty batches hide their source geometry.
+Crowd attention samples avoid callbacks and array searches while preserving selection ties.
+The VJ desk skips idle proximity/control/signature work outside its frustum, but
+booth light-hold renewal, squeeze edges, press expiry, active drags and held-hand easing continue offscreen.
+The paired bass bins reuse matching GLB texture slots by URL/material/slot and dispose
+superseded copies; each bin still owns its distinct mesh and scoped speaker light.
 
 ### Gashouder roof
 The five merged roof rings retain Babylon's 128-segment sweep, material and sampled
@@ -130,6 +172,21 @@ the same independently animated bodies. Extras load one at a time, are disposed
 when no longer needed, and pause while character-style replacement is in progress.
 Warn that high counts may severely affect frame rate or exhaust memory; no Quest
 capacity or performance is guaranteed. The DJ and bystanders are not counted.
+
+`js/gashouderGPUCrowd.js` is the optional personal GPU background-dancer experiment,
+loaded after `gashouderExperience.js`. It defaults off (`vrclub.gashouderGPUCrowd`),
+requires WebGL 2/half-float vertex textures and the lightweight cast, and leaves
+NOCTURNE, the DJ and remote people alone. Beyond 12 m, source-specific
+thin-instance bodies replace drawing/animation evaluation of repertoire dancers,
+single-clip dancers and outer-ring bystanders;
+inside 10 m they restore the same clip/phase. Roots, colliders, shadows, attention
+and `CrowdDance` decisions remain authoritative. Incremental 20 Hz bone baking,
+per-frame interpolation and 0.2 s crossfades retain all thirteen moves independently.
+Atlas memory is capped at 48 MiB; unused sources, toggles, style replacement and
+club disposal release resources/cancel preparation. Errors restore ordinary
+dancers and surface in DOM/VR status. Never flip `doNotInstantiate` globally,
+share a single dance phase or clone textured materials for this experiment.
+Batch culling is conservative; physical-headset benefit/cost remains unmeasured.
 
 ### `js/assetCache.js`
 Shared caching primitives used by both loaders:
@@ -230,6 +287,8 @@ rather than cut; nothing may flicker above 3 Hz per panel or step the whole fiel
 38-bar solo. Its beat origin survives another pattern taking the wall; the scene frame
 counter detects that interruption only to clear stale phosphor trails. Only its first frame
 or a reset beat clock starts a new film, never a slow frame or headset hitch.
+The retained, unavailable Immersion code uses its cue position so the film starts
+at DESCENT on entry; available shows use the original clock.
 DATAFALL runs staggered drops on every column; gaps come from the drop cycles,
 never a fixed mask that permanently disables columns.
 New patterns are appended to the playlist: looks refer to them by index.
@@ -315,26 +374,21 @@ Rules when editing it:
   0.4/0.35/0.25). The head stays over the eye point, so leaning moves the HIPS back. Only the DJ uses it.
 
 ### `js/djPerformer.js` — the DJ at the decks
-`DJPerformer` is pure behaviour (no Babylon): each frame it turns the music and the people near the booth into an
+`DJPerformer` is pure behaviour (no Babylon): each frame it turns the music into an
 `AvatarRig` pose. `VRClub._spawnPerformingDJ()` builds the rig on the DJ's container (falling back to the file's
 `Idle_Loop` clip if the rig refuses it) and `_updateDJ(dt, audio)` (from `updateDancers`) feeds it `beatPhase` (from
 `barPhase`), `bar` (`vjDirector.beatNumber / 4`), the kick band's `energy`, `bpm`, a `drop` edge (the show's `release`
-set-piece starting or the movement entering `ignition`) and the visitors (this guest and every remote guest).
+set-piece starting or the movement entering `ignition`). Nearby guests do not interrupt the performance.
 - Activities: `mix` (a deliberate jog-wheel nudge plus a turn-hold-release mixer gesture), `cue` (a headphone cup held
   to the ear, PALM on the cup: the thumb side points back, so the back of the hand faces outward; a unit test fails if
   it reverts), `tweak` (alternating hands on knobs rather than mirrored wrist loops),
   `crowd` (looking out with both hands resting on the console), `handsUp` (one five-beat staggered raise, hold and return on a
   drop, `CELEBRATION_BEATS` = 5, about 2.5 seconds at 120 BPM, palms facing the crowd, never repeated beat pumping; at most once per `CELEBRATION_COOLDOWN` = 24 s,
-  never from sustained loudness alone) and `point` (a brief 1.8 s point and look at a visitor who walks into the zone
-  in front of the booth, once per `POINT_COOLDOWN` = 45 s each). Resident DJ rigs curl the other fingers while extending
-  the index; unsupported custom skeletons retain the hand gesture without finger posing.
+  never from sustained loudness alone).
   The hands-up gesture always finishes its full five integrated beats before returning to the decks, so an early bar line
   cannot cut it short and tempo changes cannot jump its pose.
-  Activities change on bar lines, except the
-  drop and the point, which cut in; `handsUp` ends after its five integrated beats, `point` ends on elapsed time, and a drop can interrupt `point`. Simultaneous arrivals are
-  ranked by distance with a small centre-line salience tie-break, not array order; a point locks attention to that visitor
-  and tracks them until the gesture ends. With no
-  music it keeps its own 118 BPM and never throws its hands up.
+  Regular activities change on bar lines; the drop can cut in. With no music the DJ keeps its own 118 BPM
+  and never throws its hands up.
 - Both target and eased hand directions are normalized and orthogonalized before use.
   The performing player's network poses must pass the relay's unchanged hand-frame validation,
   including during activity transitions; resident and shared hands use the same pose.
@@ -589,7 +643,8 @@ Rules when editing:
   High but flat energy can enter IGNITION without a countdown; manual DROP stays available.
 - Look keys are validated at construction by `_validateLooks()` — a typo warns rather than
   silently doing nothing. Add new fixture properties to a look, not to a special case.
-- `intensity`, `palette`, `punch`, `colorLock`, `hue` and `ledHarmony` are meta keys
+- `intensity`, `palette`, `punch`, `colorLock`, `hue`, `ledHarmony`, `ledLevel` and
+Immersion's `roofLevel`, `roofMode` and `suspendedMotion` are meta keys
   (`ShowDirector.META_KEYS`) consumed by the director itself. They must never be written onto
   the club instance. `hue` (0..1) pins the master colour via `VJDirector.setMasterHue()` for
   the look; a look without it calls `unlockHue()`, so rotation resumes. `ledHarmony` sets the
@@ -904,6 +959,13 @@ The plugin sets Babylon 9.28's internal `SPECULARAA` shader define through its p
 real-render test must guard this version-sensitive integration. Imported PBR materials
 and the couch's disabled normal map are unchanged. These options may cost frame time;
 their visual benefit and physical-headset cost remain unmeasured.
+VR COMFORT → ADVANCED GRAPHICS → REFRESH RATE (`vrclub.vrRefreshRate`, personal, every tier) cycles Auto and each rate in
+`session.supportedFrameRates` (`cycleVRRefreshRate`). It is a request through `session.updateTargetFrameRate`: the headset may
+refuse or run another rate, so `_applyVRRefreshRate` reads `session.frameRate` back and reports it (button: `USING n`).
+Auto changes nothing on entry and, after a choice, returns to the rate the session started at; the saved rate is requested
+on every VR entry from the IN_XR handler, and calls are chained so quick taps cannot overlap. A higher rate shrinks the
+frame budget and costs GPU and heat; it does not speed up an app that already misses 72 Hz. `getPerformanceReport()` reports
+`refreshHz` and `requestedRefreshHz`. Whether Quest Browser briefly interrupts the picture on a change is unverified.
 The XR
 framebuffer stays at native scale (`framebufferScaleFactor: 1.0`) and the engine does not preserve
 an unread back buffer; do not restore the old 1.2x stereo supersampling or
@@ -934,7 +996,7 @@ Tier-gated desktop features:
 | Motion blur | `_createMotionBlur()` | on | off | off |
 | Contact-hardening (PCSS) shadows | `_applyShadowQuality()` (no-op: no generator exists) | on | on | off |
 | Anisotropic filtering | `_applyAnisotropicFiltering()` | 16× | 8× | 4× |
-| Reflection probe resolution | `createFloorReflectionProbe()` | 512 | 256 | 128 |
+| SSR fallback probe resolution (supported desktops only) | `createFloorReflectionProbe()` | 512 | 256 | off |
 | Mirror reflection spots | `_updateMirrorReflectionBatch()` | 280 | 180 | 96 |
 | Mirror outgoing rays | `_updateMirrorReflectionBatch()` | 64 | 52 | 32 |
 | SSAO samples / expensive blur | `addPostProcessing()` | 24 / yes | 16 / yes | 8 / no |
@@ -1022,7 +1084,7 @@ reflections; lowering it makes the concrete floor mirror the room again at grazi
 The laser sheet has two truss projectors (`laserSheetSource` at x = -6,
 `laserSheetSourceRight` at x = +6) and by default BOTH emit (`laserSheetOrigin: 'both'`): the left
 fan leads, the right one mirrors its yaw and trails its pitch in phase so the planes scissor.
-The fans share materials, so the second costs two draw calls and no extra noise textures.
+The fans share materials, and the second projector is a hardware instance of each source mesh, so both sides cost those two draws and no extra noise textures.
 
 **Tune the sheets by their crossing, not their planes.** Each plane turns only ~2 deg/s, but the
 bright line where the two planes meet runs many times faster (the old aim measured a median
@@ -1076,6 +1138,9 @@ is never inferred from the material's name, and a test guards the migrated call 
 are registered and speaker textures are cached. `_fitAndPlace()` preserves the glTF loader's
 handedness conversion via `ModelLoader._rootHandedness()`. Model configs therefore carry no
 mirror signs in `scale`; never add a `-1` there to "unmirror" a model.
+Noninteractive DJ-console, PA-speaker and bass-bin models are non-pickable to avoid
+unnecessary XR ray tests; models without an explicit `pickable` setting retain Babylon's
+existing default.
 
 ### Teardown
 Every factory and loader exposes `dispose()` (`TextureLoader`, `ModelLoader`,
@@ -2037,6 +2102,46 @@ press counts as audio user activation (fallbacks: the Enter VR button and the fi
   without allocating. It scales only crowd and DJ reaction energy (including the legacy bass
   animation boost): beat presence, BPM, the analyser and the Show/VJ Directors remain on the
   unattenuated source, so people calm on the stair/street without changing musical detection.
+- **Room acoustics (`js/roomAcoustics.js`, `window.RoomAcoustics`).** Pure maths loaded right after `audioUtils.js`; the
+  club's audio layer and `AvatarManager` use it only when present, so isolated stubs keep the old graph.
+  - *Impulse response.* `_createRoomImpulseResponse()` is deterministic (seeded PRNG, so every session and test hears the
+    same room) and per venue: three bands (below 250 Hz, to 2.5 kHz, above) with their own RT60, a pre-delay and smooth
+    attack, a faded end and a few stamped early paths. NOCTURNE is 2.2 s (RT60 2.2/1.9/1.2). Gashouder is 3.0 s (3.2/2.8/1.8):
+    an estimate for an occupied hall, capped for convolver cost, never measured.
+  - *Early reflections.* `_buildRoomAcoustics()` creates one HRTF panner per surface at the PA's mirror image (NOCTURNE:
+    both side walls, ceiling, entrance wall; Gashouder: both tangent walls, rear wall and a roof plane, which only
+    approximate the round hall). Images are fixed; each reflection's delay is `(|image - ear| - |PA - ear|) / c`, updated per
+    frame. They feed from `airAbsorptionFilter` through a 5.5 kHz low-pass, reach the bus through `occlusionFilter`, scale by
+    `enclosure * (1 - exterior)`, and are disconnected on the Balanced tier. `roomDelayGain` drops to 0.1 beside them.
+  - *Propagation delay.* Each PA stack (two in NOCTURNE, four in Gashouder) sits behind a delay holding its arrival time
+    relative to the nearest stack, so the nearest stack is never delayed. `approachDelay` limits changes to 2 % of real
+    time (about 35 cents of Doppler), so a sprint or teleport glides; the first update snaps. The rear stacks keep their
+    fixed 28 ms alignment delay on top.
+  - *Remote voices.* `AvatarManager.attachVoice` builds source -> mute gain -> HRTF panner (speech cone: 90 degree inner,
+    0.55 outer gain behind) -> low-pass -> level -> output, with mute gain -> per-peer wet -> `voiceReverbSend` ->
+    `roomConvolver`. Muting therefore silences the reverb send too. `getVoiceAcoustics()` (reused result object) combines
+    distance air absorption, wall separation from the listener's and talker's `enclosure`, `exterior` and `cover`, and a
+    reverb send; every third frame `_updateVoiceAcoustics` writes it and the talker's body yaw as panner orientation.
+    Without the room nodes the original chain is kept.
+  - *Sound modes* (`vrclub.soundMode`, personal and never host-gated; absent = Realistic). Music sound is Realistic (everything above),
+    Comfortable or Audio stream, chosen in the Music panel (`#soundMode`) or VR COMFORT → AUDIO → MUSIC SOUND, and changed through
+    `setSoundMode`/`cycleSoundMode`/`onSoundModeChange` only. The music has two parallel feeds after the DJ effects:
+    `spatialInput` (the room) and `streamInput` (straight into `voiceDuckGain`, in stereo, skipping panners, reflections, reverb,
+    occlusion and the compressor with its lookahead); exactly one is open, faded over about 40 ms. Comfortable keeps the room feed,
+    HRTF direction, distance, air absorption and occlusion but drives every stack delay and the rear 28 ms alignment to 0 (still
+    through the 2 %-of-real-time glide), turns the early reflections and the mono echo tap off and halves the reverb send. Audio stream
+    holds the master level at a flat 1 whatever the listener's position. The crowd bed, footfalls, voices and DJ effects behave as
+    before; the analyser taps stay upstream, so the show is unaffected. Compression is bypassed in Audio stream: a hot master can clip.
+  - *Zones.* Gashouder has a partial `cover` (0.6, eased over 1.5 m) under the 1.8 m stage deck; NOCTURNE's zones are
+    unchanged. Gashouder's front distance reference is z -11.85, the real stack position.
+  - *Monitors and listener.* The DJ-monitor HRTF panners are disconnected from `paMonoInput` after 1.5 s of silence and
+    reconnected as the booth nears. Listener orientation uses a 20 ms time constant (position stays 30 ms).
+  - *Crowd sounds.* The crowd bed is a 12 s loop with a crossfaded seam, placed at the centroid of enabled dancers and
+    scaled by their count (0.55..1.6, or 0.5 with nobody dancing; refreshed twice a second). `playFoley` (four pooled HRTF
+    voices, two short synthesised buffers) plays up to two dancer thumps a beat within 16 m, only while a kick is present,
+    and a remote guest's footsteps follow their speed. Both scale with the Ambience level and are culled by occlusion.
+  - All of it is unmeasured on a physical headset: reverb length, extra HRTF voices and perceived level are by-construction
+    and by-test only. Tests: `test/room-acoustics.test.mjs`.
 - URLs are validated by `_isSafeAudioUrl()`: `blob:`/`https:` always allowed; `http:` only
   when the page itself is not HTTPS or the host is loopback; embedded credentials rejected.
 - A stream served without `Access-Control-Allow-Origin` can produce an all-zero analyser.
@@ -2125,7 +2230,7 @@ the relay URL. Private rooms successfully joined on this device are also remembe
 |-------|-----|
 | IndexedDB `VRClubTextureCache` / `textures` | asset URL |
 | IndexedDB `VRClubModelCache` / `models` | asset URL |
-| `localStorage` | `vrclub.safeMode`, `vrclub.graphicsTier`, `vrclub.avatarStyle` (`female`/`male`), `vrclub.crowdAmbience`, `vrclub.questMusic` (saved links/names/selection), `vrclub.questMusicPlayback` (selected finite source and last playback position), `vrclub.questDJ` (`male`/`female`), `vrclub.lightHold` (JSON hold policy), `vrclub.networkServerUrl`, `vrclub.networkRoom`, `vrclub.networkName`, `vrclub.networkUid` (secret; never shown), `vrclub.blockedPeers`, `vrclub.personalSpace`, `vrclub.autoNod`, `vrclub.avatarPool`, `vrclub.nameTags` (`'0'` = hidden), `vrclub.duckForVoice` (`'0'` = off), `vrclub.hiddenPeople` (a comma-separated list of the groups sent home: `dancers`, `bystanders`, `dj`), `vrclub.welcomeDismissed` (`'1'` after dismissing the one-time in-club controls hint), `vrclub.seatedMode` (`'1'` = on), `vrclub.playerEyeHeight` (the player's standing eye height in metres) |
+| `localStorage` | `vrclub.safeMode`, `vrclub.graphicsTier`, `vrclub.avatarStyle` (`female`/`male`), `vrclub.crowdAmbience`, `vrclub.questMusic` (saved links/names/selection), `vrclub.questMusicPlayback` (selected finite source and last playback position), `vrclub.questDJ` (`male`/`female`), `vrclub.lightHold` (JSON hold policy), `vrclub.networkServerUrl`, `vrclub.networkRoom`, `vrclub.networkName`, `vrclub.networkUid` (secret; never shown), `vrclub.blockedPeers`, `vrclub.personalSpace`, `vrclub.autoNod`, `vrclub.avatarPool`, `vrclub.nameTags` (`'0'` = hidden), `vrclub.duckForVoice` (`'0'` = off), `vrclub.hiddenPeople` (a comma-separated list of the groups sent home: `dancers`, `bystanders`, `dj`), `vrclub.welcomeDismissed` (`'1'` after dismissing the one-time in-club controls hint), `vrclub.seatedMode` (`'1'` = on), `vrclub.playerEyeHeight` (the player's standing eye height in metres), `vrclub.vrRefreshRate` (requested headset refresh rate in Hz; absent = Auto), `vrclub.soundMode` (`comfortable` or `stream`; absent = Realistic) |
 
 VR comfort is persisted separately as `vrclub.vrComfort` (off for new visitors; only stored `1` enables it).
 The splash and constructor use `resolveVRComfortMode()` so existing saved choices are preserved.
@@ -2295,7 +2400,8 @@ and individual colours return in All together. The desk's eagerly constructed pi
 group names (unit-tested). Actual edits remain host-gated.
 The side panels use 1536x720 canvas textures and the compact player uses 1024x300. The side housings merge into one mesh;
 the independently hidden player housing is another, so the desk is five meshes. Panels are redrawn only when what they
-show changes (a signature checked every 0.2 s), and a press is
+show changes (a signature checked every 0.2 s); signature checks are suspended while all panels are outside the active
+camera frustum, and the desk is marked dirty when it returns to view. A press is
 mapped from the pick point into the panel's own plane to a button rect, like the VR seek bar. A mouse click and a
 controller ray therefore use the same path (`pressVJDesk` / `dragVJDesk` / `releaseVJDesk`, from
 `setupVJControlInteraction`).
@@ -2560,9 +2666,36 @@ publication. See the live-input unit and live-audio browser tests.
 
 Perform as DJ is a preference until mixer capture starts; in desktop mode the local
 DJ avatar is posed at the booth and the booth camera looks out over the floor.
-Going live returns to that view without moving a headset. The resident DJ is
-hidden only on the performer's device, not across rooms. Uploaded GLBs remain private
-on the device unless the owner explicitly enables room sharing. Their persistence
+Going live returns to that view without moving a headset. In the host's room a
+desktop performer temporarily replaces the resident DJ through the existing
+host-owned show presence, without changing personal preferences. During live local
+input, `state.performing` opts the admitted event creator into event-wide presence.
+The source room forwards only that creator's sanitized pose and acknowledged club
+appearance, coalesced at 10 Hz; the event coordinator fans it out on admitted
+listener media sockets with two-way creator blocks, bans and a three-second TTL.
+Overflow reuses `AvatarManager` without social membership, voice, chat or collision,
+and suppresses its resident DJ transiently. Do not duplicate source-room peers or
+self; personal DJ hiding still wins. Stop, disconnect, departure, rotation and
+event end remove it and restore the room's DJ choice. Poses are not persisted.
+Private uploads are not expanded implicitly. **Share my performer avatar with this
+event** is separate event/session-only consent, off by default for every event.
+The creator uploads a validated GLB/appearance to private R2 via
+`/live/<id>/avatar`; admitted listeners authorize with their event token in
+Authorization, never a URL or the publisher invitation. Fresh live presence,
+source/listener membership, two-way blocks and bans gate downloads. Turning it
+off, creator departure and event end/expiry revoke access and retire the object;
+in-flight uploads/downloads recheck revocation. Wardrobe updates reuse the GLB.
+Root/overflow viewers use the existing uploaded-avatar rig without extra social
+membership; cleanup restores any separately shared room model. Recipients can
+retain copies. Seven-day R2 lifecycle rules bound orphans after coordinator eviction.
+Both shared relay and frontend require deployment. The performer's local body is hidden from all local render
+passes while performing, but its network pose remains visible to room guests;
+restore the body's original layer masks on exit. The gestures are procedural,
+not Tribe controller tracking.
+Hidden browser tabs pause the render-driven show and pose publication; keep the
+club visible in a separate window or overlay and do not promise background timing.
+Invitation links preserve the selected venue. Uploaded GLBs remain private
+on the device unless the owner explicitly enables room or event sharing. Their persistence
 uses the `VRClubCustomAvatar` IndexedDB store, not the expiring downloaded-model
 cache, and a failed save must be reported as session-only. An uploaded humanoid can also
 be selected as the resident DJ locally on the desktop or VR DJ selector (`personal`):
@@ -2581,8 +2714,11 @@ texture and skin weights, with fitted glasses/headwear. `vrclub.customAvatarAppe
 stores the complete versioned descriptor; unsupported fits retain the prior look.
 The editor routes uploaded bodies separately instead of changing them to club characters.
 The same descriptor applies to self, mirror, personal resident DJ and shared remote bodies.
-`UploadedAvatarSharing` owns explicit opt-in `vrclub.shareUploadedAvatar`. Only the
-development relay with private `AVATAR_ASSETS` R2 supports it. A per-admission bearer
+`UploadedAvatarSharing` owns explicit opt-in `vrclub.shareUploadedAvatar` and separate,
+nonpersisted event consent. `AVATAR_ASSETS` binds isolated private
+`nocturne-dev-avatars` (development) and `nocturne-production-avatars` (shared relay)
+buckets. Production bucket/lifecycle provisioning is required before deployment;
+never reuse development storage. A per-admission bearer
 token stays in HTTP Authorization, never URLs/peer frames. The relay validates embedded
 GLB geometry/images (8 MiB maximum), retains metadata in membership, checks two-way
 visibility on downloads and removes the object on departure/unshare/replacement.
@@ -2818,7 +2954,8 @@ protocol only grew, so older clients keep working.
   `floorY`; the receiver puts the root on that surface and plays the shared `Seated_Loop` carried by all 17 assignable
   crowd looks (the invisible collision capsule lowers too). Physical seated play sends no flag and therefore remains standing.
   Name tag (a 0.6 x 0.15 m pill sized to the name, mipmapped,
-  with a host crown and mute marker; `setNameTags()` hides them, emoji stay), an
+  with a host crown and mute marker; peers joining with tags off don't allocate them.
+  Hidden tags skip canvas uploads and refresh when enabled; emoji stay), an
   analyser-driven speaking frame, per-guest mute and mute-all through the gain node, and a **personal-space bubble**
   (a guest hides within 0.7 m and returns beyond 0.95 m). Each remote voice is also attached to
   a muted `<audio>` element, because Chromium delivers no samples from a remote WebRTC

@@ -72,6 +72,9 @@ function loadClassic(relativePath, globals = {}) {
 
     window.window = window;
     window.location = { href: 'https://vrclub.example/', protocol: 'https:' };
+    if (/^js\/club\/10-ui/.test(relativePath) || relativePath === 'js/multiplayer.js') {
+        vm.runInContext(readFileSync(join(ROOT, 'js/showDirector.js'), 'utf8'), context);
+    }
     vm.runInContext(readClubSource(join(ROOT, relativePath)), context, { filename: relativePath });
     if (relativePath === 'js/club/11-audio-crowd.js') {
         for (const file of ['js/characterCatalog.js', 'js/characterStyles.js',
@@ -1351,7 +1354,7 @@ test('network presence sends both eye-relative controllers only in VR and retain
     club.updateNetworkPresence({ time: 1.12, dt: 1 / 60 });
     assert.equal(samples.length, 2, 'desktop cadence is slower');
     club.updateNetworkPresence({ time: 1.17, dt: 1 / 60 });
-    assert.deepEqual(samples[2], { x: 1, y: 1.7, z: 2, rotY: 0.2, hands: null, seated: false, floorY: 0, seatH: 0, eh: 1.7 });
+    assert.deepEqual(samples[2], { x: 1, y: 1.7, z: 2, rotY: 0.2, hands: null, seated: false, floorY: 0, seatH: 0, eh: 1.7, performing: false });
 
     club._activeSeat = { x: -11.3, z: -17.55, facing: 0, floorY: 3 };
     club.updateNetworkPresence({ time: 1.28, dt: 1 / 60 });
@@ -1416,13 +1419,34 @@ test('name tags and emoji never write depth, so desktop SSR cannot turn them bla
     assert.equal(tag.options.width, AvatarManager.TAG_WIDTH);
     assert.equal(peer.nameplate.material.diffuseTexture.mipmaps, true, 'a small tag needs mipmaps to read from a distance');
     assert.equal(peer.nameplate.isEnabled(), true);
+    const texture = peer.nameplate.material.diffuseTexture;
+    let uploads = 0;
+    let paintedText;
+    const ctx = texture.getContext();
+    ctx.fillText = text => { paintedText = text; };
+    texture.getContext = () => ctx;
+    texture.update = () => { uploads++; };
+    const pose = { x: 1, y: 1.7, z: 0, rotY: 0 };
+    manager.updatePeerState('p', 'Pat', pose);
+    assert.equal(uploads, 0, 'a pose update with the same name does not upload the canvas');
+    manager.updatePeerState('p', 'Patricia', pose);
+    assert.equal(paintedText, 'Patricia');
+    assert.equal(uploads, 1);
 
     manager.setNameTags(false);
     assert.equal(peer.nameplate.isEnabled(), false);
     assert.equal(peer.emojiPlane.isEnabled(), true, 'emoji are what the guest chose to say; they stay');
-    manager.updatePeerState('q', 'Quinn', { x: 1, y: 1.7, z: 0, rotY: 0 });
-    assert.equal(manager.remotes.get('q').nameplate.isEnabled(), false, 'a guest who arrives later follows the setting');
+    manager.updatePeerState('p', 'Pat New', pose);
+    manager.setHost('p', true);
+    assert.equal(uploads, 1, 'hidden tags do not upload when peer metadata changes');
+    manager.updatePeerState('q', 'Quinn', pose);
+    assert.equal(manager.remotes.get('q').nameplate, null, 'guests who join with tags off do not allocate them');
+    manager.updatePeerState('r', 'Riley', pose);
+    manager.removePeer('r');
+    assert.equal(manager.remotes.has('r'), false, 'a guest can leave without ever allocating a tag');
     manager.setNameTags(true);
+    assert.equal(uploads, 2, 'the existing tag is updated once before it is shown');
+    assert.equal(paintedText, '\u{1F451} Pat New');
     assert.equal(peer.nameplate.isEnabled(), true);
     assert.equal(manager.remotes.get('q').nameplate.isEnabled(), true);
 });
@@ -2760,6 +2784,53 @@ test('disposing the club releases VR access, stops every audio source and closes
     assert.equal(vrClickRemoved, true);
     assert.equal(club._onVRButtonClick, null);
 });
+test('ModelLoader keeps noninteractive equipment out of XR pointer picking', async () => {
+    const BABYLON = require('../js/vendor/babylon.js');
+    const { window } = loadClassic('js/modelLoader.js', {
+        BABYLON, CLUB_POSITIONS: { paSpeakers: { left: { x: -1, y: 5, z: -2 }, right: { x: 1, y: 5, z: -2 } } },
+        navigator: { userAgent: '' }, AbortController,
+        IndexedDBAssetCache: class {}, InFlightRegistry: class {}
+    });
+    const configs = Object.create(window.ModelLoader.prototype).getModelConfigs();
+    for (const key of ['dj_console', 'pa_speaker_left', 'pa_speaker_right', 'bass_bin_left', 'bass_bin_right']) {
+        assert.equal(configs[key].pickable, false, `${key} should not participate in controller ray picks`);
+    }
+
+    const engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    try {
+        const loader = Object.create(window.ModelLoader.prototype);
+        Object.assign(loader, {
+            scene, maxLights: 3, loadedModels: {},
+            log: { info() {}, warn() {} },
+            _enforceSceneLightBudget() {}
+        });
+        const configure = async (name, pickable) => {
+            const mesh = BABYLON.MeshBuilder.CreateBox(name, { size: 1 }, scene);
+            const result = {
+                meshes: [mesh],
+                addAllToScene() {},
+                removeAllFromScene() {},
+                dispose() {}
+            };
+            const config = {
+                name,
+                position: BABYLON.Vector3.Zero(),
+                rotation: BABYLON.Vector3.Zero(),
+                scale: BABYLON.Vector3.One(),
+                ...(pickable === undefined ? {} : { pickable })
+            };
+            await loader._configureLoadedModel(name, config, result);
+            return mesh;
+        };
+        assert.equal((await configure('noninteractive', false)).isPickable, false);
+        assert.equal((await configure('default-pickable')).isPickable, true, 'unspecified model behavior stays unchanged');
+    } finally {
+        scene.dispose();
+        engine.dispose();
+    }
+});
+
 test('ModelLoader registers accent lights with LightFactory and never paints speakers magenta', async () => {
     const BABYLON = makeBabylonStub();
     const textures = [];
@@ -2965,7 +3036,7 @@ test('aesthetic show holds single colours, long phrases and one-beat row sequenc
     assert.equal(club.fogImmersion, 0);
 });
 
-test('Gashouder opens on its own arena-scale show and synchronizes that program to followers', async () => {
+test('Gashouder defaults to its arena-scale looks and synchronizes to followers', async () => {
     const { sanitizeShow } = await import('../worker/src/relay.js');
     const ShowDirector = loadClassic('js/showDirector.js').window.ShowDirector;
     const club = {
@@ -2991,6 +3062,7 @@ test('Gashouder opens on its own arena-scale show and synchronizes that program 
     assert.equal(club.strobesActive, false);
 
     const follower = new ShowDirector({
+        venueId: 'gashouder',
         vjManualMode: false,
         photosensitiveSafeMode: false,
         vjDirector: { paletteMode: 'analogous', setMasterHue() {}, setLedHarmony() {} }
@@ -3006,9 +3078,9 @@ test('Gashouder opens on its own arena-scale show and synchronizes that program 
     assert.equal(follower._cue.look, 'gashouderPeak');
 });
 
-test('Gashouder automatic show is a third cycle option only in its venue', () => {
-    const { window } = loadClassic('js/club/10-ui-controls.js', { VRClubAnimationFinish: class {} });
-    const cycle = venue => Object.assign(Object.create(window.VRClubControls.prototype), {
+test('Gashouder offers one show while the other venue retains its show styles', () => {
+    const { window } = loadClassic('js/club/10-ui.js', { VRClubAnimationFinish: class {} });
+    const cycle = venue => Object.assign(Object.create(window.VRClubUI.prototype), {
         venueId: venue,
         showDirector: { program: venue === 'gashouder' ? 'gashouder' : 'nocturne',
             setProgram(program) { this.program = program; } },
@@ -3016,18 +3088,161 @@ test('Gashouder automatic show is a third cycle option only in its venue', () =>
         resumeAutoShow() {}
     });
     const gashouder = cycle('gashouder');
-    assert.equal(gashouder.cycleShowProgram(), true);
-    assert.equal(gashouder.showDirector.program, 'nocturne');
-    assert.equal(gashouder.cycleShowProgram(), true);
-    assert.equal(gashouder.showDirector.program, 'aesthetic');
-    assert.equal(gashouder.cycleShowProgram(), true);
+    const moods = club => Array.from(club._vrQuickMenuPageDefinitions('show')
+        .filter(button => button.action === 'showMood'), button => button.value);
+    assert.deepEqual(moods(gashouder), ['gashouder']);
+    assert.equal(gashouder.cycleShowProgram(), false);
     assert.equal(gashouder.showDirector.program, 'gashouder');
+    assert.equal(gashouder.aestheticControlValue('cycleShowProgram'), 'GASHOUDER');
 
     const nocturne = cycle('nocturne');
+    assert.deepEqual(moods(nocturne), ['nocturne', 'aesthetic']);
     assert.equal(nocturne.cycleShowProgram(), true);
     assert.equal(nocturne.showDirector.program, 'aesthetic');
     assert.equal(nocturne.cycleShowProgram(), true);
     assert.equal(nocturne.showDirector.program, 'nocturne');
+});
+
+test('Immersion builds through haze to a beat-synced strobe peak and respects comfort and ownership', () => {
+    const { ShowDirector } = loadClassic('js/showDirector.js').window;
+    const club = { venueId: 'gashouder', audioElement: { src: 'first', paused: false },
+        vjDirector: { setMasterHue() {}, showMasterIntensity: 1 } };
+    const show = new ShowDirector(club);
+    show.setProgram('monolith');
+    assert.equal(club.ledWallActive, false);
+    assert.equal(club.lightsActive, false);
+    assert.ok(show.immersionLook.roofLevel > 0.6);
+    show.triggerShowDrop();
+    assert.equal(show.immersionGatherGroups, 2);
+    show._barCounter += 3;
+    show._onBar();
+    assert.equal(show.immersionGatherGroups, 5);
+    show._barCounter++;
+    show._onBar();
+    assert.equal(show._cue.look, 'monolithBloom');
+    assert.ok(club.fogImmersion > 0.5);
+    show._barCounter += 8;
+    show._onBar();
+    assert.equal(show._cue.look, 'monolithSuspended');
+    assert.equal(club.strobesActive, true);
+    assert.equal(club.strobeSync, 'beat');
+    assert.equal(club.strobePattern, 'sides');
+    assert.equal(club.spotStrobeActive, false);
+    assert.equal(show.suspendedMotion(true), 0);
+    show._beatInBar = 1;
+    assert.equal(show.suspendedMotion(true), 1);
+    assert.equal(show.suspendedMotion(false), 0);
+    club.photosensitiveSafeMode = true;
+    show.onPhotosensitiveModeChanged();
+    assert.equal(club.strobesActive, false);
+    assert.equal(show.suspendedMotion(true), 0);
+    club.photosensitiveSafeMode = false;
+    show.onPhotosensitiveModeChanged();
+    assert.equal(club.strobesActive, true);
+    for (const [object, key, value] of [[club, 'photosensitiveSafeMode', true],
+        [club, 'vjManualMode', true], [club.audioElement, 'seeking', true],
+        [club.audioElement, 'paused', true], [club.audioElement, 'src', 'next'],
+        [club.vjDirector, 'showMasterIntensity', 0]]) {
+        const old = object[key];
+        object[key] = value;
+        assert.equal(show.suspendedMotion(true), 0, key);
+        object[key] = old;
+    }
+    show.holdLook({ mode: 'keep' });
+    assert.equal(show.suspendedMotion(true), 0);
+    show.releaseHold();
+    show._barCounter += 2;
+    show._onBar();
+    assert.equal(show.suspendedMotion(true), 0);
+    assert.equal(club.laserSheetActive, true);
+    show.setProgram('gashouder');
+    assert.equal(show.immersionLook, undefined);
+});
+
+test('Immersion peak renders alternating governed strobe bursts and clears them for safety, blackout and cue exit', () => {
+    const BABYLON = makeBabylonStub();
+    let clock = 100000;
+    const { ShowDirector } = loadClassic('js/showDirector.js').window;
+    const Finish = loadClassic('js/club/09-animation-finish.js', {
+        BABYLON, VRClubAnimationFixtures: class {}, performance: { now: () => clock }
+    }).window.VRClubAnimationFinish;
+    const Core = loadClassic('js/club/01-core.js').window.VRClubCore;
+    const club = Object.create(Finish.prototype);
+    Object.assign(club, {
+        venueId: 'gashouder', audioElement: { src: 'first', paused: false },
+        masterIntensity: 1, cachedColors: { ledMonoWhite: new BABYLON.Color3(1, 1, 1) },
+        strobes: Array.from({ length: 12 }, () => ({
+            material: { emissiveColor: new BABYLON.Color3() }, flashDuration: 0, currentIntensity: 0
+        })),
+        strobeFlashLight: { intensity: 0 },
+        vjDirector: { beatNumber: 0, bpm: 120, lastBeatAt: clock, setMasterHue() {}, showMasterIntensity: 1 },
+        _tryClubFlash: Core.prototype._tryClubFlash
+    });
+    const show = club.showDirector = new ShowDirector(club);
+    show.setProgram('monolith');
+    show.forceMovement('ignition');
+    show._applyCue(show.movements.ignition.cues[1]);
+    const frame = () => club.updateStrobes({ time: clock / 1000, dt: 0.01, audio: { bass: 0 } });
+    const lit = () => club.strobes.flatMap((s, i) => s.material.emissiveColor.r > 0 ? [i] : []);
+    frame();
+    const times = [];
+    for (let beat = 1; beat <= 4; beat++) {
+        for (let i = 0; i < 50; i++) {
+            clock += 10;
+            if (i === 49) {
+                club.vjDirector.beatNumber = beat;
+                club.vjDirector.lastBeatAt = clock;
+            }
+            frame();
+        }
+        times.push(club.flashGovernor.lastFlashAt);
+        assert.deepEqual(lit(), Array.from({ length: 6 }, (_, i) => i * 2 + (beat - 1) % 2));
+    }
+    assert.ok(times.every((t, i) => !i || t - times[i - 1] >= 0.34));
+    club.photosensitiveSafeMode = true;
+    show.onPhotosensitiveModeChanged();
+    clock += 10;
+    frame();
+    assert.deepEqual(lit(), []);
+    assert.ok(club.strobes.every(s => s.flashDuration === 0));
+    club.photosensitiveSafeMode = false;
+    show.onPhotosensitiveModeChanged();
+    club.masterIntensity = 0;
+    clock += 500;
+    club.vjDirector.beatNumber++;
+    club.vjDirector.lastBeatAt = clock;
+    frame();
+    assert.deepEqual(lit(), []);
+    assert.equal(club.flashGovernor.count, 4);
+    club.masterIntensity = 1;
+    show._applyCue(show.movements.ignition.cues[2]);
+    clock += 500;
+    club.vjDirector.beatNumber++;
+    club.vjDirector.lastBeatAt = clock;
+    frame();
+    assert.deepEqual(lit(), []);
+    assert.equal(club.flashGovernor.count, 4);
+});
+
+test('Immersion floor clips ease back toward the nearest beat without a phase seek', () => {
+    const { CrowdDance } = loadClassic('js/crowdDance.js').window;
+    const dance = new CrowdDance(() => 0.5);
+    const dancer = dance.createDancer(['Groove_Bounce']);
+    Object.assign(dancer, { move: 'Groove_Bounce', lag: 0, hadBeat: true, half: true, lastBar: 0, barsLeft: 8 });
+    const music = { beatPresent: true, bpm: 120, beat: 2, energy: 0.3 };
+    const decision = {};
+    dance.step(dancer, music, 0.2, decision, 1);
+    assert.ok(decision.speed < 0.17 && decision.speed > 0.15);
+    assert.equal(decision.snap || decision.switched, false);
+    const meta = CrowdDance.MOVES.Groove_Bounce;
+    let phase = (meta.anchor + music.beat / 2 + 0.49) / meta.beats;
+    for (let i = 0; i < 180; i++) {
+        dance.step(dancer, music, phase, decision);
+        assert.equal(decision.snap || decision.switched, false);
+        phase = CrowdDance.wrap01(phase + decision.speed / (30 * meta.beats));
+        music.beat += 1 / 30;
+    }
+    assert.ok(Math.abs(decision.speed - 0.5) < 0.03);
 });
 
 test('aesthetic smoke passages keep fixtures powered and replace automatic blackouts without changing NOCTURNE', () => {
@@ -3465,6 +3680,66 @@ test('Gashouder ahead analysis only biases the next movement when preview energy
     director.program = 'aesthetic';
     assert.equal(director._pickMovement(), 'arrival', 'other show programs must remain live-reactive');
     assert.equal(previewReads, 2, 'other show programs must not read preview energy');
+});
+
+test('Gashouder ahead analysis defaults to enabled, reads near-future phrase windows and anticipates upcoming drops', () => {
+    const store = new Map();
+    const { window: audioWin } = loadClassic('js/club/11-audio.js', {
+        VRClubUI: class {},
+        localStorage: {
+            getItem: key => store.has(key) ? store.get(key) : null,
+            setItem: (key, val) => store.set(key, String(val))
+        }
+    });
+    const audioClub = Object.assign(Object.create(audioWin.VRClubAudio.prototype), {
+        venueId: 'gashouder',
+        _ensureGashouderLookaheadMonitor() { this.monitorStarted = (this.monitorStarted || 0) + 1; }
+    });
+    assert.equal(audioClub.isGashouderLookaheadEnabled(), true, 'lookahead must be enabled by default in Gashouder');
+    assert.equal(audioClub.monitorStarted, 1);
+    store.set('vrclub.gashouderShowLookahead', '0');
+    const disabledClub = Object.assign(Object.create(audioWin.VRClubAudio.prototype), {
+        venueId: 'gashouder',
+        _ensureGashouderLookaheadMonitor() { this.monitorStarted = 1; }
+    });
+    assert.equal(disabledClub.isGashouderLookaheadEnabled(), false, 'explicit user off preference must be honoured');
+
+    const times = new Float64Array(16), energy = new Float32Array(16);
+    for (let i = 0; i < 10; i++) {
+        times[i] = 104 + i;
+        energy[i] = 0.42;
+    }
+    Object.assign(audioClub, {
+        _audioKind: 'stream',
+        audioContext: { state: 'running' },
+        audioElement: { currentTime: 100, currentSrc: 'https://audio.example/set.mp3', paused: false, ended: false },
+        _gashouderLookahead: {
+            times, energy, writeIndex: 10, count: 10,
+            sourceUrl: 'https://audio.example/set.mp3', started: true, failed: false
+        }
+    });
+    assert.ok(Math.abs(audioClub.getGashouderLookaheadWindow(4, 8) - 0.42) < 1e-6);
+
+    const { window: showWin } = loadClassic('js/showDirector.js');
+    let nearPreview = 0.42;
+    const club = {
+        venueId: 'gashouder',
+        vjManualMode: false,
+        photosensitiveSafeMode: false,
+        vjDirector: { paletteMode: 'analogous', realOnsetCount: 64 },
+        isGashouderLookaheadEnabled: () => true,
+        getGashouderLookaheadEnergy: () => 0.42,
+        getGashouderLookaheadWindow: () => nearPreview
+    };
+    const director = new showWin.ShowDirector(club);
+    director.setProgram('gashouder');
+    director._movementName = 'pulse';
+    director._movement = director.movements.pulse;
+    director._barsSinceMovement = director._movement.minBars;
+    director._energy = 0.2;
+    director._onBar();
+    assert.equal(director._setPieceName(), 'countdown', 'a surging 4-bar lookahead window triggers a countdown before the drop lands');
+    assert.equal(director._setPieceThen, 'ignition');
 });
 
 test('Gashouder ahead analysis waits for and averages the covered future window', () => {
@@ -5254,6 +5529,21 @@ test('underground sequence tells all six scenes on bar lines and never flickers'
     club.vjDirector.beatNumber = 840; frame += 40;
     club.patternUndergroundSequence(colour, 2010, audio);            // wall pattern was away
     assert.equal(club._ug.b0, b0, 'a wall interruption restarted the film instead of preserving its progress');
+
+    club.showDirector = { immersionLook: { ledPattern: 18 }, cuePosition: 0 };
+    frame++;
+    club.patternUndergroundSequence(colour, 2011, audio);
+    assert.ok(club._ug.level.every(level => level === 0), 'the new Immersion cue opens at the start of Descent');
+    club.showDirector.cuePosition = 10;
+    for (let i = 0; i < 20; i++) {
+        frame++;
+        club.patternUndergroundSequence(colour, 2011 + i / 60, audio);
+    }
+    assert.ok(club._ug.level.some(level => level > 0.05), 'an in-progress cue renders its current scene');
+    club.showDirector.cuePosition = 0;
+    frame++;
+    club.patternUndergroundSequence(colour, 2012, audio);
+    assert.ok(club._ug.level.every(level => level === 0), 're-entering the cue clears old phosphor');
 });
 
 test('DATAFALL animates every LED column instead of leaving permanent black gaps', () => {
@@ -6209,6 +6499,95 @@ test('optional 4x headset smoothing preserves tier and diagnostic settings', () 
     club.xrMultiviewProbe = { enabled: true };
     assert.equal(club.toggleVRMsaa4x(), false);
     assert.match(messages.at(-1), /not available/);
+});
+
+test('VR refresh rate is a saved request on every tier: Auto keeps the headset rate, a choice is read back, refusals are reported', async () => {
+    const values = new Map();
+    let writeFails = false;
+    const storage = {
+        getItem: key => values.get(key) ?? null,
+        setItem(key, value) { if (writeFails) throw new Error('denied'); values.set(key, value); },
+        removeItem(key) { if (writeFails) throw new Error('denied'); values.delete(key); }
+    };
+    const { window } = loadClassic('js/club/01-core.js', { localStorage: storage });
+    const Core = window.VRClubCore;
+    const requests = [];
+    const session = {
+        frameRate: 72,
+        supportedFrameRates: new Float32Array([72, 90, 120]),
+        behaviour: 'accept',
+        async updateTargetFrameRate(rate) {
+            requests.push(rate);
+            if (this.behaviour === 'reject') throw new Error('refused');
+            if (this.behaviour === 'accept') this.frameRate = rate;
+        }
+    };
+    const messages = [];
+    const makeClub = tier => Object.assign(Object.create(Core.prototype), {
+        graphicsTier: tier, isInVRMode: true, showErrorMessage: message => messages.push(message),
+        vrHelper: { baseExperience: { sessionManager: { session } } }
+    });
+    const club = makeClub('balanced');
+    const settle = () => club._vrRefreshChain;
+
+    assert.deepEqual([...club.vrSupportedRefreshRates()], [72, 90, 120]);
+    assert.equal(club.canUseVRRefreshRate(), true, 'selectable on the weakest tier');
+    assert.equal(makeClub('ultra').canUseVRRefreshRate(), true, 'and on the strongest');
+
+    await club._applyVRRefreshRate();
+    assert.deepEqual(requests, [], 'Auto changes nothing on entry');
+
+    const walk = [];
+    for (let i = 0; i < 4; i++) {
+        assert.equal(club.cycleVRRefreshRate(), true);
+        await settle();
+        walk.push(values.get('vrclub.vrRefreshRate') ?? 'auto');
+    }
+    assert.deepEqual(walk, ['72', '90', '120', 'auto'], 'Auto, then each offered rate, then Auto again');
+    assert.deepEqual(requests, [90, 120, 72], 'a request is made only when the rate differs; Auto returns to the starting rate');
+    assert.equal(session.frameRate, 72);
+    assert.match(messages.at(-1), /Auto \(72 Hz\)/);
+
+    values.set('vrclub.vrRefreshRate', '90');
+    requests.length = 0;
+    await club._applyVRRefreshRate();
+    assert.deepEqual(requests, [90], 'the saved choice is requested on entry');
+    assert.equal(session.frameRate, 90);
+
+    session.behaviour = 'ignore';
+    session.frameRate = 72;
+    values.set('vrclub.vrRefreshRate', '72');
+    club.cycleVRRefreshRate();
+    await settle();
+    assert.equal(values.get('vrclub.vrRefreshRate'), '90');
+    assert.match(messages.at(-1), /Requested 90 Hz; the headset is using 72 Hz/, 'the real rate is reported');
+
+    session.behaviour = 'reject';
+    club.cycleVRRefreshRate();
+    await settle();
+    assert.match(messages.at(-1), /did not accept 120 Hz/);
+
+    values.set('vrclub.vrRefreshRate', '144');
+    session.behaviour = 'accept';
+    session.frameRate = 90;
+    requests.length = 0;
+    await club._applyVRRefreshRate();
+    assert.deepEqual(requests, [72], 'an unsupported saved rate falls back to the session rate');
+
+    writeFails = true;
+    assert.equal(club.cycleVRRefreshRate(), false);
+    assert.match(messages.at(-1), /Could not save/);
+    writeFails = false;
+
+    club.isInVRMode = false;
+    assert.equal(club.canUseVRRefreshRate(), false);
+    assert.equal(club.cycleVRRefreshRate(), false);
+    club.isInVRMode = true;
+    session.supportedFrameRates = new Float32Array([72]);
+    assert.equal(club.canUseVRRefreshRate(), false, 'one offered rate is no choice');
+    assert.equal(Core.readVRRefreshRate(), 144, 'a stored number is read as saved; support is checked when it is applied');
+    values.set('vrclub.vrRefreshRate', 'abc');
+    assert.equal(Core.readVRRefreshRate(), null);
 });
 
 test('render experiments persist separately, check capabilities and restore VR filtering', () => {
@@ -7647,13 +8026,14 @@ test('VR comfort separates advanced graphics and Wardrobe groups identity choice
     const same = (a, b, message = '') => assert.equal(JSON.stringify(a), JSON.stringify(b), message);
     const comfort = labels('comfort');
     same(comfort, ['LOCOMOTION', 'SAFE MODE', 'SEATED MODE', 'MEASURE EYE HEIGHT', 'QUALITY', 'AUTO QUALITY',
-        'CONVERSATION AUDIO', 'ADVANCED GRAPHICS', 'CREDITS / LICENCES', '\u2190 BACK', 'CLOSE']);
-    same(labels('graphics'), ['4X EDGE SMOOTHING',
+        'AUDIO', 'ADVANCED GRAPHICS', 'CREDITS / LICENCES', '\u2190 BACK', 'CLOSE']);
+    same(labels('audio'), ['MUSIC SOUND', 'CONVERSATION AUDIO', '\u2190 BACK', 'CLOSE']);
+    same(labels('graphics'), ['REFRESH RATE', '4X EDGE SMOOTHING',
         'HIGH PRECISION SHADERS', 'SMOOTH SHINY SURFACES', 'MAX TEXTURE FILTERING',
         '\u2190 BACK', 'CLOSE']);
     same(labels('me'), ['CHOOSE BODY', 'EDIT OUTFIT', '\u2190 BACK', 'CLOSE']);
     same(labels('body'), ['CLUB CHARACTERS', '\u2190 BACK', 'CLOSE']);
-    for (const page of ['home', 'comfort', 'graphics', 'me', 'body', 'character']) {
+    for (const page of ['home', 'comfort', 'audio', 'graphics', 'me', 'body', 'character']) {
         assert.ok(labels(page).length <= 12, `${page} fits the twelve slots`);
     }
     club._multiplayer = () => ({ connected: true });
@@ -7720,6 +8100,7 @@ test('walking away from a seat stands you up whichever body is drawn, even when 
     const club = {
         _activeSeat: seat, camera, _playerCamera: () => camera,
         _easedBodyEyeHeight: () => 1.7, _localRig: null,
+        _syncPerformingSelfVisibility: proto._syncPerformingSelfVisibility,
         standFromSeat(notify) { stood.push(notify); this._activeSeat = null; },
         _releaseSeatWhenAway: proto._releaseSeatWhenAway
     };
@@ -7895,6 +8276,7 @@ test('the local body stays full standing height until a room seat is intentional
         _localRig: { ok: true, standEye: 1.7, setEyeHeight(h) { calls.push(['eye', h]); }, update(dt, pose) { calls.push(['update', dt, { ...pose }]); } },
         _playerCamera: proto._playerCamera, _handPose: proto._handPose, _bodyEyeHeight: proto._bodyEyeHeight,
         _easedBodyEyeHeight: proto._easedBodyEyeHeight, _shownBodyEye: proto._shownBodyEye, _releaseSeatWhenAway: proto._releaseSeatWhenAway,
+        _syncPerformingSelfVisibility: proto._syncPerformingSelfVisibility,
         standFromSeat: () => { club._activeSeat = null; }
     };
     proto._updateLocalPlayerBody.call(club, 1 / 60);
@@ -8965,16 +9347,20 @@ test('mirror reflections use analytic room hits and thin-instance tier counts', 
     }
 });
 
-test('mirror reflections trace illuminated facets and reflect only the incident pinspots', () => {
+test('mirror reflections trace illuminated facets and reflect only the incident pinspots', t => {
     const BABYLON = require('../js/vendor/babylon.js');
     const effects = loadClassic('js/club/06-effects.js', {
         BABYLON, VRClubFixtures: class {}
     }).window.VRClubEffects.prototype;
+    const engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    t.after(() => engine.dispose());
     const updated = [];
-    const mesh = () => ({
-        thinInstanceCount: 0,
-        thinInstanceBufferUpdated(kind) { updated.push(kind); }
-    });
+    const mesh = () => {
+        const result = BABYLON.MeshBuilder.CreatePlane('reflection', {}, scene);
+        result.thinInstanceBufferUpdated = kind => updated.push(kind);
+        return result;
+    };
     const batch = {
         spots: mesh(), spotMat: { emissiveColor: new BABYLON.Color3() },
         spotMatrices: new Float32Array(16), spotColors: new Float32Array(4),
@@ -8985,6 +9371,8 @@ test('mirror reflections trace illuminated facets and reflect only the incident 
         facetIndices: new Uint16Array([0]),
         trace: {}, hit: {}
     };
+    batch.spots.thinInstanceSetBuffer('matrix', batch.spotMatrices, 16, false);
+    batch.rays.thinInstanceSetBuffer('matrix', batch.rayMatrices, 16, false);
     const club = {
         mirrorBall: { position: { x: 0, y: 0, z: 0 } },
         mirrorBallRotation: 0,
@@ -9008,11 +9396,31 @@ test('mirror reflections trace illuminated facets and reflect only the incident 
     assert.ok(batch.rayColors[3] > 0, 'the reflected facet must contribute a visible ray');
     assert.equal(batch.spots.thinInstanceCount, 1);
     assert.equal(batch.rays.thinInstanceCount, 1);
+    assert.equal(batch.spots.isVisible, true);
+    assert.equal(batch.rays.isVisible, true);
     assert.deepEqual(updated, ['matrix', 'color', 'matrix', 'color']);
 
     const trace = {};
     assert.equal(effects._traceMirrorFacet.call(club, 0, 0.6, 0, 0, -1, 0, trace), false,
         'a facet facing away from the pinspot must remain dark');
+    club.mirrorBallBeams[0].direction.y = 1;
+    effects._updateMirrorReflectionBatch.call(club);
+    assert.equal(batch.spots.thinInstanceCount, 0,
+        'invalid facets leave the draw batch instead of occupying zeroed instances');
+    assert.equal(batch.rays.thinInstanceCount, 0);
+    assert.equal(batch.spots.hasThinInstances, false, 'Babylon falls back to source geometry at zero instances');
+    assert.equal(batch.spots.isVisible, false, 'the empty spot batch must not draw its source plane');
+    assert.equal(batch.rays.isVisible, false, 'the empty ray batch must not draw its source mesh');
+    batch.spots.setEnabled(true);
+    batch.rays.setEnabled(true);
+    assert.equal(batch.spots.isVisible, false, 'the per-frame enable must not reveal an empty batch between uploads');
+    assert.equal(batch.rays.isVisible, false);
+    club.mirrorBallBeams[0].direction.y = -1;
+    effects._updateMirrorReflectionBatch.call(club);
+    assert.equal(batch.spots.isVisible, true, 'valid reflections must reappear');
+    assert.equal(batch.rays.isVisible, true);
+    assert.equal(batch.spots.thinInstanceCount, 1);
+    assert.equal(batch.rays.thinInstanceCount, 1);
 });
 
 test('mirror-ball pinspot housings, lenses, trusses and incident cones align optically with the mirror ball', () => {
@@ -12507,12 +12915,15 @@ test('VR menu: the safety guide precedes online options and the room-code keypad
 });
 
 test('VR menu: lighting and music buttons read HOST ONLY for a guest, and travel and comfort stay local', () => {
-    const { window } = loadClassic('js/club/10-ui.js', { VRClubAnimationFinish: class {}, BABYLON: {}, log: { info() {}, warn() {}, error() {} }, document: {} });
+    const coreStub = { readVRRefreshRate: () => null };
+    const { window } = loadClassic('js/club/10-ui.js', { VRClubAnimationFinish: class {}, BABYLON: {}, log: { info() {}, warn() {}, error() {} }, document: {}, VRClubCore: coreStub });
     const proto = window.VRClubUI.prototype;
     const club = Object.create(proto);
     club.multiplayer = { following: true };
     club.graphicsTier = 'ultra';
     club.canUseVRMsaa4x = () => true;
+    club.canUseVRRefreshRate = () => false;
+    club.getSoundMode = () => 'comfortable';
     club.canUseRenderExperiment = () => true;
     club._renderExperiments = { precision: false };
     for (const owned of [{ action: 'seek' }, { action: 'playPause' }, { action: 'savedSet' }, { action: 'autoShow' }, { action: 'reset' },
@@ -12520,9 +12931,20 @@ test('VR menu: lighting and music buttons read HOST ONLY for a guest, and travel
         assert.equal(proto._vrQuickMenuButtonValue.call(club, owned, true), 'HOST ONLY', JSON.stringify(owned));
     }
     for (const local of [{ action: 'travel', control: 'danceFloor' }, { control: 'photosensitiveSafeMode' }, { control: 'vrComfortMode' },
-        { action: 'quality' }, { action: 'vrMsaa4x' }, { action: 'renderExperiment', experiment: 'precision' }]) {
+        { action: 'quality' }, { action: 'vrMsaa4x' }, { action: 'vrRefreshRate' }, { action: 'soundMode' }, { action: 'renderExperiment', experiment: 'precision' }]) {
         assert.notEqual(proto._vrQuickMenuButtonValue.call(club, local, true), 'HOST ONLY', JSON.stringify(local));
     }
+    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'vrRefreshRate' }, true), 'NOT AVAILABLE');
+    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'soundMode' }, true), 'COMFORTABLE \u2022 LESS DELAY');
+    club.getSoundMode = () => 'stream';
+    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'soundMode' }, true), 'AUDIO STREAM \u2022 NO DELAY');
+    Object.assign(club, { canUseVRRefreshRate: () => true, vrSupportedRefreshRates: () => [72, 90, 120], currentVRRefreshRate: () => 72 });
+    coreStub.readVRRefreshRate = () => null;
+    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'vrRefreshRate' }, false), 'AUTO \u2022 72 HZ');
+    coreStub.readVRRefreshRate = () => 90;
+    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'vrRefreshRate' }, true), '90 HZ \u2022 USING 72');
+    club.currentVRRefreshRate = () => 90;
+    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'vrRefreshRate' }, true), '90 HZ');
     assert.match(proto._vrQuickMenuButtonValue.call(club, { action: 'renderExperiment', experiment: 'precision' }, true), /RELOAD/);
     club.multiplayer = { following: false };
     assert.notEqual(proto._vrQuickMenuButtonValue.call(club, { control: 'lightsActive' }, true), 'HOST ONLY');
@@ -13009,6 +13431,90 @@ function deskHarness() {
     const press = id => club._runVJDeskButton(button(id));
     return { club, toasts, calls, people, press, button, VJDeskLayout, VRClubUI, setNow: ms => { now = ms; } };
 }
+
+test('the VJ desk defers panel signatures and idle mechanics while out of view and refreshes on return', () => {
+    const { club } = deskHarness();
+    let inView = false, signatures = 0, draws = 0, touches = 0, syncs = 0, hands = 0;
+    const panel = { id: 'show', mesh: { isEnabled: () => true }, buttons: [], signature: 'old' };
+    club._vjDesk = { panels: [panel], playerVisible: true, clock: 0, dirty: false };
+    club.scene = { activeCamera: { isInFrustum: () => inView } };
+    club._applyVJDeskPlayerVisibility = () => {};
+    club._updateVJDeskTouch = (checkProximity = true) => { if (checkProximity) touches++; };
+    club._syncVJDeskControls = () => { syncs++; };
+    club._updateVJDeskHands = () => { hands++; };
+    club._vjDeskSignature = () => { signatures++; return 'new'; };
+    club._drawVJDeskPanel = () => { draws++; };
+
+    club.updateVJDesk({ dt: 1 / 60 });
+    assert.equal(signatures, 0, 'signature generation is skipped while every panel is outside the camera frustum');
+    assert.equal(touches, 0, 'idle controller proximity picking is skipped offscreen');
+    assert.equal(syncs, 0, 'idle knob/fader easing is skipped offscreen');
+    assert.equal(hands, 1, 'held-hand easing is allowed to settle offscreen');
+    assert.equal(club._vjDesk.dirty, false);
+
+    inView = true;
+    club.updateVJDesk({ dt: 1 / 60 });
+    assert.equal(signatures, 1);
+    assert.equal(draws, 1, 'the display is refreshed when the operator looks back at the desk');
+    assert.equal(touches, 1);
+    assert.equal(syncs, 1);
+    assert.equal(panel.signature, 'new');
+    assert.equal(club._vjDesk.dirty, false);
+});
+
+test('the offscreen VJ desk retains booth hold and squeeze edges without proximity work', () => {
+    const { club, setNow } = deskHarness();
+    let inView = false, squeezed = false, proximity = 0, grabs = 0;
+    const button = { id: 'echo', page: 'fx', kind: 'effect' };
+    const panel = { id: 'transport', mesh: { isEnabled: () => true }, buttons: [button] };
+    club._vjDesk = { panels: [panel], playerVisible: true, clock: 0, dirty: false };
+    club.scene = { activeCamera: { isInFrustum: () => inView } };
+    club.isInVRMode = true;
+    club.vjManualMode = true;
+    club._vjDeskPlayerPage = 'fx';
+    club._operatorAtVJDesk = () => true;
+    club._applyVJDeskPlayerVisibility = () => {};
+    club._vjDeskEffectBlocked = () => false;
+    club._vjDeskSpot = (_panel, _button, out) => {
+        proximity++;
+        Object.assign(out, { x: 0, y: 0, z: 0 });
+        return true;
+    };
+    club._vjDeskTakeHold = () => { grabs++; };
+    club._vjDeskHaptic = () => {};
+    club._updateVJDeskHands = () => {};
+    club._syncVJDeskControls = () => {};
+    club._vjDeskSignature = () => '';
+    club._drawVJDeskPanel = () => {};
+    club._xrControllers = [{
+        inputSource: { handedness: 'right' },
+        grip: { getAbsolutePosition: () => ({ x: 0, y: 0, z: 0 }) },
+        motionController: { getComponent: () => ({ pressed: squeezed }) }
+    }];
+    club._vjDeskPressed = { until: 1000 };
+    setNow(120000);
+    club.updateVJDesk({ dt: 1 / 60 });
+    assert.equal(club.lastVJInteraction, 120, 'looking away must not release booth light ownership');
+    assert.equal(club._vjDeskPressed, null, 'pressed feedback must expire offscreen');
+    squeezed = true;
+    club.updateVJDesk({ dt: 1 / 60 });
+    assert.equal(proximity, 0);
+    assert.equal(club._vjDeskTouch.squeezed.right, true);
+    inView = true;
+    club.updateVJDesk({ dt: 1 / 60 });
+    assert.ok(proximity > 0);
+    assert.equal(grabs, 0, 'returning with a held squeeze must not grab');
+    squeezed = false;
+    club.updateVJDesk({ dt: 1 / 60 });
+    squeezed = true;
+    club.updateVJDesk({ dt: 1 / 60 });
+    assert.equal(grabs, 1, 'a new squeeze after returning must still grab');
+    club._operatorAtVJDesk = () => false;
+    inView = false;
+    setNow(121000);
+    club.updateVJDesk({ dt: 1 / 60 });
+    assert.equal(club.lastVJInteraction, 120, 'leaving the booth must stop renewing the hold');
+});
 
 test('the VJ desk: every button fits its panel, nothing overlaps, and every light is one the club knows', () => {
     const { VJDeskLayout, VRClubUI } = deskHarness();
@@ -14543,7 +15049,7 @@ test('every DJ activity and eased transition produces hands accepted by the real
     for (const fps of [12, 60, 120]) {
         const { dj } = loadDJPerformer();
         const music = { hasAudio: true, beatPhase: 0, bar: 0, energy: 0.8, drop: false, bpm: 124 };
-        for (const activity of ['mix', 'cue', 'tweak', 'crowd', 'handsUp', 'point', 'mix']) {
+        for (const activity of ['mix', 'cue', 'tweak', 'crowd', 'handsUp', 'mix']) {
             dj._visitor = { id: 'guest', x: 2, z: -16 };
             dj._begin(activity, 99);
             for (let frame = 0; frame < fps * 2; frame++) {
@@ -14561,8 +15067,8 @@ test('every DJ activity and eased transition produces hands accepted by the real
     }
 });
 
-/** Run the performer at 60 Hz on a 124 BPM grid; `each(frame)` may change the music or visitors. */
-function perform(dj, seconds, { energy = 0.5, hasAudio = true, visitors = null, each = null, t0 = 0 } = {}) {
+/** Run the performer at 60 Hz on a 124 BPM grid; `each` may change the music. */
+function perform(dj, seconds, { energy = 0.5, hasAudio = true, each = null, t0 = 0 } = {}) {
     const music = { hasAudio, beatPhase: 0, bar: 0, energy, drop: false, bpm: 124 };
     const frames = [];
     for (let t = t0; t < t0 + seconds; t += 1 / 60) {
@@ -14571,7 +15077,7 @@ function perform(dj, seconds, { energy = 0.5, hasAudio = true, visitors = null, 
         music.bar = Math.floor(beats / 4);
         music.drop = false;
         if (each) each(music, t);
-        const pose = dj.update(1 / 60, music, visitors);
+        const pose = dj.update(1 / 60, music);
         frames.push({
             t,
             bar: music.bar,
@@ -14583,7 +15089,6 @@ function perform(dj, seconds, { energy = 0.5, hasAudio = true, visitors = null, 
             rightX: pose.right.x,
             rightY: pose.right.y,
             rightZ: pose.right.z,
-            rightPoint: pose.right.point,
             headYaw: pose.headYaw,
             goalLeftTwist: dj._goalL.uy,
             goalRightTwist: dj._goalR.uy,
@@ -14604,7 +15109,6 @@ test('the DJ changes what they are doing only on bar lines, and does more than o
         }
     }
     for (const a of ['mix', 'cue', 'tweak', 'crowd']) assert.ok(seen.has(a), `never did ${a} in two minutes`);
-    assert.ok(!seen.has('point'), 'nobody came by, so nobody was acknowledged');
     // Same pose object every frame: nothing allocated per frame.
     assert.ok(frames.every(f => f.pose === frames[0].pose));
     assert.ok(frames.every(f => Number.isFinite(f.pitch) && Number.isFinite(f.pose.left.y) && Number.isFinite(f.pose.right.z)));
@@ -14715,79 +15219,29 @@ test('the DJ peak gesture follows a tempo change without jumping to its end', ()
     }
 });
 
-test('the DJ briefly points at someone who walks up to the booth, once, and looks their way', () => {
-    const { dj, DJPerformer } = loadDJPerformer();
-    const guest = { x: 2.5, z: -6, id: 'guest' };            // far back on the floor
-    const visitors = [guest];
-    let points = 0, last = dj.activity;
-    const count = (frames) => { for (const f of frames) { if (f.activity === 'point' && last !== 'point') points++; last = f.activity; } };
-    count(perform(dj, 4, { visitors }));
-    assert.equal(points, 0, 'nobody near the booth yet');
-    guest.z = -15;                                            // walks up to the front of the booth
-    const frames = perform(dj, 3, { visitors, t0: 4 });
-    count(frames);
-    assert.equal(points, 1, 'points as they arrive');
-    assert.ok(frames[60].headYaw > 0.2, 'looks toward the guest');
-    assert.ok(frames[60].rightPoint > 0.95, 'extends the pointing hand');
-    const gesture = frames.filter(frame => frame.activity === 'point');
-    assert.ok(gesture.length / 60 >= 1.7 && gesture.length / 60 <= 1.85, 'the point lasts briefly');
-    assert.ok(frames.at(-1).rightPoint < 0.01, 'the fingers relax after the point');
-    guest.z = -6; count(perform(dj, 5, { visitors, t0: 7 }));
-    guest.z = -15; count(perform(dj, 5, { visitors, t0: 12 }));
-    assert.equal(points, 1, `not again within ${DJPerformer.POINT_COOLDOWN} s`);
-    guest.z = -6; count(perform(dj, DJPerformer.POINT_COOLDOWN, { visitors, t0: 17 }));
-    guest.z = -15; count(perform(dj, 3, { visitors, t0: 17 + DJPerformer.POINT_COOLDOWN }));
-    assert.equal(points, 2, 'but again after the cool-down');
-});
-
-test('the DJ chooses the nearest new visitor regardless of array order and keeps attention locked', () => {
-    const run = reverse => {
-        const { dj } = loadDJPerformer();
-        const far = { x: -3.5, z: -14, id: 'far' };
-        const near = { x: 1.2, z: -16.5, id: 'near' };
-        const visitors = reverse ? [near, far] : [far, near];
-        perform(dj, 1, { visitors: visitors.map(v => ({ ...v, z: -8 })) });
-        perform(dj, 0.1, { visitors, t0: 1 });
-        assert.equal(dj.activity, 'point');
-        assert.equal(dj._visitor.id, 'near', 'array order won over visitor salience');
-        const lockedYaw = dj._goalYaw;
-        far.x = -0.2; far.z = -17.5;
-        near.x = 2.2;
-        perform(dj, 0.5, { visitors, t0: 1.1 });
-        assert.equal(dj._visitor.id, 'near', 'a later arrival stole attention during the point');
-        assert.ok(dj._goalYaw > lockedYaw, 'the DJ did not keep tracking the chosen visitor');
-        return dj._visitor.id;
-    };
-    assert.equal(run(false), run(true));
-});
-
-test('the DJ point duration is independent of tempo and frame rate, and a drop interrupts it', () => {
-    for (const fps of [30, 60, 90]) {
-        for (const bpm of [80, 175]) {
-            const { dj, DJPerformer } = loadDJPerformer();
-            const visitor = { x: 1, z: -16, id: 'guest' };
-            const music = { hasAudio: true, beatPhase: 0, bar: 0, energy: 0.6, drop: false, bpm };
-            let frames = 0;
-            do {
-                const beat = frames / fps * bpm / 60;
-                music.beatPhase = beat % 1;
-                music.bar = Math.floor(beat / 4);
-                dj.update(1 / fps, music, [visitor]);
-                frames++;
-            } while (dj.activity === 'point' && frames < fps * 3);
-            assert.ok(Math.abs((frames - 1) / fps - DJPerformer.POINT_DURATION) <= 1 / fps + 1e-6,
-                `${fps} Hz, ${bpm} BPM: unexpected point duration`);
-        }
-    }
+test('the DJ keeps mixing when a local or remote guest approaches the booth', () => {
     const { dj } = loadDJPerformer();
-    const visitor = { x: 1, z: -16, id: 'guest' };
-    const music = { hasAudio: true, beatPhase: 0, bar: 0, energy: 0.8, drop: false, bpm: 124 };
-    dj.update(1 / 60, music, [visitor]);
-    assert.equal(dj.activity, 'point');
-    music.drop = true;
-    dj.update(1 / 60, music, [visitor]);
-    assert.equal(dj.activity, 'handsUp');
-    assert.equal(dj._visitor.id, null);
+    const { window } = loadClassic('js/club/11-audio-crowd.js', {
+        BABYLON: makeBabylonStub(), VRClubUI: class {}
+    });
+    const local = { x: 2, z: -6 };
+    const remote = { id: 'remote', root: { position: { x: -2, z: -6 } } };
+    const club = Object.assign(Object.create(window.VRClubAudioCrowd.prototype), {
+        _playerCamera: () => ({ position: local }),
+        _unanalysedDanceMusic: () => null,
+        _djPerformer: dj,
+        _djRig: { ok: true, root: { isEnabled: () => true }, update() {} },
+        avatarManager: { remotes: new Map([[remote.id, remote]]) }
+    });
+    const tick = () => club._updateDJ(1 / 60, { hasAudio: true, energy: 0.6 });
+    tick();
+    local.z = -15;
+    tick();
+    assert.equal(dj.activity, 'mix', 'the local guest interrupted mixing');
+    local.z = -6;
+    remote.root.position.z = -15;
+    tick();
+    assert.equal(dj.activity, 'mix', 'the remote guest interrupted mixing');
 });
 
 test('the DJ nods and bounces on the beat, deeper when the music is louder', () => {
@@ -15565,6 +16019,44 @@ test('crowd attention is bounded, deterministic and frame-rate independent witho
     assert.deepEqual([at30.x, at30.z], [0, -12], 'attention moved the dancer into the floor or an obstacle');
 });
 
+test('crowd attention preserves nearest, salience and original-order ties with and without the grid', () => {
+    const { window } = loadClassic('js/club/11-audio-crowd.js', {
+        BABYLON: makeBabylonStub(), VRClubUI: class {}
+    });
+    const Crowd = window.VRClubAudioCrowd;
+    const person = (x, z, enabled = true) => ({
+        root: { position: { x, z }, isEnabled: () => enabled }, homeYaw: 0,
+        dance: { attentionUntil: 999, attending: true }
+    });
+    for (const count of [4, 60]) {
+        const npc = person(0, 0);
+        const first = person(1, 0), second = person(-1, 0);
+        const hidden = person(0, 0.7, false);
+        const club = Object.assign(Object.create(Crowd.prototype), {
+            npcAvatars: [npc, first, second, hidden,
+                ...Array.from({ length: Math.max(0, count - 4) }, () => person(100, 100))]
+        });
+        // A stale index from a previous grid must not change the low-count array order.
+        first._attentionIndex = 99;
+        second._attentionIndex = 0;
+        const sample = camera => {
+            if (count > 48) club._buildCrowdAttentionGrid();
+            club._sampleCrowdAttention(npc, 1, camera);
+            return npc.dance.attentionTargetYaw;
+        };
+        assert.equal(sample(null), 0.1, `${count}: tied NPCs must use original array order, not cell order`);
+        second.root.position.x = -0.8;
+        assert.equal(sample(null), -0.1, `${count}: a closer enabled NPC must win`);
+        assert.equal(sample({ x: 0, z: 1 }), 0, `${count}: camera salience must beat a nearer NPC`);
+        club._djPerformer = { home: { x: 0, z: 0.9 } };
+        assert.equal(sample(null), 0, `${count}: DJ salience must be retained`);
+        first.root.position.x = 7;
+        second.root.position.x = -7;
+        club._djPerformer = null;
+        assert.equal(sample(null), 0, `${count}: out-of-range and hidden people must not attract gaze`);
+    }
+});
+
 test('crowd proximity turns and returns at the same rate at different frame rates', () => {
     const simulate = fps => {
         const BABYLON = makeBabylonStub();
@@ -16219,11 +16711,11 @@ test('smoke controls use shared host authority and the automatic show resets its
     assert.equal(showClub.fogBurstMode, 'continuous');
 });
 
-test('Gashouder automatic looks never enable the multi-beam filter', () => {
+test('Gashouder Classic automatic looks never enable the multi-beam filter', () => {
     const ShowDirector = loadClassic('js/showDirector.js').window.ShowDirector;
     const club = { venueId: 'gashouder', vjManualMode: false, photosensitiveSafeMode: false };
     const show = new ShowDirector(club);
-    assert.equal(show.program, 'gashouder');
+    show.setProgram('gashouder');
     for (const [name, look] of Object.entries(show.looks)) {
         if (name.startsWith('gashouder')) {
             assert.notEqual(look.spotPrismActive, true, `${name} must not enable the multi-beam filter`);

@@ -125,6 +125,9 @@ test('script load order honours the dependency contract', () => {
     assert.ok(idx('js/assetCache.js') < idx('js/modelLoader.js'), 'assetCache must precede modelLoader');
     assert.ok(idx('js/audioUtils.js') > -1 && idx('js/audioUtils.js') < idx('js/club_hyperrealistic.js'),
         'audioUtils must load before club_hyperrealistic.js');
+    assert.ok(idx('js/roomAcoustics.js') > -1 && idx('js/roomAcoustics.js') < idx('js/club/11-audio.js') &&
+        idx('js/roomAcoustics.js') < idx('js/avatarManager.js'),
+    'roomAcoustics must load before the club audio layer and the avatar manager that use it');
     assert.ok(idx('js/venueBranding.js') > -1 && idx('js/venueBranding.js') < idx('js/club/02-lifecycle.js'),
         'opt-in venue branding must load before lifecycle');
 
@@ -169,6 +172,7 @@ test('every class used across files is exported onto window', () => {
         'js/avatarAccessoryAssets.js': ['AvatarAccessoryAssets'],
         'js/assetCache.js': ['IndexedDBAssetCache', 'InFlightRegistry'],
         'js/audioUtils.js': ['AudioUtils'],
+        'js/roomAcoustics.js': ['RoomAcoustics'],
         'js/textureLoader.js': ['TextureLoader'],
         'js/modelLoader.js': ['ModelLoader'],
         'js/materialFactory.js': ['MaterialFactory'],
