@@ -63,10 +63,11 @@ class VRClubCore {
         const venueSelect = document.getElementById('venueSelect');
         const presetSelect = document.getElementById('gashouderPresetSelect');
         const requestedVenue = params.get('venue');
-        this.venueId = venueSelect
+        this.gashouderDemo = VRClubCore.isGashouderDemoRequested(window.location.search);
+        this.venueId = this.gashouderDemo ? 'gashouder' : venueSelect
             ? venueSelect.value === 'gashouder' ? 'gashouder' : 'nocturne'
             : ['nocturne', 'gashouder'].includes(requestedVenue) ? requestedVenue : 'nocturne';
-        this.gashouderPreset = presetSelect?.value || params.get('preset') || 'techno';
+        this.gashouderPreset = this.gashouderDemo ? 'techno' : presetSelect?.value || params.get('preset') || 'techno';
         if (venueSelect) venueSelect.value = this.venueId;
         if (presetSelect && window.GASHOUDER_PRESETS?.[this.gashouderPreset]) {
             presetSelect.value = this.gashouderPreset;
@@ -89,6 +90,7 @@ class VRClubCore {
             } catch (error) {
                 console.warn('Could not read the saved Gashouder dancer count.', error);
             }
+            if (this.gashouderDemo) this.gashouderCrowdOverride = this.venueConfig.maxDancers;
         }
         const radius = this.venueConfig?.dimensions.innerRadius;
         this.roomBounds = this.venueConfig
@@ -417,6 +419,7 @@ class VRClubCore {
         // like Safe Mode: it is never a host-owned control, and _applyCrowdSize reads it so a quality-tier change
         // cannot bring anyone back. Persisted as the list of HIDDEN groups, so a new visitor gets the full club.
         this.peopleVisibility = VRClubCore.resolvePeopleVisibility();
+        if (this.gashouderDemo) this.peopleVisibility.dancers = true;
 
         this._xrControllers = [];        // Tracked controllers (body arms, pointer selection)
 
@@ -1716,6 +1719,12 @@ class VRClubCore {
             const range = window.PlayerHeight;
             return Number.isFinite(value) && range && value >= range.MIN_EYE && value <= range.MAX_EYE ? value : null;
         } catch (_) { return null; }
+    }
+
+    static isGashouderDemoRequested(search = window.location.search) {
+        const params = new URLSearchParams(search);
+        return params.get('demo') === 'gashouder' && !params.has('room') && !params.has('event') &&
+            params.get('immersive') !== '1';
     }
 
     /** The groups of characters a visitor can send home, in the order the two control surfaces list them. */

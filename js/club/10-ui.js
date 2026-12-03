@@ -228,9 +228,15 @@ class VRClubUI extends window.VRClubSocialUI {
             recovery.stalledFor = 0;
             recovery.hasPlayed = true;
         };
+        this._onAudioSeeking = () => {
+            if (this.venueId !== 'gashouder') return;
+            this._audioSeekSerial = (this._audioSeekSerial || 0) + 1;
+            this._resetGashouderLookaheadSource();
+        };
         audio.addEventListener('waiting', this._onAudioWaiting);
         audio.addEventListener('error', this._onAudioFault);
         audio.addEventListener('playing', this._onAudioPlaying);
+        audio.addEventListener('seeking', this._onAudioSeeking);
         this._audioWatchdog = setInterval(() => {
             if (this._audioKind !== 'stream' || audio.paused || recovery.timer) {
                 recovery.stalledFor = 0;
@@ -311,16 +317,21 @@ class VRClubUI extends window.VRClubSocialUI {
             this._streamRecovery.attempts = 0;
             this._streamRecovery.hasPlayed = false;
         }
+        if (this._audioResumeSeek) {
+            audio.removeEventListener('loadedmetadata', this._audioResumeSeek);
+            this._audioResumeSeek = null;
+        }
         this._setAudioSrc(src);
         this._connectAudioSourceOnce();
         const resumeAt = Number.isFinite(options.resumeAt) && options.resumeAt > 0 ? options.resumeAt : 0;
         if (resumeAt > 0) {
             const seek = () => {
+                this._audioResumeSeek = null;
                 if (!Number.isFinite(audio.duration)) return;
                 audio.currentTime = Math.min(resumeAt, Math.max(0, audio.duration - 1));
             };
-            if (audio.readyState >= 1) seek();
-            else audio.addEventListener('loadedmetadata', seek, { once: true });
+            this._audioResumeSeek = seek;
+            audio.addEventListener('loadedmetadata', seek, { once: true });
         }
         audio.load();
 

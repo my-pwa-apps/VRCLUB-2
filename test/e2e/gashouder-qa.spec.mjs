@@ -1,9 +1,95 @@
 import { test, expect } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { enterVR, exitVR, expectHealthyRuntime, useQuestHarness } from './support.mjs';
+import { browserFailures, enterVR, exitVR, expectHealthyRuntime, useQuestHarness } from './support.mjs';
 import { renderFrames, snapshotResourceBudget } from './xr-measure.mjs';
 
 useQuestHarness({ music: true });
+
+test('Gashouder accelerated preview timestamps a break and return through real Web Audio', async ({ page }) => {
+    const rate = 8000, samples = 120 * rate, wav = Buffer.alloc(44 + samples, 128);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + samples, 4); wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate, 28);
+    wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(samples, 40);
+    for (let i = 0; i < samples; i++) {
+        const t = i / rate, phase = t % 0.5;
+        const kick = t < 8 || t >= 20 ? 0.65 * Math.exp(-phase / 0.035) * Math.sin(t * Math.PI * 110) : 0;
+        const pad = 0.04 * Math.sin(t * Math.PI * 1000);
+        wav[44 + i] = Math.round(128 + 120 * (kick + pad));
+    }
+    await page.route('**/forecast-track.wav', route => {
+        const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range || '');
+        const start = range ? Number(range[1]) : 0;
+        const end = range?.[2] ? Math.min(Number(range[2]), wav.length - 1) : wav.length - 1;
+        return route.fulfill({
+            status: range ? 206 : 200, contentType: 'audio/wav',
+            headers: { 'Accept-Ranges': 'bytes', ...(range ? { 'Content-Range': `bytes ${start}-${end}/${wav.length}` } : {}) },
+            body: wav.subarray(start, end + 1)
+        });
+    });
+    await page.goto('/?venue=gashouder');
+    await page.mouse.click(10, 10);
+    const result = await page.evaluate(async () => {
+        const context = new AudioContext();
+        await context.resume();
+        const errors = [];
+        const club = Object.assign(Object.create(window.VRClub.prototype), {
+            venueId: 'gashouder', _gashouderLookaheadEnabled: true, _audioKind: 'stream',
+            audioContext: context, vjDirector: { bpm: 120 },
+            _setGashouderLookaheadStatus() {},
+            recordDiagnostic() {},
+            showErrorMessage(message) { errors.push(message); }
+        });
+        const audio = club._ensureAudioElement();
+        audio.src = '/forecast-track.wav';
+        let timer, breakAt = null, returnAt = null, silentReturn = false, filterFrequency;
+        try {
+            await audio.play();
+            club._createGashouderLookaheadScan(audio.currentSrc);
+            filterFrequency = club._gashouderLookahead.kickFilter.frequency.value;
+            timer = setInterval(() => club._updateGashouderLookahead(), 100);
+            club._gashouderLookaheadTimer = timer;
+            const deadline = performance.now() + 25000;
+            while (performance.now() < deadline) {
+                const forecast = club.getGashouderTransitionForecast();
+                if (Number.isFinite(forecast?.breakAt)) breakAt = forecast.breakAt;
+                if (Number.isFinite(forecast?.returnAt)) {
+                    returnAt = forecast.returnAt;
+                    silentReturn = audio.currentTime < returnAt;
+                    break;
+                }
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            const previousScan = club._gashouderLookahead;
+            await new Promise(resolve => {
+                audio.addEventListener('seeked', resolve, { once: true });
+                audio.currentTime += 0.1;
+            });
+            const shortSeekInvalidated = club._audioSeekSerial > 0 && club._gashouderLookahead !== previousScan;
+            return { breakAt, returnAt, silentReturn, filterFrequency, shortSeekInvalidated, errors };
+        } finally {
+            clearInterval(timer);
+            club._disposeGashouderLookahead();
+            clearInterval(club._audioWatchdog);
+            audio.removeEventListener('waiting', club._onAudioWaiting);
+            audio.removeEventListener('error', club._onAudioFault);
+            audio.removeEventListener('playing', club._onAudioPlaying);
+            audio.removeEventListener('seeking', club._onAudioSeeking);
+            audio.pause(); audio.removeAttribute('src'); audio.load();
+            audio.remove();
+            await context.close();
+        }
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.filterFrequency).toBe(480);
+    expect(result.breakAt).not.toBeNull();
+    expect(result.returnAt).not.toBeNull();
+    expect(Math.abs(result.breakAt - 8)).toBeLessThan(0.2);
+    expect(Math.abs(result.returnAt - 20)).toBeLessThan(0.2);
+    expect(result.silentReturn).toBe(true);
+    expect(result.shortSeekInvalidated).toBe(true);
+    expect(browserFailures.get(page)).toEqual([]);
+});
 
 test('Gashouder personal effect adds gentle visual ripples, slight dizzy sway and colour tint without lifting black', async ({ page }) => {
     await page.goto('/?venue=gashouder');
@@ -600,6 +686,88 @@ test('Gashouder repairs appear in the rendered scene and headset session', async
     await compareRings();
 });
 
+test('Gashouder atmosphere choreography renders a roof solo and scopes existing smoke on desktop and in VR', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await page.evaluate(() => window.vrClub.modelLoadPromise);
+    const result = await page.evaluate(async () => {
+        const c = window.vrClub, s = c.showDirector, B = window.BABYLON;
+        const counts = () => [c.scene.meshes.length, c.scene.lights.length, c.scene.particleSystems.length];
+        const before = counts();
+        c.engine.stopRenderLoop(c._renderLoop);
+        const originalBeat = c.spotRigBeat;
+        c.spotRigBeat = () => 16;
+        s._hold = { until: Infinity };
+        try {
+            c.camera.position.set(0, 1.7, 0);
+            c.camera.setTarget(new B.Vector3(0, 14, 0.1));
+            s._applyCue({ look: 'gashouderCanopy', bars: 16 });
+            s._barCounter = s._cueStartBar + 16;
+            for (let i = 0; i < 600; i++) {
+                s._applyContinuous(c.vjDirector, { hasAudio: false });
+                c.updateFogMachines({ time: 8, dt: 1 / 60 });
+            }
+            const capture = async () => {
+                c._gashouderLedLastUpdate = -1000;
+                c.scene.render();
+                return c.engine.readPixels(0, 0, c.engine.getRenderWidth(), c.engine.getRenderHeight());
+            };
+            const lit = await capture();
+            const roofPeak = Math.max(...c._gashouderLedColors.filter((_, i) => i % 4 !== 3));
+            const smokeOff = c.fogMachines.every(machine => machine.emitter.emitRate === 0);
+            const wallOff = !c.ledWallActive;
+            c.masterIntensity = 0;
+            const dark = await capture();
+            let changed = 0, lightGain = 0;
+            for (let i = 0; i < lit.length; i += 4) {
+                const delta = Math.max(lit[i] - dark[i], lit[i + 1] - dark[i + 1], lit[i + 2] - dark[i + 2]);
+                if (delta > 8) changed++;
+                lightGain += Math.max(0, delta);
+            }
+            const roofBlack = c._gashouderLedColors.every((value, i) => i % 4 === 3 || value === 0);
+            s._applyCue({ look: 'gashouderChase', bars: 8 });
+            s._applyContinuous(c.vjDirector, { hasAudio: false });
+            c.updateFogMachines({ time: 8, dt: 1 / 60 });
+            const stage = c.fogMachines.map(machine => machine.emitter.emitRate);
+            s._applyCue({ look: 'gashouderOrbit', bars: 8 });
+            c.updateFogMachines({ time: 8, dt: 1 / 60 });
+            const ring = c.fogMachines.map(machine => machine.emitter.emitRate);
+            return { changed, lightGain, roofPeak, roofBlack, smokeOff, wallOff, stage, ring, before, after: counts() };
+        } finally {
+            c.spotRigBeat = originalBeat;
+            c.engine.runRenderLoop(c._renderLoop);
+        }
+    });
+    expect(result.changed).toBeGreaterThan(100);
+    expect(result.lightGain).toBeGreaterThan(2000);
+    expect(result.roofPeak).toBeGreaterThan(0.1);
+    expect(result.roofBlack && result.smokeOff && result.wallOff).toBe(true);
+    expect(result.stage.slice(0, 6).every(rate => rate === 0)).toBe(true);
+    expect(result.stage.slice(6).every(rate => rate > 0)).toBe(true);
+    expect(result.ring.slice(0, 6).every(rate => rate > 0)).toBe(true);
+    expect(result.ring.slice(6).every(rate => rate === 0)).toBe(true);
+    expect(result.after).toEqual(result.before);
+    console.log('GASHOUDER_ATMOSPHERE_RENDER', JSON.stringify(result));
+    await enterVR(page);
+    await page.evaluate(() => {
+        const c = window.vrClub;
+        c.showDirector._applyCue({ look: 'gashouderChase', bars: 8 });
+    });
+    await renderFrames(page, 3);
+    const vr = await page.evaluate(() => {
+        const c = window.vrClub;
+        return { stage: c.fogMachines.map(machine => machine.emitter.emitRate),
+            safe: c.photosensitiveSafeMode, strobes: c.strobesActive, shutter: c.spotStrobeActive };
+    });
+    expect(vr.stage.slice(0, 6).every(rate => rate === 0)).toBe(true);
+    expect(vr.stage.slice(6).every(rate => rate > 0)).toBe(true);
+    expect(vr.safe).toBe(true);
+    expect(vr.strobes || vr.shutter).toBe(false);
+    await exitVR(page);
+    await expectHealthyRuntime(page);
+});
+
 test('experimental Gashouder dancer count reaches 200 and can return to auto', async ({ page }) => {
     test.skip(process.env.VRCLUB_CROWD_STRESS !== '1', 'Set VRCLUB_CROWD_STRESS=1 for the 200-dancer stress test.');
     test.setTimeout(900_000);
@@ -663,8 +831,170 @@ test('a saved Gashouder dancer target survives reload', async ({ page }) => {
     expect(await page.evaluate(() => window.vrClub.getGashouderCrowdSize())).toBe(200);
 });
 
-test('GPU background dancers batch real draws while preserving nearby bodies, independent motion and lifecycle', async ({ page }) => {
+test('a direct Gashouder demo enters with 200 detailed dancers and Resident at ten minutes without saving its choices', async ({ page }) => {
     test.setTimeout(600_000);
+    const samples = 720 * 8000;
+    const wav = Buffer.alloc(44 + samples, 128);
+    wav.write('RIFF', 0); wav.writeUInt32LE(36 + samples, 4); wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28);
+    wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(samples, 40);
+    await page.route('https://podcast.hernancattaneo.com/feed.xml', route => route.fulfill({
+        contentType: 'application/rss+xml', headers: { 'Access-Control-Allow-Origin': '*' },
+        body: '<rss><channel><item><title>Latest Resident demo fixture</title><enclosure url="https://audio.example/resident-latest.wav" type="audio/wav"/></item></channel></rss>'
+    }));
+    await page.route('https://audio.example/resident-latest.wav', route => {
+        const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range || '');
+        const start = range ? Number(range[1]) : 0;
+        const end = range?.[2] ? Math.min(Number(range[2]), wav.length - 1) : wav.length - 1;
+        return route.fulfill({
+            status: range ? 206 : 200, contentType: 'audio/wav',
+            headers: { 'Access-Control-Allow-Origin': '*', 'Accept-Ranges': 'bytes',
+                ...(range ? { 'Content-Range': `bytes ${start}-${end}/${wav.length}` } : {}) },
+            body: wav.subarray(start, end + 1)
+        });
+    });
+    await page.addInitScript(() => {
+        const saved = {
+            'vrclub.characterStyle': 'quaternius', 'vrclub.lightweightCharacters': '1',
+            'vrclub.questDJ': 'female',
+            'vrclub.gashouderCrowdCount': '2', 'vrclub.hiddenPeople': 'dancers',
+            'vrclub.questMusicPlayback': JSON.stringify({ savedUrl: 'https://audio.example/e2e/set.mp3',
+                playbackUrl: 'https://audio.example/e2e/set.mp3', position: 1800, updatedAt: 1 })
+        };
+        for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value);
+        window.demoSavedSettings = { ...saved, 'vrclub.questMusic': localStorage.getItem('vrclub.questMusic'),
+            'vrclub.safeMode': localStorage.getItem('vrclub.safeMode') };
+    });
+    await page.goto('/?demo=gashouder&venue=nocturne&preset=architectural');
+    await expect(page.locator('#splashScreen')).toBeHidden();
+    await expect(page.locator('#gashouderDemoNotice')).toHaveCount(0);
+    await page.waitForFunction(() => window.vrClub?.ready, null, { timeout: 180_000 });
+    const arrival = await page.evaluate(() => {
+        const club = window.vrClub;
+        const direction = club.camera.getForwardRay().direction;
+        return {
+            x: club.camera.position.x, y: club.camera.position.y, z: club.camera.position.z,
+            boothZ: window.GASHOUDER_VENUE.stage.consoleZ - 1.4,
+            floor: club._walkLevel, facingFloor: direction.z > 0.9
+        };
+    });
+    expect(arrival.x).toBeCloseTo(0, 3);
+    expect(arrival.y).toBeCloseTo(3.5, 3);
+    expect(arrival.z).toBeCloseTo(arrival.boothZ, 3);
+    expect(arrival.floor).toBeCloseTo(1.8, 3);
+    expect(arrival.facingFloor).toBe(true);
+    await page.evaluate(() => window.vrClub.engine.setHardwareScalingLevel(4));
+    await expect(page.locator('#audioNowPlaying')).toContainText(/Click or press a key|Latest Resident demo fixture/);
+    await page.mouse.click(10, 10);
+    await expect(page.locator('#audioNowPlaying')).toContainText('Latest Resident demo fixture');
+    const music = await page.evaluate(() => ({
+        time: window.vrClub.audioElement.currentTime,
+        paused: window.vrClub.audioElement.paused,
+        duration: window.vrClub.audioElement.duration,
+        seekable: Array.from({ length: window.vrClub.audioElement.seekable.length }, (_, i) =>
+            [window.vrClub.audioElement.seekable.start(i), window.vrClub.audioElement.seekable.end(i)]),
+        source: window.vrClub._audioStreamUrl
+    }));
+    expect(music.source).toBe('https://audio.example/resident-latest.wav');
+    expect(music.paused).toBe(false);
+    expect(music.time, JSON.stringify(music)).toBeGreaterThanOrEqual(600);
+    expect(music.time).toBeLessThan(615);
+    await page.waitForFunction(() => window.vrClub.npcAvatars.filter(npc =>
+        npc.name.startsWith('dancer') && npc.root.isEnabled()).length === 200, null, { timeout: 300_000 });
+    const result = await page.evaluate(() => {
+        const club = window.vrClub;
+        club.musicLibrary.capturePlayback();
+        return {
+            venue: club.venueId, preset: club.gashouderPreset, style: club.getCharacterStyle(),
+            count: club.getGashouderCrowdSize(), dj: club._djId,
+            stillInBooth: Math.abs(club.camera.position.z - (window.GASHOUDER_VENUE.stage.consoleZ - 1.4)) < 0.01 &&
+                Math.abs(club.camera.position.y - 3.5) < 0.01,
+            unchanged: Object.entries(window.demoSavedSettings).every(([key, value]) => localStorage.getItem(key) === value)
+        };
+    });
+    expect(result).toEqual({ venue: 'gashouder', preset: 'techno', style: 'diverse', count: 200, dj: 'male',
+        stillInBooth: true, unchanged: true });
+    await expect(page.locator('#gashouderDemoNotice')).toHaveCount(0);
+    await expectHealthyRuntime(page);
+});
+
+test('GPU crowd fits the desktop velocity prepass attribute budget on both casts', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    const results = await page.evaluate(async () => {
+        const B = window.BABYLON;
+        const results = [];
+        for (const url of ['js/models/avatars/club-crowd-f1.glb', 'js/models/characters/nia.glb']) {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 128;
+            const engine = new B.Engine(canvas, false);
+            const scene = new B.Scene(engine);
+            const camera = new B.FreeCamera('camera', new B.Vector3(0, 1, -3), scene);
+            camera.setTarget(new B.Vector3(0, 1, 0));
+            const light = new B.HemisphericLight('light', new B.Vector3(0, 1, -1), scene);
+            light.intensity = 2;
+            const blur = new B.MotionBlurPostProcess('velocity', scene, 1, camera);
+            blur.isObjectBased = true;
+            const factory = new window.MaterialFactory(scene, 3);
+            let gpu;
+            try {
+                const container = await B.SceneLoader.LoadAssetContainerAsync('', url, scene);
+                container.characterSourceId = 'test';
+                container.animationGroups.forEach(group => group.stop());
+                const entry = container.instantiateModelsToScene(name => `dancerTest_${name}`, false, { doNotInstantiate: true });
+                entry.animationGroups.forEach(group => group.stop());
+                const group = entry.animationGroups.find(group => group.name === 'dancerTest_Groove_Bounce');
+                const npc = {
+                    name: 'dancerTest', characterSourceId: 'test', root: entry.rootNodes[0],
+                    meshes: entry.rootNodes.flatMap(root => root.getChildMeshes()), animations: [group]
+                };
+                group.start(true);
+                scene.render();
+                gpu = new window.GashouderGPUCrowd({
+                    scene, materialFactory: factory, _crowdSourceContainers: [container]
+                });
+                await gpu.prepare(npc);
+                const record = gpu.records.get('test');
+                gpu.acquire(npc, record);
+                gpu.flush();
+                for (let frame = 0; frame < 10; frame++) {
+                    scene.render();
+                    await new Promise(resolve => setTimeout(resolve, 16));
+                }
+                results.push({
+                    url, error: gpu.error, limit: engine.getCaps().maxVertexAttribs,
+                    effects: record.batches.flatMap(batch => batch.mesh.subMeshes.map(subMesh => ({
+                        attributes: subMesh.effect.getAttributesNames(),
+                        compilationError: subMesh.effect.getCompilationError(),
+                        gpuSkinning: batch.mesh.computeBonesUsingShaders
+                    })))
+                });
+            } finally {
+                gpu?.dispose();
+                factory.dispose();
+                blur.dispose();
+                scene.dispose();
+                engine.dispose();
+            }
+        }
+        return results;
+    });
+    for (const result of results) {
+        expect(result.error, result.url).toBe('');
+        expect(result.effects.some(effect => effect.attributes.includes('previousWorld0')), result.url).toBe(true);
+        for (const effect of result.effects) {
+            expect(effect.attributes.length, result.url).toBeLessThanOrEqual(result.limit);
+            expect(effect.compilationError, result.url).toBe('');
+            expect(effect.gpuSkinning, result.url).toBe(true);
+        }
+    }
+    expect(browserFailures.get(page)).toEqual([]);
+});
+
+for (const style of ['quaternius', 'diverse']) {
+test(`GPU background dancers (${style}) batch real draws while preserving nearby bodies, independent motion and lifecycle`, async ({ page }) => {
+    test.setTimeout(600_000);
+    await page.addInitScript(style => localStorage.setItem('vrclub.characterStyle', style), style);
     await page.goto('/?venue=gashouder');
     await page.locator('#enterClubBtn').click();
     await page.waitForFunction(() => window.vrClub?.ready === true);
@@ -701,6 +1031,15 @@ test('GPU background dancers batch real draws while preserving nearby bodies, in
             phaseCount: new Set(dancers.filter(npc => npc._gpuCrowd).map(npc => npc._gpuCrowd.phase.toFixed(3))).size,
             colliders: dancers.every(npc => npc.collider?.isEnabled()),
             dj: !!dj && !dj._gpuCrowd && dj.root.isEnabled(),
+            sharedTextures: [...(gpu?.records.values() || [])].every(record => record.batches.every(batch => {
+                const source = dancers.find(npc => npc.characterSourceId === record.key);
+                const original = source?.meshes[batch.originalIndex];
+                return original && batch.material.getActiveTextures().every(texture => original.material.getActiveTextures().includes(texture))
+                    && batch.material.transparencyMode === original.material.transparencyMode
+                    && batch.material.alphaCutOff === original.material.alphaCutOff
+                    && batch.material.backFaceCulling === original.material.backFaceCulling
+                    && batch.material.forceDepthWrite === original.material.forceDepthWrite;
+            })),
             bytes: gpu?.bytes || 0
         };
     });
@@ -732,11 +1071,15 @@ test('GPU background dancers batch real draws while preserving nearby bodies, in
     expect(after.emittedDraws).toBeLessThan(before.emittedDraws);
     expect(after.colliders).toBe(true);
     expect(after.dj).toBe(true);
+    expect(after.sharedTextures).toBe(true);
     expect(after.bytes).toBeLessThanOrEqual(48 * 1024 * 1024);
-    const pixels = await page.evaluate(async () => {
+    for (const sourceId of style === 'diverse' ? ['f1', 'm2', 'm7'] : [null]) {
+    const pixels = await page.evaluate(async sourceId => {
         const club = window.vrClub, B = window.BABYLON, scene = club.scene, gpu = club._gashouderGPUCrowd;
-        const npc = [...gpu.actors].find(npc => npc._gpuCrowd.blend === 1);
+        const npc = [...gpu.actors].find(npc => npc.dance && (sourceId ? npc.characterSourceId === sourceId : npc._gpuCrowd.blend === 1));
+        gpu.apply(npc, { move: 'Groove_Bounce', frac: 0.25, switched: true, speed: 1 }, true);
         const state = npc._gpuCrowd;
+        state.blend = 1;
         const visibility = scene.meshes.map(mesh => [mesh, mesh.isVisible]);
         const activeCamera = scene.activeCamera;
         const clearColor = scene.clearColor;
@@ -766,8 +1109,8 @@ test('GPU background dancers batch real draws while preserving nearby bodies, in
                 batch.mesh.thinInstanceCount = 1;
                 batch.matrices.set(npc.meshes[batch.originalIndex].computeWorldMatrix(true).m, 0);
                 window.GashouderGPUCrowd.writeFrame(batch.frames, 0, state.clip, state.phase);
-                batch.blend[0] = 1;
-                for (const kind of ['matrix', 'gashouderFrames', 'gashouderBlend']) batch.mesh.thinInstanceBufferUpdated(kind);
+                batch.frames[3] = 1;
+                for (const kind of ['matrix', 'bakedVertexAnimationSettingsInstanced']) batch.mesh.thinInstanceBufferUpdated(kind);
             }
             await Promise.all(state.record.batches.map(batch => batch.mesh.material.forceCompilationAsync(batch.mesh, { useInstances: true })));
             const capture = async () => {
@@ -794,7 +1137,7 @@ test('GPU background dancers batch real draws while preserving nearby bodies, in
             const png = pixels => {
                 const canvas = document.createElement('canvas');
                 canvas.width = club.engine.getRenderWidth(); canvas.height = club.engine.getRenderHeight();
-                canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), canvas.width, canvas.height), 0, 0);
+                canvas.getContext('2d').putImageData(new window.ImageData(new Uint8ClampedArray(pixels), canvas.width, canvas.height), 0, 0);
                 return canvas.toDataURL('image/png').split(',')[1];
             };
             return { difference: difference / Math.max(1, signal), lit, baked: png(baked), ordinary: png(ordinary) };
@@ -811,15 +1154,16 @@ test('GPU background dancers batch real draws while preserving nearby bodies, in
             gpu.flush();
             club.engine.runRenderLoop(club._renderLoop);
         }
-    });
-    console.log('GPU_CROWD_PIXELS', { difference: pixels.difference, lit: pixels.lit });
+    }, sourceId);
+    console.log('GPU_CROWD_PIXELS', { sourceId, difference: pixels.difference, lit: pixels.lit });
     for (const [label, png] of [['GPU', pixels.baked], ['CPU', pixels.ordinary]]) {
-        const path = test.info().outputPath(`${label}-pose.png`);
+        const path = test.info().outputPath(`${label}-${sourceId || 'crowd'}-pose.png`);
         await writeFile(path, Buffer.from(png, 'base64'));
         await test.info().attach(`${label} pose`, { path, contentType: 'image/png' });
     }
     expect(pixels.lit).toBeGreaterThan(100);
     expect(pixels.difference).toBeLessThan(0.06);
+    }
     const handoff = await page.evaluate(() => {
         const club = window.vrClub;
         const npc = [...club._gashouderGPUCrowd.actors][0];
@@ -841,15 +1185,37 @@ test('GPU background dancers batch real draws while preserving nearby bodies, in
     await page.waitForFunction(() => window.vrClub._gashouderGPUCrowd.actors.size > 0);
     expect(await page.evaluate(() => window.vrClub._gashouderGPUCrowd.error)).toBe('');
     await exitVR(page);
+    const replacement = await page.evaluate(async style => {
+        const club = window.vrClub, oldGPU = club._gashouderGPUCrowd;
+        const hadActors = oldGPU.actors.size > 0;
+        club.setGashouderCrowdCount(24);
+        const changed = await club.setCharacterStyle(style === 'diverse' ? 'quaternius' : 'diverse');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return {
+            changed, hadActors, enabled: club.gashouderGPUCrowdEnabled, disposed: oldGPU.disposed,
+            bytes: oldGPU.bytes, records: oldGPU.records.size, actors: oldGPU.actors.size,
+            observerRemoved: !club.scene.onAfterAnimationsObservable.observers.includes(oldGPU.animationObserver)
+        };
+    }, style);
+    expect(replacement).toEqual({ changed: true, hadActors: true, enabled: true, disposed: true, bytes: 0,
+        records: 0, actors: 0, observerRemoved: true });
     await page.evaluate(() => {
         window.vrClub.setGashouderCrowdCount(0);
         window.vrClub.setPeopleVisible('bystanders', false);
     });
     await page.waitForFunction(() => {
         const gpu = window.vrClub._gashouderGPUCrowd;
-        return gpu.actors.size === 0 && gpu.bytes === 0 && !gpu.pending;
+        return gpu && gpu.actors.size === 0 && gpu.bytes === 0 && !gpu.pending;
     }, null, { timeout: 60_000 });
-    await page.evaluate(() => window.vrClub.setPeopleVisible('bystanders', true));
+    await page.evaluate(() => {
+        const club = window.vrClub;
+        club.moveCameraToPreset('arrival');
+        club.setPeopleVisible('bystanders', true);
+        club.setGashouderCrowdCount(24);
+    });
+    await page.waitForFunction(() => window.vrClub._gashouderGPUCrowd?.error ||
+        window.vrClub._gashouderGPUCrowd?.actors.size > 0, null, { timeout: 120_000 });
+    expect(await page.evaluate(() => window.vrClub._gashouderGPUCrowd.error)).toBe('');
     await page.locator('#vjToggle').click();
     await page.locator('#vjTabClub').click();
     await page.locator('#gashouderGPUCrowd').click();
@@ -860,6 +1226,7 @@ test('GPU background dancers batch real draws while preserving nearby bodies, in
     }))).toEqual({ batches: 0, actors: 0 });
     await expectHealthyRuntime(page);
 });
+}
 
 test('Gashouder spotlight batches retain RGB tint and dimming after empty startup compilation', async ({ page }) => {
     await page.goto('/?venue=gashouder');

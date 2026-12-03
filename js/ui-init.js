@@ -14,6 +14,7 @@ const uiLog = {
 };
 
 const venueParams = new URLSearchParams(window.location.search);
+const gashouderDemo = window.VRClubCore?.isGashouderDemoRequested() === true;
 const venueSelect = document.getElementById('venueSelect');
 const presetSelect = document.getElementById('gashouderPresetSelect');
 const presetControl = document.getElementById('gashouderPresetControl');
@@ -21,13 +22,14 @@ const venueHost = window.location.hostname;
 const defaultVenue = venueHost === 'gashouder.mitwee.nl' ||
     venueHost === 'gashouder-vr.pages.dev' || venueHost.endsWith('.gashouder-vr.pages.dev')
     ? 'gashouder' : 'nocturne';
-const initialVenue = venueParams.get('venue') || defaultVenue;
+const initialVenue = gashouderDemo ? 'gashouder' : venueParams.get('venue') || defaultVenue;
 if (venueSelect && ['nocturne', 'gashouder'].includes(initialVenue)) {
     venueSelect.value = initialVenue;
 }
 if (presetSelect && window.GASHOUDER_PRESETS?.[venueParams.get('preset')]) {
     presetSelect.value = venueParams.get('preset');
 }
+if (gashouderDemo && presetSelect) presetSelect.value = 'techno';
 const updateGashouderPresetVisibility = () => {
     if (presetControl && venueSelect) presetControl.hidden = venueSelect.value !== 'gashouder';
 };
@@ -447,6 +449,61 @@ function startEntryMusic(club, pointAtAudioMenu) {
     });
 }
 
+function startGashouderDemoMusic(club) {
+    const status = document.getElementById('audioNowPlaying');
+    let pending = false;
+    let retryUrl, retryKind;
+    const setStatus = message => {
+        entryNowPlaying = message;
+        if (status) status.textContent = message;
+    };
+    const clearRetry = () => {
+        document.removeEventListener('pointerdown', retryOnGesture);
+        document.removeEventListener('keydown', retryOnGesture);
+    };
+    const retryOnGesture = () => {
+        if (pending) return;
+        clearRetry();
+        if (club._disposed || club._audioStreamUrl !== retryUrl || club._audioKind !== retryKind) return;
+        if (club.audioElement && !club.audioElement.paused && club.audioContext?.state === 'running') return;
+        void play();
+    };
+    const armRetry = () => {
+        retryUrl = club._audioStreamUrl;
+        retryKind = club._audioKind;
+        document.addEventListener('pointerdown', retryOnGesture);
+        document.addEventListener('keydown', retryOnGesture);
+    };
+    const play = async () => {
+        if (pending || club._disposed) return;
+        pending = true;
+        setStatus('Loading the latest Resident episode at 10:00...');
+        try {
+            club._ensureAudioContext();
+            const started = await ensureMusicLibrary(club).playResidentDemo();
+            if (!started) throw new Error('The room controls the music. Leave the room to start the demo podcast.');
+            const needsGesture = club.audioContext?.state !== 'running';
+            if (needsGesture) {
+                setStatus('Click or press a key to enable sound.');
+                armRetry();
+            } else announceNowPlaying(club.nowPlayingLabel);
+        } catch (error) {
+            const blocked = error.name === 'NotAllowedError';
+            setStatus(blocked ? 'Click or press a key to enable sound.'
+                : `Resident could not start: ${error.message}. Click or press a key to retry.`);
+            armRetry();
+            if (!blocked) {
+                uiLog.warn('Demo music could not start:', error);
+                club.showErrorMessage(`Resident could not start: ${error.message}. Open Music for details.`);
+            }
+        } finally {
+            pending = false;
+        }
+    };
+    uiTeardowns.push(clearRetry);
+    void play();
+}
+
 // Enter Club Button
 if (enterClubBtn) {
     enterClubBtn.addEventListener('click', function() {
@@ -485,6 +542,8 @@ if (enterClubBtn) {
             if (typedName) {
                 try { localStorage.setItem('vrclub.networkName', typedName); } catch (_) {}
             }
+        } else if (gashouderDemo) {
+            startGashouderDemoMusic(window.vrClub);
         } else {
             // Keep this in the click for autoplay permission.
             startEntryMusic(window.vrClub, pointAtAudioMenu);
@@ -577,6 +636,7 @@ function hideSplashWhenReady() {
 
     promise.then(() => {
         clearTimeout(capTimer);
+        if (gashouderDemo) window.vrClub.moveCameraToPreset('djBooth');
         hide();
     }).catch(() => {
         // _handleFatalInitError() has already restored the splash and swapped the
@@ -587,6 +647,7 @@ function hideSplashWhenReady() {
 }
 
 function showFirstRunHint() {
+    if (gashouderDemo) return;
     const hint = document.getElementById('firstRunHint');
     const close = document.getElementById('firstRunHintClose');
     if (!hint || !close) return;
@@ -3358,4 +3419,8 @@ if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
 
 // The Quest app opens the club with ?immersive=1 and nobody to press ENTER: the launch module runs the rest in VR.
 // Last in the file on purpose: the click handler reaches menu state declared above, which must exist by now.
-if (enterClubBtn && window.ImmersiveLaunch && ImmersiveLaunch.requested()) enterClubBtn.click();
+if (enterClubBtn && gashouderDemo) {
+    splashScreen.classList.add('hidden');
+    splashScreen.style.display = 'none';
+    enterClubBtn.click();
+} else if (enterClubBtn && window.ImmersiveLaunch && ImmersiveLaunch.requested()) enterClubBtn.click();

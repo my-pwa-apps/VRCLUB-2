@@ -1076,10 +1076,15 @@ const GashouderVenue = {
         const beat = typeof this.spotRigBeat === 'function'
             ? this.spotRigBeat(now / 1000)
             : (vj ? vj.beatNumber + (vj.barPhase || 0) * 4 : now / 500);
-        const look = this.showDirector?.immersionLook;
-        const kick = look?.suspendedMotion ? 0 : this.kickPulse || (vj?.beatEnvelope || 0) * 0.35;
+        const look = this.showDirector?.gashouderLook || this.showDirector?.immersionLook;
+        const kick = look?.suspendedMotion || look?.punch === 0 ? 0 : this.kickPulse || (vj?.beatEnvelope || 0) * 0.35;
         const master = Math.max(0, Math.min(1, this.masterIntensity ?? 1));
-        const level = look?.roofLevel ??
+        const roof = look?.roofLevel;
+        const roofLevel = Array.isArray(roof)
+            ? roof[0] + (roof[1] - roof[0]) * Math.min(1, Math.max(0,
+                this.showDirector.cuePosition / this.showDirector._cue.bars))
+            : roof;
+        const level = roofLevel ??
             (this.ledWallActive !== false ? Math.max(0.15, Math.min(1, this.ledWallLevel ?? 1)) : 0);
         const userBright = Math.max(0, Math.min(2, this.ledWallBrightness ?? 1));
         const safeScale = this.photosensitiveSafeMode ? 0.6 : 1.0;
@@ -1490,6 +1495,7 @@ const GashouderVenue = {
                 const directionX = -Math.sin(angle);
                 const directionZ = -Math.cos(angle);
                 return {
+                    region: 'ring',
                     x: Math.sin(angle) * rig.radius,
                     y: rig.mountY - 0.08,
                     z: Math.cos(angle) * rig.radius,
@@ -1500,6 +1506,7 @@ const GashouderVenue = {
             }),
             // 2 on the front-of-stage bridge jetting downward across the stage front and dancefloor
             ...[5, 11].map(bridgeX).map(x => ({
+                region: 'stage',
                 x,
                 y: rig.stageMountY - 0.08,
                 z: rig.stageBridgeZ,

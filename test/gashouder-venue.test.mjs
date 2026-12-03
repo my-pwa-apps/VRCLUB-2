@@ -38,6 +38,19 @@ test('Gashouder deployment hosts select the venue while explicit choices and NOC
     }
 });
 
+test('Gashouder demo entry is explicit and never takes over room, event or immersive links', () => {
+    const window = {};
+    vm.runInNewContext(readFileSync(new URL('../js/club/01-core.js', import.meta.url), 'utf8'),
+        { window, URLSearchParams });
+    const requested = window.VRClubCore.isGashouderDemoRequested;
+    assert.equal(requested('?demo=gashouder'), true);
+    assert.equal(requested('?demo=gashouder&venue=nocturne&preset=architectural'), true);
+    for (const search of ['', '?demo=1', '?demo=other', '?demo=gashouder&room=private-123456',
+        '?demo=gashouder&event=invalid', '?demo=gashouder&immersive=1']) {
+        assert.equal(requested(search), false, search);
+    }
+});
+
 function loadVenue(globals = {}) {
     const window = {};
     const context = vm.createContext({ window, ...globals });
@@ -380,6 +393,50 @@ test('integrated ceiling LED architecture tracks radial roof bays and concentric
         club.masterIntensity = 1;
         club.showDirector.immersionLook = undefined;
         assert.equal(maxRoof(), 0, 'manual handoff restores the wall-coupled roof');
+
+        club.showDirector = { gashouderLook: { roofLevel: [0.45, 0.72], roofMode: 1, punch: 0 },
+            cuePosition: 0, _cue: { bars: 16 } };
+        const start = maxRoof();
+        assert.ok(start > 0.2, 'the available Gashouder show can reveal the roof with a dark wall');
+        club.showDirector.cuePosition = 8;
+        const middle = maxRoof();
+        assert.ok(middle > start * 1.25, 'the canopy develops over musical bars');
+        club.vjDirector.beatEnvelope = 0;
+        assert.equal(maxRoof(), middle, 'quiet roof cues ignore synthetic beat punches');
+        club.showDirector.cuePosition = 16;
+        assert.ok(maxRoof() > middle, 'the final canopy level remains independent of wall level');
+        club.masterIntensity = 0;
+        assert.equal(maxRoof(), 0);
+
+        vm.runInNewContext(readFileSync(new URL('../js/showDirector.js', import.meta.url), 'utf8'),
+            { window, performance });
+        club.venueId = 'gashouder';
+        club.dtScale = 1;
+        const show = club.showDirector = new window.ShowDirector(club);
+        const quiet = ['gashouderBreak', 'gashouderBreakMirror', 'gashouderBreakWall', 'gashouderBreakSheet'];
+        const cues = [...Object.values(show.movements).flatMap(movement => Array.from(movement.cues)),
+            ...quiet.map(look => ({ look, bars: 8 }))];
+        for (const safe of [false, true]) {
+            club.photosensitiveSafeMode = safe;
+            for (const cue of cues) {
+                show._applyCue(cue);
+                let present = 0;
+                for (let frame = 0; frame < 64; frame++) {
+                    const beat = frame / 4;
+                    club.spotRigBeat = () => beat;
+                    show._barCounter = show._cueStartBar + Math.floor(beat / 4);
+                    show._beatInBar = beat % 4;
+                    for (let settle = 0; settle < 60; settle++) {
+                        show._applyContinuous(club.vjDirector, { hasAudio: true, low: 0 });
+                    }
+                    if (maxRoof() >= (quiet.includes(cue.look) ? 0.012 : 0.03)) present++;
+                }
+                assert.ok(present / 64 >= 0.8,
+                    `${cue.look} must retain rendered roof presence through 80% of sampled phases (safe=${safe}, got ${present}/64)`);
+            }
+        }
+        club.masterIntensity = 0;
+        assert.equal(maxRoof(), 0, 'persistent roof accompaniment must still respect blackout');
     } finally {
         scene.dispose();
         engine.dispose();
@@ -397,6 +454,8 @@ test('techno builds the configured circular + stage-bridge event rig and monumen
     assert.equal(venue.lasers.length, 8);
     assert.equal(venue.hazeMachineCount, 8);
     assert.equal(venue.gashouderLighting.fogMachinePositions.length, 8);
+    assert.deepEqual(Array.from(venue.gashouderLighting.fogMachinePositions, pos => pos.region),
+        ['ring', 'ring', 'ring', 'ring', 'ring', 'ring', 'stage', 'stage']);
     assert.ok(venue.gashouderLighting.fogMachinePositions.every(pos => pos.y > 9),
         'all Gashouder smoke machines are mounted overhead on the trusses, not on the floor');
     assert.equal(venue.hasLaserSheet, true);

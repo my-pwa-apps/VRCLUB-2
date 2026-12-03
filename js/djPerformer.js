@@ -107,7 +107,7 @@ class DJPerformer {
      * @param {number} dt seconds
      * @param {{hasAudio:boolean, beatPhase:number, bar:number, energy:number, drop:boolean, bpm:number}} music
      *   beatPhase 0..1 inside the beat (0 = on the beat), bar: a counter that changes on each bar line, energy 0..1,
-     *   drop: true on the frame a drop lands.
+     *   drop: a one-frame cue to begin the celebration gesture.
      * @returns {object} the AvatarRig pose (the same object every frame)
      */
     update(dt, music) {

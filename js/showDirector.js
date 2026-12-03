@@ -72,7 +72,7 @@ class ShowDirector {
 
     /** Look keys that describe the cue itself and must never be written onto the club. */
     static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel',
-        'roofLevel', 'roofMode', 'suspendedMotion']);
+        'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion']);
     static GASHOUDER_PROGRAMS = Object.freeze(['gashouder']);
     static NOCTURNE_PROGRAMS = Object.freeze(['nocturne', 'aesthetic']);
     static PROGRAM_LABELS = Object.freeze({
@@ -153,6 +153,11 @@ class ShowDirector {
         this._silentSince = 0;
         this._onsetBase = 0;           // realOnsetCount at the last breakdown / release
         this._bdKey = null;
+        this.musicTransition = { serial: 0, strength: 0, confirmed: false, at: -Infinity };
+        this._musicSource = null;
+        this._musicLastCount = null;
+        this._musicAwaitReturn = false;
+        this._musicQuiet = false;
 
         this.looks = ShowDirector._buildLooks();
         this.movements = ShowDirector._buildMovements();
@@ -185,6 +190,10 @@ class ShowDirector {
     // Cue-owned overrides, not console settings: manual/legacy ownership never inherits them.
     get immersionLook() {
         return this.program === 'monolith' && this.isDriving() ? this.looks[this._cue?.look] : undefined;
+    }
+
+    get gashouderLook() {
+        return this.program === 'gashouder' && this.isDriving() ? this.looks[this._cue?.look] : undefined;
     }
 
     get cuePosition() {
@@ -294,77 +303,153 @@ class ShowDirector {
                 strobesActive: false, spotStrobeActive: false, spotPrismActive: false,
                 mirrorBallActive: false, mirrorBallRaysActive: false,
                 smokeActive: true, fogIntensity: 1.35,
-                fogImmersion: 0.25, fogBurstMode: 'auto', ledWallActive: true,
+                fogImmersion: 0.25, fogBurstMode: 'auto', smokeRegion: 'all', ledWallActive: true,
                 ledPattern: 1, ledLevel: 0.85, ledMonochrome: false,
                 ledMulti: false, spotlightMode: 1, spotlightPattern: 2,
                 spotSequence: 0, spotSequenceRate: 1,
                 spotlightSpeed: 0.85, laserSpeed: 0.75, ledWallSpeed: 0.8,
-                gashouderCeilingMode: 1
+                gashouderCeilingMode: 1, roofLevel: 0.42
             };
             const looks = {
-                // Architectural awakening: cathedral dome convergence + radial ceiling shockwaves + deep tunnel backdrop
+                // Ordinary phrases leave brightness and flashing headroom for confirmed returns.
                 gashouderReveal: {
-                    hue: 0.57, intensity: [0.76, 0.90], punch: 0.20,
-                    ledPattern: 11, ledLevel: 0.78, ledHarmony: 'analogous',
+                    hue: 0.57, intensity: [0.46, 0.62], punch: 0.12,
+                    ledPattern: 11, ledLevel: 0.45, ledHarmony: 'analogous',
                     spotlightPattern: 1, spotlightSpeed: 0.55,
-                    laserSheetActive: true, laserSheetOrigin: 'both', laserSheetMotion: 'lateral',
-                    fogIntensity: 1.25, gashouderCeilingMode: 0
+                    roofLevel: [0.32, 0.52],
+                    fogIntensity: [0.55, 0.9], fogImmersion: 0, fogBurstMode: 'continuous',
+                    gashouderCeilingMode: 0
                 },
-                // 360° stadium groove: 24 moving heads sweeping in radial bloom + 4-blade ceiling turbine + architectural horizon gates
                 gashouderOrbit: {
-                    hue: 0.50, intensity: 0.92, punch: 0.26,
-                    ledPattern: 0, ledLevel: 0.88, ledHarmony: 'complement',
+                    hue: 0.50, intensity: 0.62, punch: 0.18,
+                    ledPattern: 0, ledLevel: 0.50, ledHarmony: 'analogous',
                     spotlightPattern: 5, spotSequence: 2, spotSequenceRate: 1, spotlightSpeed: 0.95,
-                    lasersActive: true, laserSpeed: 0.7,
-                    strobesActive: true, strobePattern: 'circle', strobeSync: 'bar',
-                    fogIntensity: 1.4, gashouderCeilingMode: 2
+                    lasersActive: false, laserSpeed: 0.7,
+                    roofLevel: 0.45, smokeRegion: 'ring',
+                    fogIntensity: 1.1, fogImmersion: 0.1, fogBurstMode: 'continuous', gashouderCeilingMode: 2
                 },
-                // Industrial warehouse cut: crossed beams + dual laser sheets + warehouse geometric shapes + ceiling matrix
                 gashouderSweep: {
-                    hue: 0.80, intensity: 0.94, punch: 0.28,
-                    ledPattern: 19, ledLevel: 0.92, ledMulti: true, ledHarmony: 'triad',
-                    spotlightPattern: 3, spotlightSpeed: 0.9,
+                    hue: 0.80, intensity: 0.64, punch: 0.16,
+                    ledPattern: 6, ledLevel: 0.46, ledHarmony: 'analogous',
+                    lightsActive: false, spotlightPattern: 3, spotlightSpeed: 0.65,
                     laserSheetActive: true, laserSheetOrigin: 'both', laserSheetMotion: 'lateral',
-                    strobesActive: true, strobePattern: 'sides', strobeSync: 'bar',
-                    fogIntensity: 1.5, fogImmersion: 0.45, gashouderCeilingMode: 4
+                    roofLevel: 0.38, smokeRegion: 'stage',
+                    fogIntensity: [1.1, 1.5], fogImmersion: [0.2, 0.45], gashouderCeilingMode: 4
                 },
-                // High-tension ascent: 40-beam laser crown + turbine vortex + accelerating sweeps + stage-to-arena wave
                 gashouderLift: {
-                    hue: 0.06, intensity: [0.88, 1.0], punch: 0.32,
-                    ledPattern: 6, ledLevel: 0.95, ledHarmony: 'complement',
-                    spotlightPattern: 6, spotSequence: 4, spotSequenceRate: 1, spotlightSpeed: [0.85, 1.35],
-                    lasersActive: true, laserSpeed: [0.75, 1.35],
-                    strobesActive: true, strobePattern: 'build', strobeSync: 'beat',
-                    fogIntensity: 1.65, fogImmersion: 0.55, gashouderCeilingMode: 3
+                    hue: 0.06, intensity: [0.60, 0.76], punch: 0.23,
+                    ledPattern: 6, ledLevel: 0.60, ledHarmony: 'complement',
+                    spotlightPattern: 6, spotSequence: 4, spotSequenceRate: 1, spotlightSpeed: [0.65, 1.0],
+                    lasersActive: false, laserSpeed: [0.65, 1.0],
+                    roofLevel: [0.45, 0.65], smokeRegion: 'ring',
+                    fogIntensity: [1.25, 1.65], fogImmersion: [0.25, 0.55], gashouderCeilingMode: 3
                 },
-                // Full arena drop: all 24 heads, 8 multi-lasers, 12 strobes, full wrap-around wall & ceiling matrix
+                // Reserved for a one-bar strong return, never an ordinary movement cue.
                 gashouderPeak: {
                     hue: 0.95, intensity: 1.0, punch: 0.36, palette: 'complementary',
                     ledPattern: 19, ledLevel: 1.0, ledMulti: true, ledHarmony: 'complement',
-                    spotlightPattern: 7, spotlightMode: 0, spotStrobeActive: true,
+                    spotlightPattern: 7, spotlightMode: 0,
                     spotSequence: 0, spotlightSpeed: 1.3,
                     lasersActive: true, laserSpeed: 1.25,
-                    laserSheetActive: true, laserSheetOrigin: 'both', laserSheetMotion: 'vertical',
-                    strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.4,
+                    laserSheetActive: false,
+                    roofLevel: 0.85,
                     fogIntensity: 1.85, fogImmersion: 0.8, gashouderCeilingMode: 4
                 },
-                // Cathedral laser & mirror-ball euphoria: wide arena reflections + concentric hub ripples
                 gashouderCathedral: {
-                    hue: 0.62, intensity: 0.88, punch: 0.22, palette: 'triad',
-                    ledPattern: 12, ledLevel: 0.82, ledHarmony: 'analogous',
-                    spotlightPattern: 2, spotlightSpeed: 0.75,
-                    lasersActive: true, laserSpeed: 0.65,
-                    mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.55,
-                    fogIntensity: 1.6, fogImmersion: 0.5, gashouderCeilingMode: 1
+                    hue: 0.62, intensity: 0.60, punch: 0.14, palette: 'analogous',
+                    ledPattern: 12, ledLevel: 0.25, ledHarmony: 'analogous',
+                    lightsActive: false, spotlightPattern: 2, spotlightSpeed: 0.75,
+                    lasersActive: false, laserSpeed: 0.65,
+                    mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.4,
+                    roofLevel: 0.32, smokeRegion: 'ring',
+                    fogIntensity: 1.05, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 1
+                },
+                gashouderChase: {
+                    hue: 0.34, intensity: 0.62, punch: 0.18,
+                    ledPattern: 5, ledLevel: 0.42, ledHarmony: 'match',
+                    spotlightPattern: 2, spotSequence: 1,
+                    spotlightSpeed: 0.7, roofLevel: 0.42, smokeRegion: 'stage', gashouderCeilingMode: 1
+                },
+                gashouderColumns: {
+                    hue: 0.12, intensity: 0.64, punch: 0.18,
+                    ledPattern: 11, ledLevel: 0.48, ledHarmony: 'analogous',
+                    spotlightPattern: 1, spotSequence: 5, spotSequenceRate: 4,
+                    spotlightSpeed: 0.55, roofLevel: 0.42, smokeRegion: 'stage',
+                    fogIntensity: 1.1, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 3
+                },
+                gashouderLaser: {
+                    hue: 0.68, intensity: 0.60, punch: 0.16,
+                    lightsActive: false, lasersActive: true, laserSpeed: 0.65,
+                    ledPattern: 12, ledLevel: 0.35, ledHarmony: 'follow',
+                    roofLevel: 0.38, smokeRegion: 'ring',
+                    fogIntensity: 1.45, fogImmersion: 0.35, gashouderCeilingMode: 2
+                },
+                gashouderCanopy: {
+                    hue: 0.57, intensity: 0.62, punch: 0,
+                    lightsActive: false, ledWallActive: false,
+                    roofLevel: [0.6, 0.85], roofMode: 1, ledWallSpeed: 0.45,
+                    smokeActive: false, fogIntensity: 0.5, fogImmersion: 0, fogBurstMode: 'continuous'
                 },
                 // Warm architectural breather keeping the steel dome and stage sculpted
                 gashouderAfterglow: {
-                    hue: 0.09, intensity: 0.72, punch: 0.14,
-                    ledPattern: 16, ledLevel: 0.65, ledHarmony: 'analogous',
+                    hue: 0.09, intensity: 0.42, punch: 0.08,
+                    ledPattern: 16, ledLevel: 0.35, ledHarmony: 'analogous',
                     spotlightPattern: 1, spotlightSpeed: 0.45,
                     mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.35,
-                    lasersActive: false, fogIntensity: 1.2, fogImmersion: 0.2, gashouderCeilingMode: 0
+                    lasersActive: false, roofLevel: 0.45,
+                    fogIntensity: 0.7, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 0
+                },
+                gashouderBreak: {
+                    hue: 0.57, intensity: 0.30, punch: 0, ledPattern: 16, ledLevel: 0.25,
+                    ledHarmony: 'match', spotlightPattern: 1, spotlightSpeed: 0.22,
+                    ledWallSpeed: 0.3, fogIntensity: 1, fogImmersion: 0,
+                    roofLevel: 0.38, gashouderCeilingMode: 0, fogBurstMode: 'continuous'
+                },
+                gashouderBreakMirror: {
+                    hue: 0.10, intensity: 0.30, punch: 0,
+                    lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: true,
+                    mirrorBallSpeed: 0.2, spotlightSpeed: 0.22,
+                    ledPattern: 5, ledLevel: 0.20, ledWallSpeed: 0.3,
+                    roofLevel: 0.32, fogIntensity: 0.7, fogImmersion: 0, fogBurstMode: 'continuous',
+                    gashouderCeilingMode: 0
+                },
+                gashouderBreakWall: {
+                    hue: 0.76, intensity: 0.30, punch: 0, lightsActive: false,
+                    ledPattern: 11, ledLevel: 0.32, ledWallSpeed: 0.3,
+                    spotlightSpeed: 0.22, roofLevel: 0.32,
+                    smokeActive: false, fogIntensity: 0.5, fogImmersion: 0,
+                    fogBurstMode: 'continuous', gashouderCeilingMode: 0
+                },
+                gashouderBreakSheet: {
+                    hue: 0.48, intensity: 0.30, punch: 0, lightsActive: false,
+                    laserSheetActive: true, laserSheetOrigin: 'both', laserSheetMotion: 'lateral',
+                    laserSpeed: 0.25, spotlightSpeed: 0.22,
+                    ledPattern: 16, ledLevel: 0.18, ledWallSpeed: 0.3,
+                    roofLevel: 0.32, fogIntensity: 1, fogImmersion: 0, fogBurstMode: 'continuous',
+                    gashouderCeilingMode: 0
+                },
+                gashouderGather: {
+                    hue: 0.78, intensity: [0.30, 0.36], punch: 0, ledPattern: 5, ledLevel: 0.25,
+                    spotlightPattern: 1, spotlightSpeed: [0.22, 0.3], ledWallSpeed: 0.4,
+                    roofLevel: [0.38, 0.55], smokeRegion: 'stage',
+                    fogIntensity: [0.8, 1.2], fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 0
+                },
+                gashouderSoftReturn: {
+                    hue: 0.50, intensity: 0.55, punch: 0.16, ledPattern: 5, ledLevel: 0.42,
+                    spotlightPattern: 2, spotSequence: 1, spotlightSpeed: 0.65
+                },
+                gashouderReturn: {
+                    hue: 0.80, intensity: 0.78, punch: 0.26, ledPattern: 6, ledLevel: 0.65,
+                    spotlightPattern: 5, spotSequence: 2, spotlightSpeed: 0.9
                 }
+            };
+            looks.gashouderAfterburn = {
+                ...looks.gashouderPeak,
+                intensity: [0.94, 0.86], punch: 0.28,
+                ledPattern: 6, ledMulti: false, ledLevel: 0.9,
+                lasersActive: false, strobesActive: false, spotStrobeActive: false,
+                roofLevel: [0.8, 0.65], gashouderCeilingMode: 1,
+                fogIntensity: 1.55, fogImmersion: 0.5
             };
             for (const [name, look] of Object.entries(looks)) {
                 this.looks[name] = Object.freeze({ ...base, ...look });
@@ -379,18 +464,54 @@ class ShowDirector {
                 }
             }
             const phrases = {
-                arrival: [['gashouderReveal', 8], ['gashouderOrbit', 16]],
-                pulse: [['gashouderOrbit', 16], ['gashouderSweep', 16], ['gashouderCathedral', 16], ['gashouderOrbit', 16]],
-                ascent: [['gashouderSweep', 12], ['gashouderLift', 16], ['gashouderPeak', 8]],
-                ignition: [['gashouderPeak', 16], ['gashouderSweep', 12], ['gashouderOrbit', 16], ['gashouderLift', 8]],
-                afterglow: [['gashouderCathedral', 16], ['gashouderAfterglow', 16]]
+                arrival: [['gashouderReveal', 8], ['gashouderOrbit', 8], ['gashouderCanopy', 8], ['gashouderCathedral', 8]],
+                pulse: [['gashouderOrbit', 8], ['gashouderChase', 8], ['gashouderSweep', 16],
+                    ['gashouderColumns', 12], ['gashouderCanopy', 16], ['gashouderCathedral', 8], ['gashouderLaser', 8]],
+                ascent: [['gashouderLift', 16], ['gashouderColumns', 12], ['gashouderSweep', 8],
+                    ['gashouderChase', 8], ['gashouderCanopy', 8]],
+                ignition: [['gashouderAfterburn', 16], ['gashouderLaser', 8], ['gashouderChase', 8], ['gashouderSweep', 8]],
+                afterglow: [['gashouderCathedral', 8], ['gashouderAfterglow', 16], ['gashouderCanopy', 8]]
             };
             this._setPhrases(phrases);
+            const breakLooks = ['gashouderBreak', 'gashouderBreakMirror', 'gashouderBreakWall', 'gashouderBreakSheet'];
+            for (const [name, look] of [['breakdown', 'gashouderBreak'], ['gather', 'gashouderGather']]) {
+                this.setPieces[name] = {
+                    title: name === 'gather' ? 'APPROACHING RETURN' : 'THE BREAKDOWN', bars: Infinity,
+                    onBar(show, bar) {
+                        const next = name === 'breakdown' ? breakLooks[Math.floor(bar / 8) % breakLooks.length] : look;
+                        if (show._cue.look !== next) show._applyCue({ look: next, bars: name === 'gather' ? 2 : 8 });
+                    }
+                };
+            }
+            const returns = [
+                ['softReturn', 'gashouderSoftReturn', 0.35],
+                ['mediumReturn', 'gashouderReturn', 0.6],
+                ['release', 'gashouderPeak', 1]
+            ];
+            for (const [name, look, strength] of returns) {
+                this.setPieces[name] = {
+                    title: name === 'release' ? 'THE RELEASE' : 'GROOVE RETURN', bars: 1,
+                    onStart(show) {
+                        show._applyCue({ look, bars: 1 });
+                        show._blackoutBeats = 0;
+                        show.musicTransition.serial++;
+                        show.musicTransition.strength = strength;
+                        show.musicTransition.confirmed = true;
+                        show.musicTransition.at = performance.now();
+                    },
+                    onBar(show) {
+                        show.club.strobesActive = name === 'release' && !show.club.photosensitiveSafeMode;
+                        show.club.strobeSync = 'beat';
+                        show.club.strobePattern = 'chase';
+                    }
+                };
+            }
         }
         if (program === 'monolith') this._buildImmersion();
         this._setPiece = null;
         this._blackoutBeats = 0;
         this._hold = null;
+        this._gashouderResume = null;
         this._validateLooks();
         this._enterMovement('arrival');
     }
@@ -533,6 +654,7 @@ class ShowDirector {
     // so the beat grid for this frame is already resolved.
     // =========================================================================
     update(timeSec, audioData) {
+        if (this.program === 'gashouder' && !this.follower) this._readGashouderMusic(audioData);
         if (!this.isDriving()) return;
 
         const vj = this.club.vjDirector;
@@ -589,6 +711,7 @@ class ShowDirector {
 
     /** True once a groove has played and the kick has been gone for ~two bars. */
     _shouldBreakdown() {
+        if (this.program === 'gashouder') return this._musicQuiet && this._musicAwaitReturn;
         const vj = this.club.vjDirector;
         if (!this._hasAudio || !vj || typeof vj.realOnsetCount !== 'number') return false;
         if (vj.realOnsetCount - this._onsetBase < ShowDirector.GROOVE_KICKS) return false;
@@ -597,6 +720,14 @@ class ShowDirector {
     }
 
     _watchKick(vj, audioData) {
+        if (this.program === 'gashouder') {
+            this._hasAudio = !!audioData?.hasAudio;
+            if (this._musicReturnPending && !this._hold) {
+                this._musicReturnPending = false;
+                this._release(vj);
+            }
+            return;
+        }
         const now = performance.now();
         this._hasAudio = !!(audioData && audioData.hasAudio);
         const inBreakdown = this._setPiece === this.setPieces.breakdown;
@@ -628,12 +759,80 @@ class ShowDirector {
      * it IS the new grid) and fire THE RELEASE, which hands on to IGNITION.
      */
     _release(vj) {
+        this._rememberGashouderCue();
         this._setPiece = null;
         this._lastBeatNumber = vj.beatNumber;
         this._beatInBar = Math.max(0, vj.onsetStreak - 1) % ShowDirector.BEATS_PER_BAR;
         this._barCounter++;
         this._onsetBase = vj.realOnsetCount;
-        this._beginSetPiece('release', 'ignition');
+        if (this.program === 'gashouder') {
+            const strength = this._musicReturnStrength;
+            const piece = strength >= 0.75 ? 'release' : strength >= 0.45 ? 'mediumReturn' : 'softReturn';
+            this._beginSetPiece(piece, strength >= 0.75 ? 'ignition' : 'pulse');
+        } else this._beginSetPiece('release', 'ignition');
+    }
+
+    _readGashouderMusic(audioData) {
+        const club = this.club, vj = club.vjDirector;
+        if (!vj || !Number.isFinite(vj.realOnsetCount)) return;
+        const network = club._networkMusic;
+        const audio = network ? network.element : club.audioElement, now = performance.now();
+        const source = network || audio?.currentSrc || audio?.src || club._audioKind;
+        const time = network ? null : audio?.currentTime;
+        const jump = Number.isFinite(time) && Number.isFinite(this._musicTime) &&
+            Math.abs(time - this._musicTime - (now - this._musicClock) / 1000 * (audio.playbackRate || 1)) > 1;
+        const active = audio ? !audio.paused && !audio.ended && !audio.seeking : !!audioData?.hasAudio;
+        const audible = !!audioData?.hasAudio && active;
+        const reset = source !== this._musicSource || jump || club._audioSeekSerial !== this._musicSeekSerial || !this._musicActive ||
+            vj.realOnsetCount < this._musicLastCount;
+        this._musicSource = source;
+        this._musicTime = time;
+        this._musicClock = now;
+        this._musicSeekSerial = club._audioSeekSerial;
+        this._musicActive = active;
+        this._musicReturnPending = false;
+        if (reset || !active) {
+            this._gashouderResume = null;
+            this._musicLastCount = vj.realOnsetCount;
+            this._musicLastKick = now;
+            this._musicAwaitReturn = false;
+            this._musicQuiet = false;
+            this._musicForecast = null;
+            this._musicReturnAt = -Infinity;
+            this._musicReturnStrength = 0;
+            this._musicBreakLevel = undefined;
+            this.musicTransition.confirmed = false;
+            if ((this._setPiece === this.setPieces.breakdown || this._setPiece === this.setPieces.gather) &&
+                this.isDriving() && !this._hold) this._endSetPiece();
+            return;
+        }
+        const beatMs = 60000 / (vj.bpm || 128);
+        this._musicForecast = club.getGashouderTransitionForecast?.() || null;
+        const gap = now - this._musicLastKick;
+        const fresh = audible && vj.realOnsetCount > this._musicLastCount && now - vj.lastRealOnsetAt < 1.2 * beatMs;
+        if (gap >= 4 * beatMs) this._musicAwaitReturn = true;
+        const forecast = this._musicForecast;
+        const armed = forecast?.confidence >= 0.8 && Number.isFinite(time) &&
+            Math.abs(time - forecast.returnAt) <= beatMs / 1000 * 0.45 + 0.1;
+        const level = audioData.bass * 0.6 + audioData.mid * 0.3 + audioData.treble * 0.1;
+        if (fresh && this._musicAwaitReturn && (armed || vj.onsetStreak >= ShowDirector.RELEASE_KICKS)) {
+            const contrast = Math.max(0, Math.min(1, (level - (this._musicBreakLevel || 0)) / 0.25));
+            const live = Math.min(1, level / 0.4) * 0.6 + contrast * 0.3 +
+                Math.min(1, Math.max(0, audioData.energy || 0)) * 0.1;
+            this._musicReturnStrength = armed && Number.isFinite(forecast.strength) ? (live + forecast.strength) / 2 : live;
+            this._musicAwaitReturn = false;
+            this._musicReturnPending = true;
+            this._musicReturnAt = now;
+        }
+        const predictedBreak = forecast?.confidence >= 0.8 && Number.isFinite(time) &&
+            Math.abs(time - forecast.breakAt) < beatMs / 1000 && gap > beatMs * 0.85;
+        this._musicQuiet = !fresh && (gap >= beatMs * 2 || predictedBreak);
+        if (this._musicQuiet) {
+            const k = 1 - Math.pow(0.95, club.dtScale || 1);
+            this._musicBreakLevel = (this._musicBreakLevel ?? level) + (level - (this._musicBreakLevel ?? level)) * k;
+        }
+        if (fresh) this._musicLastKick = vj.lastRealOnsetAt;
+        this._musicLastCount = vj.realOnsetCount;
     }
 
     // =========================================================================
@@ -668,6 +867,17 @@ class ShowDirector {
             this.releaseHold();
         }
 
+        if (this.program === 'gashouder' && this._shouldBreakdown() && this._setPiece !== this.setPieces.countdown) {
+            const forecast = this._musicForecast, time = this.club.audioElement?.currentTime;
+            const gathering = forecast?.confidence >= 0.8 && forecast.returnAt > time &&
+                forecast.returnAt - time <= 8 * 60 / (this.club.vjDirector?.bpm || 128);
+            const piece = gathering ? 'gather' : 'breakdown';
+            if (this._setPiece !== this.setPieces[piece]) {
+                this._beginSetPiece(piece, 'pulse');
+                return;
+            }
+        }
+
         // A set-piece owns the rig until it finishes; nothing interrupts it.
         if (this._setPiece) {
             this._setPieceBar = this._barCounter - this._setPieceStartBar;
@@ -688,22 +898,6 @@ class ShowDirector {
             this._onsetBase = this.club.vjDirector.realOnsetCount;
             this._beginSetPiece('breakdown', 'afterglow');
             return;
-        }
-        if (this.isGashouderProgram() && this._barsSinceMovement >= this._movement.minBars &&
-            this.club.isGashouderLookaheadEnabled?.()) {
-            const nearPreview = this.club.getGashouderLookaheadWindow?.(4, 8);
-            if (Number.isFinite(nearPreview)) {
-                if (this._movementName !== 'ignition' && nearPreview >= 0.34 && nearPreview - this._energy >= 0.06 &&
-                    (this.program !== 'monolith' || this._cueBarsElapsed >= this._cue.bars)) {
-                    this._beginSetPiece('countdown', 'ignition');
-                    return;
-                }
-                if (this._movementName === 'ignition' && nearPreview < 0.12 && this._energy - nearPreview >= 0.08 &&
-                    (this.program !== 'monolith' || this._cueBarsElapsed >= this._cue.bars)) {
-                    this._beginSetPiece('cutToBlack', 'arrival');
-                    return;
-                }
-            }
         }
         if (this._cueBarsElapsed >= this._cue.bars) {
             this._advanceCue();
@@ -785,6 +979,8 @@ class ShowDirector {
         if (e < 0.16) return 'arrival';
         if (e < 0.25) return 'pulse';
         if (e < 0.34) return 'ascent';
+        if (this.program === 'gashouder' &&
+            (!(performance.now() - this._musicReturnAt < 16000) || this._musicReturnStrength < 0.75)) return 'pulse';
         if (this._movementName === 'ignition') return 'pulse';
         return 'ignition';
     }
@@ -794,6 +990,7 @@ class ShowDirector {
         if (!movement) return;
 
         this._hold = null;
+        this._gashouderResume = null;
         this._movement = movement;
         this._movementName = name;
         this._cueIndex = 0;
@@ -807,6 +1004,7 @@ class ShowDirector {
 
     /** Which set-piece, if any, should bridge one movement into another. */
     _bridgeFor(from, to) {
+        if (this.program === 'gashouder') return null;
         if (to === 'ignition' && from !== 'ignition') return 'countdown';
         if (from === 'ignition' && (to === 'afterglow' || to === 'arrival')) return 'cutToBlack';
         return null;
@@ -817,6 +1015,7 @@ class ShowDirector {
     // =========================================================================
 
     _applyCue(cue) {
+        this._musicWasQuiet = false;
         this._cue = cue;
         this._cueStartBar = this._barCounter;
         this._cueBarsElapsed = 0;
@@ -932,6 +1131,10 @@ class ShowDirector {
         const club = this.club;
         const look = this.looks[this._cue.look];
         if (!look) return;
+        const quietPiece = this._setPiece === this.setPieces.breakdown || this._setPiece === this.setPieces.gather;
+        const quiet = this.program === 'gashouder' && !this._hold && (quietPiece || !this.follower && this._musicQuiet);
+        if (this._musicWasQuiet && !quiet) this._applyLook(look);
+        this._musicWasQuiet = quiet;
 
         // --- 1. Resolve ramped parameters across the cue's span.
         const span = Math.max(1, this._cue.bars);
@@ -967,7 +1170,7 @@ class ShowDirector {
         const trackedEnvelope = vj.beatEnvelope || 0;
         // How hard the fixtures themselves (not just the exposure) hit on the kick.
         // Read by the club's frame update; the look's punch sets the depth.
-        club.kickDepth = look.suspendedMotion ? 0 : Math.min(1, 0.30 + punch * 1.4);
+        club.kickDepth = look.suspendedMotion || quiet ? 0 : Math.min(1, 0.30 + punch * 1.4);
         // How far the rig dips between kicks. With the kick band the beat grid is trustworthy (every pulse is a real
         // kick), so the rig breathes properly: about a sixth of the look's level for an average punch, more for a
         // punchy look. Without it, and under Photosensitive Safe Mode, the old shallow breath. VJDirector caps the
@@ -981,6 +1184,28 @@ class ShowDirector {
         // Set-piece per-frame hook (strobe ramps, sweeps, white-outs).
         if (this._setPiece && this._setPiece.onFrame) {
             target = this._setPiece.onFrame(this, target, vj);
+        }
+        if (quiet) {
+            target = Math.min(target, 0.36);
+            club.strobesActive = false;
+            club.spotStrobeActive = false;
+            // Before the next bar, quiet the old groove; then let authored quiet solos vary.
+            if (!quietPiece) {
+                club.spotSequence = 0;
+                club.spotlightPattern = 1;
+                club.spotlightMode = 1;
+                club.lightsActive = true;
+                club.lasersActive = false;
+                club.laserSheetActive = false;
+                club.gashouderCeilingMode = 0;
+            }
+            club.fogBurstMode = 'continuous';
+            club.fogImmersion = 0;
+            if (club.ledPattern === 19) club.ledPattern = 5;
+            club.ledWallLevel = Math.min(club.ledWallLevel, 0.35);
+            club.ledWallSpeed = 0.3;
+            const speed = look.spotlightSpeed;
+            club.spotlightSpeed = Math.min(0.3, Array.isArray(speed) ? speed[0] : speed ?? 0.3);
         }
 
         // Blackout gate — hard zero, no fade. A soft blackout is just a dim.
@@ -1006,6 +1231,11 @@ class ShowDirector {
         const piece = this.setPieces[name];
         if (!piece) { this._enterMovement(thenMovement); return; }
 
+        if (this.program === 'gashouder') {
+            if (name === 'breakdown' || name === 'gather' || name === 'softReturn' || name === 'mediumReturn') {
+                this._rememberGashouderCue();
+            } else this._gashouderResume = null;
+        }
         this._hold = null;
         this._setPiece = piece;
         this._setPieceStartBar = this._barCounter;
@@ -1020,9 +1250,31 @@ class ShowDirector {
 
     _endSetPiece() {
         const then = this._setPieceThen;
+        const resume = this._gashouderResume;
+        const returning = this._setPiece === this.setPieces.softReturn || this._setPiece === this.setPieces.mediumReturn;
         this._setPiece = null;
         this._setPieceThen = null;
+        if (returning && resume) {
+            this._movementName = resume.movement;
+            this._movement = this.movements[resume.movement];
+            this._cueIndex = resume.index;
+            this._barsSinceMovement = resume.movementBars;
+            this._applyCue(this._movement.cues[this._cueIndex]);
+            this._cueStartBar = this._barCounter - resume.elapsed;
+            this._gashouderResume = null;
+            return;
+        }
         this._enterMovement(then || 'pulse');
+    }
+
+    _rememberGashouderCue() {
+        if (this.program !== 'gashouder' || this._gashouderResume || this._setPiece ||
+            this._cue !== this._movement.cues[this._cueIndex]) return;
+        this._gashouderResume = {
+            movement: this._movementName, index: this._cueIndex,
+            elapsed: Math.max(0, Math.min(this._cue.bars, this._barCounter - this._cueStartBar)),
+            movementBars: this._barsSinceMovement
+        };
     }
 
     // =========================================================================
@@ -1138,7 +1390,10 @@ class ShowDirector {
         if (on === this.follower) return;
         this.follower = on;
         this._beatMismatch = 0;
-        if (on) this.enabled = true;
+        if (on) {
+            this.enabled = true;
+            this._gashouderResume = null;
+        }
         else {
             if (this.immersionLook?.suspendedMotion) {
                 this._suspensionSource = this.club.audioElement?.src || '';
@@ -1190,11 +1445,15 @@ class ShowDirector {
                 this._setPieceStartBar = this._barCounter - bar;
                 this._setPieceBar = bar;
                 if (piece.onStart) piece.onStart(this);
+                if (this.program === 'gashouder' && frame.bib !== 0) this.musicTransition.confirmed = false;
                 piece.onBar(this, bar);
             } else if (bar !== this._setPieceBar) {
                 this._setPieceStartBar = this._barCounter - bar;
                 this._setPieceBar = bar;
                 piece.onBar(this, bar);
+            }
+            if (this.program === 'gashouder') {
+                this._cueStartBar = this._barCounter - (piece === this.setPieces.breakdown ? bar % 8 : bar);
             }
             return true;
         }

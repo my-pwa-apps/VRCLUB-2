@@ -398,8 +398,14 @@ class VRClubAnimationCore extends VRClubEffects {
         const tierScale = this.isInVRMode ? (this.tierSettings?.vrFogOutputScale || 1) : 1;
         const outputScale = tierScale * VRClubAnimationCore.prototype._effectLoadScale.call(this);
         const intensity = Number.isFinite(this.fogIntensity) ? Math.min(2, Math.max(0, this.fogIntensity)) : 1;
-        const fill = !this.reducedShowSmoke &&
-            ((this.vjManualMode && intensity === 2) || this.fogImmersion > 0) ? 1 : 0;
+        let fill = 0;
+        if (!this.reducedShowSmoke) {
+            if (this.vjManualMode && intensity === 2) fill = 1;
+            else if (this.fogImmersion > 0) {
+                fill = this.venueId === 'gashouder' ? Math.min(1, this.fogImmersion) : 1;
+            }
+        }
+        const region = this.showDirector?.gashouderLook?.smokeRegion || 'all';
         const machineScale = this.gashouderLighting && this.fogMachines?.length
             ? 2 / this.fogMachines.length : 1;
         const burstRate = 150 * outputScale * machineScale * (1 + fill);
@@ -417,9 +423,16 @@ class VRClubAnimationCore extends VRClubEffects {
                 if (this.haze && !this.haze.isStarted()) this.haze.start();
                 
                 // Update each fog machine
-                this.fogMachines.forEach(machine => {
+                for (let i = 0; i < this.fogMachines.length; i++) {
+                    const machine = this.fogMachines[i];
                     const emitter = machine.emitter;
                     const ledMat = machine.ledMat;
+                    if (region !== 'all' && this.gashouderLighting?.fogMachinePositions?.[i]?.region !== region) {
+                        emitter.emitRate = 0;
+                        machine.isBursting = false;
+                        ledMat.emissiveColor = this.cachedColors.fogOff;
+                        continue;
+                    }
                     if (typeof emitter.isStarted === 'function' && !emitter.isStarted()) emitter.start();
                     
                     // === FOG BURST LOGIC ===
@@ -442,7 +455,7 @@ class VRClubAnimationCore extends VRClubEffects {
                             ledMat.emissiveColor = this.cachedColors.fogStandby; // Blue (standby)
                         }
                     }
-                });
+                }
                 
             } else {
                 // Smoke cue off: the fog MACHINES stop. The ambient hazer keeps running

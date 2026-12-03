@@ -24,6 +24,29 @@ still overrides it. Other deployments retain NOCTURNE as their default.
 
 Build and deploy both targets in one step with `npm run deploy:gashouder`.
 
+### Direct demo link
+
+Share <https://gashouder.mitwee.nl/?demo=gashouder> to enter automatically without
+pressing ENTER. The demo selects the Techno setup, 200 dancers and the detailed
+cast and starts in the DJ booth facing the dance floor, with the male resident DJ
+for the Hernan podcast. These choices apply for
+this visit only, including when dancers were previously hidden or the
+personal lightweight override was saved. It plays the latest Hernan Cattaneo
+Resident episode from 10:00, without changing saved sets, their selection or the
+saved playback checkpoint. The feed and audio are fetched from the podcast's
+external hosts. There is no demo notice or extra overlay. If autoplay is blocked,
+the next click or key starts music at 10:00. Playback status and errors use the
+normal Music panel; failures can retry on a click or key, never another set.
+
+Existing safety preferences remain respected; Safe Mode remains available through
+the normal Show & Lights and VR comfort controls.
+Characters fill incrementally through the existing crowd loader; 200 detailed
+dancers may severely reduce frame rate or exhaust memory, especially on a headset.
+No GPU experiment or quality tier is enabled by the link. Normal entry and VR
+access are unchanged. Combining `demo=gashouder` with a `room`, `event` or
+`immersive=1` link disables demo entry so it cannot override room music or the
+immersive welcome/access flow.
+
 The development relay (`vrclub-network-dev`) allows `https://gashouder.mitwee.nl`,
 `https://gashouder-vr.pages.dev`, and its preview deployments in `ALLOWED_ORIGINS`,
 providing QuestDev owner-headset VR access (`VRPayment.canEnterVR() === true`),
@@ -143,17 +166,86 @@ eye height remains the headset's own.
 The Gashouder Show panel and VR SHOW page offer an **Ahead analysis**
 toggle, **enabled by default** and saved on this device (`vrclub.gashouderShowLookahead`).
 When enabled for a finite, seekable stream or local file, a separate silent audio
-element samples up to a minute ahead; the 60-second window blends with live energy to
-guide the next automatic Gashouder movement, while the 4-to-12-second near-future
-window anticipates drops (triggering the four-bar `countdown` into `ignition`) and
-post-peak drop-offs (`cutToBlack`). Live beat tracking, cue timing, playback and
-Safe Mode are unchanged. The analyzer follows playback but stops at a bounded
-lookahead; live/network audio, non-seekable sources, and sources blocked from
-analysis fall back to the existing live-reactive show. This may request the same
+element scans from just ahead of playback at 4x speed, retaining bounded history.
+The 60-second energy window guides long-form movement choices, not drop timing.
+A separate low-pass tap compensates for the 4x pitch shift (480 Hz represents the
+original 120 Hz kick band), reconstructs 60 Hz source-time samples, and reuses
+the live kick detector. Its 32,768-sample waveform buffer preserves about 2.7 seconds
+of source audio at 48 kHz/4x, including slow timer reads. Three regularly spaced
+preview kicks after at least four
+kick-less beats provide a timestamped return forecast; a loud pad swell alone
+cannot start an automatic countdown or peak. Gaps in sampled audio discard the
+detector history. Source changes, seeks and paused playback invalidate usable
+forecasts. Live/network audio and unavailable previews retain live kick confirmation.
+This may request the same
 audio a second time and use extra bandwidth. Show and Music report whether the
 current source has a usable preview or why it is unavailable; VR SHOW updates the
 same status while open. A silent preview cannot distinguish quiet music from a
 blocked analyser, so it is reported as uncertain rather than ready.
+
+The show settles on the predicted missing kick, or after two kick-less beats
+without a forecast, reducing movement, wall level and punch while awaiting the
+next bar's quiet breakdown cue. Breaks remain quiet indefinitely, alternating
+eight-bar downlight, mirror-ball, wall and slow-sheet solos at the same subdued
+level; elapsed bars never manufacture a build. The quieting overlay preserves
+those fixture choices instead of flattening them to the same downlight.
+A credible return within eight beats permits a
+strobe-free gathering passage. Over two bars it gently gathers the downlights,
+raises the independent roof level and prepares stage haze, without a timed payoff.
+It expires back to the quiet look if no kick arrives.
+
+An armed forecast permits the **first real returning kick** to land the release;
+otherwise two fresh kicks are required. Covered source-local preview contrast and
+live level/dynamics select soft, medium or strong one-bar returns; sparse spectral
+reads explicitly leave contrast unavailable and use the live grade alone.
+Only a strong return
+earns the full peak and a one-bar beat-synced strobe accent, followed by a
+sixteen-bar strobe-free afterburn retaining the peak's colour, moving-head aim,
+bright wall and roof. The DJ's five-beat gesture ends independently; lowering
+his arms does not end the lighting passage. A genuine new break can still
+interrupt it before ordinary cue progression resumes.
+Soft and medium returns instead resume the interrupted movement, cue and
+remaining bars rather than restarting Orbit. A source change, seek, explicit
+movement or strong return discards that continuation; followers adopt the host's
+resumed position through the existing snapshots.
+
+Groove phrases alternate moving-head waves, chases, sheets, column fills,
+mirror-led looks, laser solos and architectural roof reveals. Eight-bar exchanges
+sit beside twelve-bar column fills and sixteen-bar developments instead of a
+uniform carousel. The roof reveal dims the wall completely and eases the existing
+ceiling grid independently; the roof remains a visible architectural accompaniment
+through ordinary and quiet passages, rather than disappearing between roof solos.
+Its cue levels account for the additional show-master and Safe Mode dimming, while
+solos and confirmed peaks retain brighter headroom. Quiet roof looks do not inherit
+synthetic kick punches. The wall remains
+lit through most of the groove.
+
+Smoke has lighter continuous passages, stage-only or ring-only output, and genuine
+smoke-off recovery during canopy and quiet-wall solos. The eight existing emitters
+retain their per-machine and total budgets: selecting a region does not redistribute
+its unused output. Automatic fill boosts scale with the authored immersion amount;
+personal reduced smoke and headset effect budgets still win. Cue-owned roof/smoke
+metadata derives from the host's existing cue snapshots, never a guest's local
+choice, and manual lighting restores the ordinary all-machine/wall-coupled controls.
+No light, mesh, render pass or particle capacity is added.
+
+Ordinary groove/ascent phrases do not run the strobe bank, moving-head
+shutters or flashing Warehouse picture. Explicit manual macros remain available.
+Safe Mode, the existing room flash governor, manual holds and host ownership
+remain authoritative; NOCTURNE/AESTHETIC are unchanged.
+
+`ShowDirector.musicTransition` is the shared accepted-return decision. The resident
+DJ consumes a fresh strong return once, rather than making an independent forecast
+or celebrating a timer-driven movement change. Soft/medium returns stay at the
+decks. Followers adopt the host's graded return/gathering cue; no relay protocol
+extension is needed. The five-beat gesture and 24-second cooldown are unchanged.
+Synthetic tests measure forecast timing through real Chromium Web Audio and
+exercise long breaks, false forecasts, interrupted progression, resets and
+safety/ownership gates. A rendered desktop regression measures the independent
+roof's pixel contribution and blackout, and checks region-scoped emitters in
+desktop and emulated VR without increasing scene resource counts.
+Arbitrary music accuracy, perceived appearance and physical-headset cost remain
+unmeasured.
 
 The Gashouder stage laser sheets extend 64 m at a shallower 0.24 rad base pitch with
 gentler distance attenuation so the fans sweep deep across the 53.8 m hall and light
@@ -205,17 +297,20 @@ Extra dancers load one at a time; reducing the count disposes those above the or
 is stored as `vrclub.gashouderCrowdCount`, remains local, and is not shared with a room.
 This is not a measured Quest capacity or performance guarantee.
 **GPU background dancers** is a separate, off-by-default personal experiment in
-Club/Crowd and VR Crowd → Dancer count. It requires WebGL 2 and the standard
-lightweight cast. Repertoire dancers, single-clip dancers and outer-ring bystanders
+Club/Crowd and VR Crowd → Dancer count. It requires WebGL 2 and supports both the
+standard lightweight and detailed casts. Repertoire dancers, single-clip dancers and outer-ring bystanders
 beyond 12 m enter source-specific thin-instance batches;
 inside 10 m they return to ordinary skeletons at their current move and phase.
+Detailed bodies retain their textured skin/outfits, alpha-tested hair and fitted
+accessories/prints. Each batch owns its material/shader but shares the original
+textures; retiring a batch never disposes those source textures.
 The DJ, remote guests, collisions, shadows and shared show are unchanged.
 `CrowdDance` still chooses each person's thirteen moves, timing, response and speed.
 Animations are baked incrementally on demand into half-float bone textures at their
 authored 20 Hz, interpolated every rendered frame, with 0.2 s move crossfades.
 The atlas budget is 48 MiB, released on disable, style replacement or disposal;
 unused ready sources retire as the camera/count changes. Preparation and errors
-are shown in the panel. Unsupported devices/styles keep ordinary bodies and
+are shown in the panel. Unsupported devices or incompatible geometry keep ordinary bodies and
 explicitly report why. Instancing reduces draw/animation work, not triangle count;
 source batches use conservative whole-batch visibility rather than per-body culling.
 It is not a measured physical-Quest speedup or a promise that 200 dancers run well.
@@ -248,7 +343,10 @@ the 24 primary pools), bounds LED wall/ceiling XR uploads, applies peripheral fi
 foveation, and uses 3D beam/sheet AABB early-outs plus a 4-frame rotating air-lighting
 sample across its eight overhead fog plumes while replaying eased light states on
 intervening frames. GPU background-dancer batches use bounded growing instance
-buffers, dirty-checked matrix/blend uploads, detached carrier-skeleton no-ops, and
-conservative per-batch frustum culling. Reducing the dancer count disposes excess
+buffers, dirty-checked matrix/previous-frame uploads, detached carrier-skeleton no-ops, and
+conservative per-batch frustum culling. Current animation frames and crossfade reuse
+Babylon's VAT instance attribute; one additional attribute holds previous frames,
+keeping Ultra's motion-blur variants within the GPU's attribute budget.
+Reducing the dancer count disposes excess
 Gashouder dancer instances and releases their per-instance animation state so they
 can be rebuilt only if requested again.

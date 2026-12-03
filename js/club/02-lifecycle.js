@@ -1139,9 +1139,11 @@ class VRClubLifecycle extends VRClubCore {
             this.audioElement.removeEventListener('waiting', this._onAudioWaiting);
             this.audioElement.removeEventListener('error', this._onAudioFault);
             this.audioElement.removeEventListener('playing', this._onAudioPlaying);
+            this.audioElement.removeEventListener('seeking', this._onAudioSeeking);
             this._onAudioWaiting = null;
             this._onAudioFault = null;
             this._onAudioPlaying = null;
+            this._onAudioSeeking = null;
         }
         if (this.audioElement) {
             try {

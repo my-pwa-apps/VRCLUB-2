@@ -10,6 +10,10 @@ window.CharacterStyles = {
         } catch (error) {
             log.warn('Character preferences could not be read:', error);
         }
+        if (this.gashouderDemo) {
+            preference = 'diverse';
+            lightweight = false;
+        }
         return (this._characterStyles = {
             preference, lightweight, room: null, applied: lightweight ? 'quaternius' : preference,
             generation: 0, loading: null, error: null, sources: new Map()

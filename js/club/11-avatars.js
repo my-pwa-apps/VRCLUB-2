@@ -471,6 +471,7 @@ class VRClubAvatars extends window.VRClubAudio {
 
     /** Local DJ preference, independent of music and the room host. */
     _initialDJId() {
+        if (this.gashouderDemo) return 'male';
         try {
             const saved = localStorage.getItem('vrclub.questDJ');
             if (saved === 'personal' && this.hasCustomAvatarGlb()) return 'personal';
@@ -982,7 +983,7 @@ class VRClubAvatars extends window.VRClubAudio {
             if (!record || this.hasCustomAvatarGlb() || this._disposed ||
                 revision !== (this._customAvatarRevision || 0)) return false;
             await this.loadCustomAvatarGlb(record.payload, record.meta?.name, { persist: false });
-            if (localStorage.getItem('vrclub.questDJ') === 'personal' && !await this.setDJ('personal') && this.isPeopleVisible('dj')) {
+            if (this._initialDJId() === 'personal' && !await this.setDJ('personal') && this.isPeopleVisible('dj')) {
                 this.showErrorMessage('Your personal DJ could not be restored. Choose another DJ or try again.');
             }
             if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -1084,11 +1085,11 @@ class VRClubAvatars extends window.VRClubAudio {
         const vj = this.vjDirector, show = this.showDirector;
         const fallback = this._unanalysedDanceMusic();
         music.bpm = (vj && vj.bpm) || 120;
+        const now = performance.now();
         if (this._audioKind === 'soundcloud') {
             this._djAudioUntil = 0;
             music.hasAudio = !!fallback;
         } else {
-            const now = performance.now();
             const audible = !!(audioData && audioData.hasAudio);
             if (audible) this._djAudioUntil = now + Math.max(1000, 2 * 60000 / music.bpm);
             music.hasAudio = audible || now < (this._djAudioUntil || 0);
@@ -1100,20 +1101,26 @@ class VRClubAvatars extends window.VRClubAudio {
         const localPresence = Number.isFinite(this._localPaPresence) ? this._localPaPresence : 1;
         music.energy = (audioData && typeof audioData.energy === 'number' ? audioData.energy
             : (show && Number.isFinite(show._energy) ? Math.min(1, show._energy / 0.45) : 0.5)) * localPresence;
-        // A drop: the show's release set-piece starting, or it entering IGNITION.
-        let drop = false;
+        // Gashouder consumes the show's accepted return, never a separate loudness forecast.
+        let showDrop = false;
         if (show) {
             const piece = show._setPiece ? show._setPiece.title : null;
             if (piece !== this._djLastSetPiece) {
-                if (show._setPiece === show.setPieces.release) drop = true;
+                if (show._setPiece === show.setPieces.release) showDrop = true;
                 this._djLastSetPiece = piece;
             }
             if (show._movementName !== this._djLastMovement) {
-                if (show._movementName === 'ignition' && this._djLastMovement !== null) drop = true;
+                if (show._movementName === 'ignition' && this._djLastMovement !== null) showDrop = true;
                 this._djLastMovement = show._movementName;
             }
         }
-        music.drop = drop;
+        const transition = show?.musicTransition;
+        const newReturn = transition && transition.serial !== this._djTransitionSerial;
+        music.drop = this.venueId === 'gashouder'
+            ? !!(music.hasAudio && newReturn && transition.confirmed && transition.strength >= 0.75 &&
+                now - transition.at <= Math.max(250, 60000 / music.bpm))
+            : showDrop;
+        if (transition) this._djTransitionSerial = transition.serial;
         if (this._audioKind === 'soundcloud') {
             music.drop = false;
             if (fallback) {

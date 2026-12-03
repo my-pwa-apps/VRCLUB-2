@@ -20,6 +20,29 @@ function loadMenuClass() {
     return window.VRClubUI;
 }
 
+test('playback offsets wait for reloaded metadata, including gesture retries with metadata already available', async () => {
+    const VRClubUI = loadMenuClass();
+    const listeners = new Map();
+    const audio = {
+        readyState: 4, duration: 7200, currentTime: 30,
+        addEventListener: (name, fn) => listeners.set(name, fn),
+        removeEventListener: (name, fn) => { if (listeners.get(name) === fn) listeners.delete(name); },
+        load() { this.currentTime = 0; },
+        play: () => Promise.resolve()
+    };
+    const club = Object.assign(Object.create(VRClubUI.prototype), {
+        _stopSoundCloudPlayer() {}, _ensureAudioElement: () => audio,
+        _setAudioSrc() {}, _connectAudioSourceOnce() {}, _shareAudioPosition() {}
+    });
+    await club._playAudio('https://audio.example/demo.mp3', 'stream', 'Demo', { resumeAt: 600 });
+    assert.equal(audio.currentTime, 0);
+    listeners.get('loadedmetadata')();
+    assert.equal(audio.currentTime, 600, 'load() must not discard the offset on a gesture retry');
+    await club._playAudio('https://audio.example/demo.mp3', 'stream', 'Demo', { resumeAt: 600 });
+    await club._playAudio('https://audio.example/other.mp3', 'stream', 'Other');
+    assert.equal(listeners.has('loadedmetadata'), false, 'a superseded pending seek must not move another source');
+});
+
 /** A canvas context that records the glass sheet's path. */
 function recordingContext() {
     const calls = [];

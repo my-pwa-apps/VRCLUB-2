@@ -292,6 +292,74 @@ test('when a saved set cannot be played the club\u2019s own set takes over, but 
     assert.equal(bothFail.library.isDefaultPlaying(), false, 'a failing club set does not loop or leave a stale marker');
 });
 
+test('the Gashouder demo plays the newest Resident at ten minutes without changing saved sets or checkpoints', async () => {
+    const feed = '<rss><channel><item><title>Latest Resident</title><enclosure url="https://mcdn.podbean.com/latest.mp3" type="audio/mpeg"/></item>'
+        + '<item><title>Older Resident</title><enclosure url="https://mcdn.podbean.com/older.mp3" type="audio/mpeg"/></item></channel></rss>';
+    const raw = JSON.stringify({ items: [{ url: 'https://podcast.hernancattaneo.com/feed.xml', name: 'My Resident',
+        episode: { url: 'https://mcdn.podbean.com/older.mp3', title: 'Older Resident' } }], selected: 0 });
+    const checkpoint = JSON.stringify({ savedUrl: 'https://podcast.hernancattaneo.com/feed.xml',
+        playbackUrl: 'https://mcdn.podbean.com/older.mp3', position: 1800, updatedAt: 1 });
+    const f = libraryFixture(raw, feed, checkpoint);
+    const before = [...f.store];
+    let djMetadata;
+    f.club.syncDJFromSet = info => { djMetadata = info; };
+    assert.equal(await f.library.playResidentDemo(), true);
+    assert.equal(f.plays[0][1], 'https://mcdn.podbean.com/latest.mp3');
+    assert.deepEqual({ ...f.plays[0][2] }, { onDemand: true, resumeAt: 600, quietBlock: true });
+    assert.equal(f.club.nowPlayingLabel, 'Latest Resident');
+    assert.equal(djMetadata.savedName, 'Resident by Hernan Cattaneo', 'even an ambiguous episode title identifies the Resident DJ');
+    assert.equal(djMetadata.url, 'https://podcast.hernancattaneo.com/feed.xml');
+    assert.equal(f.library.capturePlayback(), false);
+    assert.equal(await f.library.fallBackToDefault(new Error('Stream disconnected')), false);
+    assert.equal(f.plays.length, 1, 'a dropped demo stream must not switch to the house set');
+    assert.deepEqual([...f.store], before);
+    await f.library.play();
+    assert.equal(f.plays.at(-1)[1], 'https://mcdn.podbean.com/older.mp3');
+    assert.equal(f.plays.at(-1)[2].resumeAt, 1800);
+    assert.equal(f.library.capturePlayback(), true, 'explicit saved playback resumes ordinary checkpoints');
+});
+
+test('demo music retries an autoplay block at ten minutes without a new feed request or a fallback set', async () => {
+    const feed = '<rss><channel><item><title>Resident</title><enclosure url="https://mcdn.podbean.com/latest.mp3" type="audio/mpeg"/></item></channel></rss>';
+    const f = libraryFixture(null, feed);
+    const play = f.club.startAudioStream;
+    f.club.startAudioStream = async (...args) => {
+        await play(...args);
+        throw Object.assign(new Error('Gesture needed'), { name: 'NotAllowedError' });
+    };
+    await assert.rejects(f.library.playResidentDemo(), { name: 'NotAllowedError' });
+    assert.equal(f.plays.length, 1, 'no house-set fallback');
+    f.club.startAudioStream = play;
+    const retry = f.library.playResidentDemo();
+    assert.equal(f.plays.length, 2, 'the cached source starts synchronously inside the retry gesture');
+    await retry;
+    assert.equal(f.plays[1][2].resumeAt, 600);
+    assert.equal(f.fetches.length, 1);
+    assert.equal(f.store.size, 0);
+    const failed = libraryFixture(null, new Error('Feed unavailable'));
+    await assert.rejects(failed.library.playResidentDemo(), /Feed unavailable/);
+    assert.equal(failed.plays.length, 0);
+    f.club.guardHostControl = () => false;
+    assert.equal(await f.library.playResidentDemo(), false);
+    assert.equal(f.plays.length, 2, 'host-owned music is never replaced');
+});
+
+test('a late Resident feed response cannot override a new music source, disposal or room authority', async () => {
+    for (const change of ['source', 'dispose', 'host']) {
+        const f = libraryFixture();
+        let resolve;
+        f.library._feedEpisodes = () => new Promise(done => { resolve = done; });
+        const pending = f.library.playResidentDemo();
+        if (change === 'source') f.club._audioStreamUrl = 'https://audio.example/new-choice.mp3';
+        if (change === 'dispose') f.club._disposed = true;
+        if (change === 'host') f.club.guardHostControl = () => false;
+        resolve([{ url: 'https://mcdn.podbean.com/latest.mp3', title: 'Resident' }]);
+        if (change === 'host') assert.equal(await pending, false);
+        else await assert.rejects(pending, /cancelled/);
+        assert.equal(f.plays.length, 0, change);
+    }
+});
+
 test('restarting the same saved stream resumes its last finite playback position', async () => {
     const first = libraryFixture();
     first.library.save('https://audio.example/long-set.mp3', 'Long set');

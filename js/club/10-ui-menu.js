@@ -148,7 +148,6 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'gashouderLookahead') return this.getGashouderLookaheadStatus();
         if (button.action === 'gashouderGPUCrowd') return !this.gashouderGPUCrowdEnabled ? 'OFF: STANDARD DANCERS'
             : this._gashouderGPUCrowd?.error ? 'STOPPED: RETRY OFF / ON'
-            : this.getCharacterStyle() !== 'quaternius' ? 'CHOOSE STANDARD CROWD'
             : `${this._gashouderGPUCrowd?.actors.size || 0} ON GPU${this._gashouderGPUCrowd?.pending ? ': PREPARING' : ''}`;
         if (['cycleShowProgram', 'cycleSheetSpeed', 'toggleReducedShowSmoke'].includes(button.control) ||
             Object.hasOwn(VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS, button.control)) {

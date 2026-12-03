@@ -16,7 +16,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { Blob } from 'node:buffer';
 import { readClubSource } from './club-sources.mjs';
-import { sanitizeState } from '../worker/src/relay.js';
+import { sanitizeShow, sanitizeState } from '../worker/src/relay.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -3055,7 +3055,7 @@ test('Gashouder defaults to its arena-scale looks and synchronizes to followers'
             assert.ok(cue.bars >= 8, `${cue.look} lasts long enough to read across the hall`);
         }
     }
-    assert.equal(show.looks.gashouderPeak.strobeSync, 'bar');
+    assert.equal(show.looks.gashouderPeak.strobesActive, false, 'only the confirmed release arms the strobe bank');
     assert.equal(show.looks.gashouderPeak.ledWallActive, true);
     club.photosensitiveSafeMode = true;
     show._applyLook(show.looks.gashouderPeak);
@@ -3075,7 +3075,7 @@ test('Gashouder defaults to its arena-scale looks and synchronizes to followers'
     assert.equal(frame.fx.showProgram, 'gashouder');
     assert.equal(follower.applyRemote(frame, true), true);
     assert.equal(follower.program, 'gashouder');
-    assert.equal(follower._cue.look, 'gashouderPeak');
+    assert.equal(follower._cue.look, 'gashouderAfterburn');
 });
 
 test('Gashouder offers one show while the other venue retains its show styles', () => {
@@ -3682,7 +3682,7 @@ test('Gashouder ahead analysis only biases the next movement when preview energy
     assert.equal(previewReads, 2, 'other show programs must not read preview energy');
 });
 
-test('Gashouder ahead analysis defaults to enabled, reads near-future phrase windows and anticipates upcoming drops', () => {
+test('Gashouder ahead analysis defaults to enabled but broad energy cannot start a countdown', () => {
     const store = new Map();
     const { window: audioWin } = loadClassic('js/club/11-audio.js', {
         VRClubUI: class {},
@@ -3721,7 +3721,7 @@ test('Gashouder ahead analysis defaults to enabled, reads near-future phrase win
     assert.ok(Math.abs(audioClub.getGashouderLookaheadWindow(4, 8) - 0.42) < 1e-6);
 
     const { window: showWin } = loadClassic('js/showDirector.js');
-    let nearPreview = 0.42;
+    const nearPreview = 0.42;
     const club = {
         venueId: 'gashouder',
         vjManualMode: false,
@@ -3738,8 +3738,409 @@ test('Gashouder ahead analysis defaults to enabled, reads near-future phrase win
     director._barsSinceMovement = director._movement.minBars;
     director._energy = 0.2;
     director._onBar();
-    assert.equal(director._setPieceName(), 'countdown', 'a surging 4-bar lookahead window triggers a countdown before the drop lands');
-    assert.equal(director._setPieceThen, 'ignition');
+    assert.equal(director._setPieceName(), null, 'a broad energy swell is not timestamped kick evidence');
+});
+
+function gashouderMusicHarness(forecast = null, safe = false) {
+    let now = 0;
+    const { ShowDirector } = loadClassic('js/showDirector.js', { performance: { now: () => now } }).window;
+    const club = {
+        venueId: 'gashouder', vjManualMode: false, photosensitiveSafeMode: safe, dtScale: 1,
+        _audioKind: 'stream', audioElement: { currentTime: 10, currentSrc: 'track-a', paused: false, playbackRate: 1 },
+        vjDirector: { bpm: 120, beatNumber: 0, realOnsetCount: 32, lastRealOnsetAt: 0, onsetStreak: 8, beatEnvelope: 1 },
+        getGashouderTransitionForecast: () => forecast
+    };
+    const show = new ShowDirector(club);
+    show._lastBeatNumber = 0;
+    return {
+        club, show,
+        step(seconds, { kick = false, level = 0.1, energy = 0.2, audible = true, offset = 0 } = {}) {
+            club.dtScale = Math.max(0.25, Math.min(4, (seconds * 1000 - now) / 16.667));
+            now = seconds * 1000;
+            club.audioElement.currentTime = 10 + seconds + offset;
+            const vj = club.vjDirector;
+            vj.beatNumber = Math.floor(seconds * 2);
+            if (kick) {
+                vj.onsetStreak = now - vj.lastRealOnsetAt <= 750 ? vj.onsetStreak + 1 : 1;
+                vj.lastRealOnsetAt = now;
+                vj.realOnsetCount++;
+            }
+            show.update(seconds, { hasAudio: audible, bass: level, mid: level, treble: level, low: kick ? 1 : 0, energy });
+        }
+    };
+}
+
+test('Gashouder demo retries blocked audio without a notice and cancels retries on source changes or teardown', async () => {
+    const ui = readFileSync(join(ROOT, 'js', 'ui-init.js'), 'utf8');
+    const source = ui.slice(ui.indexOf('function startGashouderDemoMusic('), ui.indexOf('// Enter Club Button'));
+    for (const mode of ['blocked', 'suspended', 'source', 'teardown']) {
+        const listeners = new Map(), teardowns = [], status = { textContent: '' };
+        let plays = 0, announced;
+        const club = {
+            audioContext: { state: mode === 'suspended' ? 'suspended' : 'running' },
+            nowPlayingLabel: 'Resident fixture',
+            _ensureAudioContext() { if (plays > 0) this.audioContext.state = 'running'; },
+            showErrorMessage() { assert.fail('an autoplay block must not show an error overlay'); }
+        };
+        const library = {
+            async playResidentDemo() {
+                plays++;
+                club._audioStreamUrl = 'resident';
+                club._audioKind = 'stream';
+                if (plays === 1 && mode !== 'suspended') {
+                    throw Object.assign(new Error('Autoplay blocked'), { name: 'NotAllowedError' });
+                }
+                return true;
+            }
+        };
+        const context = {
+            document: {
+                getElementById(id) { assert.equal(id, 'audioNowPlaying'); return status; },
+                addEventListener(type, handler) { listeners.set(type, handler); },
+                removeEventListener(type) { listeners.delete(type); }
+            },
+            entryNowPlaying: '', uiTeardowns: teardowns,
+            ensureMusicLibrary: () => library,
+            announceNowPlaying: label => { announced = label; },
+            uiLog: { warn() { assert.fail('unexpected music failure'); } }
+        };
+        vm.runInNewContext(source, context);
+        context.startGashouderDemoMusic(club);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(listeners.size, 2, 'audio must remain retryable without banner controls');
+        if (mode === 'teardown') teardowns.forEach(cleanup => cleanup());
+        else {
+            if (mode === 'source') club._audioStreamUrl = 'another-set';
+            listeners.get(mode === 'suspended' ? 'pointerdown' : 'keydown')();
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        assert.equal(listeners.size, 0);
+        assert.equal(plays, mode === 'blocked' || mode === 'suspended' ? 2 : 1);
+        if (plays === 2) assert.equal(announced, 'Resident fixture');
+    }
+});
+
+test('Gashouder quiets on the predicted break and never invents a peak in a prolonged rhythmic break', () => {
+    const h = gashouderMusicHarness({ breakAt: 12, returnAt: Infinity, confidence: 0.85, strength: 0 });
+    const looks = new Map(), solos = new Set();
+    for (let t = 0; t <= 1.5; t += 0.25) h.step(t, { kick: t % 0.5 === 0, level: 0.4 });
+    h.step(2);
+    assert.ok(h.club.masterIntensity <= 0.4, 'the first predicted missing kick should lower the show, not wait seven beats');
+    assert.equal(h.club.kickDepth, 0, 'synthetic grid beats cannot punch a break');
+    for (let t = 2.25; t <= 420; t += 0.25) {
+        h.step(t, { level: 0.3 }); // A loud pad/rhythm bed, but no kicks.
+        assert.ok(h.club.masterIntensity <= 0.4);
+        assert.ok(h.club.spotlightSpeed <= 0.3);
+        assert.equal(h.club.strobesActive, false);
+        assert.equal(h.club.spotStrobeActive, false);
+        assert.notEqual(h.club.ledPattern, 19, 'Warehouse flashes are not a quiet-break accompaniment');
+        if (t >= 10) {
+            looks.set(h.show._cue.look, (looks.get(h.show._cue.look) || 0) + 1);
+            solos.add(JSON.stringify([h.club.lightsActive, h.club.mirrorBallActive, h.club.laserSheetActive, h.club.ledPattern]));
+        }
+    }
+    assert.equal(h.show._setPieceName(), 'breakdown', 'a break must survive the old 96-bar ceiling');
+    assert.equal(h.show.musicTransition.serial, 0);
+    assert.equal(looks.size, 4, 'a long break must vary its authored quiet looks, not hold one state');
+    assert.equal(solos.size, 4, 'the quieting overlay must preserve different rendered fixture combinations');
+    const total = [...looks.values()].reduce((a, b) => a + b, 0);
+    assert.ok(Math.max(...looks.values()) / total < 0.3, 'no quiet look dominates the break');
+
+    const follower = gashouderMusicHarness();
+    follower.show.setFollower(true);
+    for (const bar of [0, 8, 16, 24]) {
+        h.show._setPiece.onBar(h.show, bar);
+        h.show._applyContinuous(h.club.vjDirector, { hasAudio: true, low: 0 });
+        follower.show.applyRemote(sanitizeShow({ m: 'show', sp: 'breakdown', spb: bar, bib: 0,
+            fx: { showProgram: 'gashouder' } }));
+        follower.show._applyContinuous(follower.club.vjDirector, { hasAudio: false });
+        assert.equal(follower.show._cue.look, h.show._cue.look);
+        for (const key of ['lightsActive', 'mirrorBallActive', 'laserSheetActive', 'ledPattern', 'kickDepth']) {
+            assert.equal(follower.club[key], h.club[key], `followers retain the host quiet solo's ${key}`);
+        }
+    }
+});
+
+test('Gashouder sustained grooves keep distinct non-flashing looks without one state dominating', () => {
+    const h = gashouderMusicHarness();
+    const looks = new Map(), fixtures = new Set();
+    let lastLook, since = 120, longest = 0, clear = 0, wall = 0, samples = 0;
+    for (let t = 0; t <= 720; t += 0.25) {
+        h.step(t, { kick: t % 0.5 === 0, level: 0.22, energy: 0.6 });
+        assert.equal(h.club.strobesActive, false);
+        assert.equal(h.club.spotStrobeActive, false);
+        if (t < 120) continue;
+        samples++;
+        if (!h.club.smokeActive) clear++;
+        if (h.club.ledWallActive) wall++;
+        const look = h.show._cue.look;
+        looks.set(look, (looks.get(look) || 0) + 1);
+        fixtures.add(JSON.stringify([h.club.lightsActive, h.club.lasersActive, h.club.laserSheetActive,
+            h.club.mirrorBallActive, h.club.spotPrismActive, h.club.spotSequence, h.club.ledPattern]));
+        if (look !== lastLook) { since = t; lastLook = look; }
+        longest = Math.max(longest, t - since);
+    }
+    assert.ok(looks.size >= 7, 'a steady track includes the architectural canopy as well as aerial looks');
+    assert.ok(fixtures.size >= 7, 'variety must reach fixture state, not just cue names');
+    const total = [...looks.values()].reduce((a, b) => a + b, 0);
+    assert.ok(Math.max(...looks.values()) / total < 0.25, 'one look must not occupy most of the groove');
+    assert.ok(longest > 16 && longest <= 32, `authored developments must span up to sixteen bars, got ${longest}s`);
+    assert.ok(clear / samples >= 0.1, 'smoke needs genuine clear-air recovery passages');
+    assert.ok(wall / samples >= 0.6, 'roof solos must leave the wall present through most of the show');
+    assert.equal(h.show.musicTransition.serial, 0, 'groove variety must never fabricate a returning-kick celebration');
+});
+
+test('Gashouder soft and medium returns resume interrupted progress instead of restarting Orbit', () => {
+    for (const strength of [0.35, 0.6]) {
+        const { show, club } = gashouderMusicHarness();
+        show._enterMovement('pulse');
+        show._cueIndex = 3;
+        show._applyCue(show.movements.pulse.cues[3]);
+        show._barCounter += 5;
+        show._barsSinceMovement = 37;
+        show._beginSetPiece('breakdown', 'pulse');
+        show._barCounter += 10;
+        show._beginSetPiece('gather', 'pulse');
+        show._musicReturnStrength = strength;
+        show._release(club.vjDirector);
+        show._barCounter++;
+        show._onBar();
+        assert.equal(show._cue.look, 'gashouderColumns');
+        assert.equal(show._barCounter - show._cueStartBar, 5, 'the break must not consume or reset cue progress');
+        assert.equal(show._barsSinceMovement, 37);
+        const follower = gashouderMusicHarness();
+        follower.show.setFollower(true);
+        follower.show.applyRemote({ m: 'show', ...show.snapshot(), fx: { showProgram: 'gashouder' } }, true);
+        assert.equal(follower.show._cue.look, show._cue.look);
+        assert.equal(follower.show._barCounter - follower.show._cueStartBar, 5);
+        show._barCounter += 7;
+        show._onBar();
+        assert.equal(show._cue.look, 'gashouderCanopy', 'remaining bars finish before the next different subject');
+
+        show._beginSetPiece('breakdown', 'pulse');
+        show._musicReturnStrength = 1;
+        show._release(club.vjDirector);
+        show._barCounter++;
+        show._onBar();
+        assert.equal(show._movementName, 'ignition', 'strong returns still start a fresh earned peak progression');
+    }
+});
+
+test('Gashouder forecast gathering eases haze and roof preparation with matching late followers', () => {
+    const host = gashouderMusicHarness(), remote = gashouderMusicHarness();
+    host.show._beginSetPiece('gather', 'pulse');
+    host.show._applyContinuous(host.club.vjDirector, { hasAudio: true, low: 0 });
+    const initial = host.club.fogIntensity;
+    host.show._barCounter++;
+    host.show._applyContinuous(host.club.vjDirector, { hasAudio: true, low: 0 });
+    assert.ok(host.club.fogIntensity > initial && host.club.fogIntensity < 1.2);
+    assert.equal(host.show.musicTransition.serial, 0, 'preparing the room cannot manufacture a return');
+    remote.show.setFollower(true);
+    remote.show.applyRemote({ m: 'show', ...host.show.snapshot(), fx: { showProgram: 'gashouder' } }, true);
+    remote.show._applyContinuous(remote.club.vjDirector, { hasAudio: false });
+    assert.equal(remote.club.fogIntensity, host.club.fogIntensity);
+    assert.equal(remote.show.cuePosition, host.show.cuePosition);
+    assert.equal(remote.club.strobesActive, false);
+});
+
+test('Gashouder forecasts arm a first-kick landing, grade its strength and never fire a timer payoff', () => {
+    const { VRClubAudioCrowd } = loadClassic('js/club/11-audio-crowd.js', {
+        VRClubUI: class {}, performance: { now: () => 12000 }
+    }).window;
+    for (const [level, strength, piece] of [[0.10, 0.2, 'softReturn'], [0.28, 0.6, 'mediumReturn'], [0.45, 1, 'release']]) {
+        for (const safe of [false, true]) {
+            const forecast = { breakAt: Infinity, returnAt: 22, confidence: 0.85, strength };
+            const h = gashouderMusicHarness(forecast, safe);
+            for (let t = 0; t < 12; t += 0.25) {
+                h.step(t);
+                assert.equal(h.show.musicTransition.serial, 0, 'anticipation must wait for a real kick');
+                assert.equal(h.club.strobesActive, false);
+            }
+            assert.equal(h.show._setPieceName(), 'gather');
+            h.step(12, { kick: true, level, energy: strength });
+            assert.equal(h.show._setPieceName(), piece);
+            assert.equal(h.show.musicTransition.serial, 1);
+            assert.equal(h.show.musicTransition.at, 12000, 'the first confirmed onset, not a four-bar timer, owns the landing');
+            assert.equal(h.club.strobesActive, piece === 'release' && !safe);
+            let celebrated = false;
+            Object.assign(h.club, {
+                showDirector: h.show,
+                _djRig: { ok: true, root: { isEnabled: () => true }, update() {} },
+                _djPerformer: { update(_dt, music) { celebrated = music.drop; } },
+                _unanalysedDanceMusic: () => null
+            });
+            VRClubAudioCrowd.prototype._updateDJ.call(h.club, 1 / 60, { hasAudio: true, energy: strength });
+            assert.equal(celebrated, piece === 'release', 'DJ and lights must consume the same graded musical landing');
+            for (let t = 12.25; t <= 16; t += 0.25) h.step(t, { kick: t % 0.5 === 0, level, energy: strength });
+            assert.equal(h.club.strobesActive, false, 'the earned strobe accent must finish after one bar');
+            assert.equal(h.show.musicTransition.serial, 1);
+        }
+    }
+    const falseForecast = { breakAt: Infinity, returnAt: 22, confidence: 0.85, strength: 1 };
+    const h = gashouderMusicHarness(falseForecast);
+    for (let t = 0; t <= 20; t += 0.25) h.step(t, { level: 0.35 });
+    assert.equal(h.show.musicTransition.serial, 0, 'a forecast with no returning kick never releases');
+    assert.equal(h.show._setPieceName(), 'breakdown', 'expired anticipation returns to quiet');
+});
+
+test('Gashouder peak lighting outlasts the DJ gesture without extending flashes or ignoring a new break', () => {
+    for (const safe of [false, true]) {
+        const h = gashouderMusicHarness({ returnAt: 22, breakAt: Infinity, confidence: 0.9, strength: 1 }, safe);
+        const { dj } = loadDJPerformer();
+        const music = { hasAudio: true, bpm: 120, energy: 1, beatPhase: 0, bar: 0, drop: false };
+        for (let t = 0; t < 12; t += 0.25) h.step(t);
+        let serial = 0;
+        for (let tick = 0; tick < 128; tick++) {
+            const t = 12 + tick / 4;
+            h.step(t, { kick: tick % 2 === 0, level: 0.45, energy: 1 });
+            music.drop = h.show.musicTransition.serial !== serial;
+            serial = h.show.musicTransition.serial;
+            music.bar = Math.floor(t / 2);
+            for (let frame = 0; frame < 15; frame++) {
+                music.beatPhase = ((tick * 15 + frame) / 30) % 1;
+                dj.update(1 / 60, music);
+                music.drop = false;
+            }
+            if (tick === 0) assert.equal(dj.activity, 'handsUp');
+            if (t >= 15) {
+                assert.notEqual(dj.activity, 'handsUp', 'the DJ returns to the decks after the finite gesture');
+                assert.equal(h.show._cue.look, 'gashouderAfterburn', 'lighting must not fall back when the arms lower');
+                assert.equal(h.show.gashouderLook.hue, h.show.looks.gashouderPeak.hue);
+                assert.ok(h.club.masterIntensity > 0.65, 'the sustained passage retains peak headroom');
+                assert.equal(h.club.strobesActive || h.club.spotStrobeActive, false);
+                assert.notEqual(h.club.ledPattern, 19, 'the afterburn must not extend Warehouse flashes');
+            }
+        }
+        assert.equal(h.show.musicTransition.serial, 1, 'sustaining the lights must not retrigger celebrations');
+        const follower = gashouderMusicHarness(null, safe);
+        follower.show.setFollower(true);
+        const snapshot = { m: 'show', ...h.show.snapshot(), fx: { showProgram: 'gashouder' } };
+        follower.show.applyRemote(snapshot, true);
+        follower.show.applyRemote(snapshot);
+        assert.equal(follower.show._cue.look, 'gashouderAfterburn');
+        assert.equal(follower.show.cuePosition, h.show.cuePosition);
+        for (let t = 44; t <= 48; t += 0.25) h.step(t, { level: 0.1 });
+        assert.equal(h.show._setPieceName(), 'breakdown', 'a real break still interrupts the sustained peak');
+        assert.ok(h.club.masterIntensity <= 0.36);
+    }
+});
+
+test('Gashouder retains two-kick fallback and rejects stale returns, source jumps and ownership overrides', () => {
+    const h = gashouderMusicHarness();
+    for (let t = 0; t < 10; t += 0.25) h.step(t);
+    h.step(10, { kick: true, level: 0.45, energy: 1 });
+    assert.equal(h.show.musicTransition.serial, 0, 'an unforecast isolated hit is not a return');
+    h.step(10.5, { kick: true, level: 0.45, energy: 1 });
+    assert.equal(h.show.musicTransition.serial, 1);
+    assert.equal(h.show.musicTransition.at, 10500);
+    const live = gashouderMusicHarness();
+    live.club._audioKind = 'network';
+    live.club._networkMusic = { element: { paused: false, ended: false } };
+    live.club.audioElement.paused = true; // The unused URL/file element is paused during a broadcast.
+    for (let t = 0; t < 10; t += 0.25) live.step(t);
+    live.step(10, { kick: true, level: 0.45, energy: 1 });
+    live.step(10.5, { kick: true, level: 0.45, energy: 1 });
+    assert.equal(live.show.musicTransition.serial, 1, 'live input must use its stream element, not the paused file player');
+
+    for (const mode of ['seek', 'short-seek', 'source', 'pause', 'manual', 'hold', 'follower']) {
+        const x = gashouderMusicHarness({ returnAt: 20, breakAt: Infinity, confidence: 0.9, strength: 1 });
+        for (let t = 0; t < 10; t += 0.25) x.step(t);
+        assert.ok(x.show._gashouderResume, 'the automatic break retains the interrupted progression');
+        if (mode === 'source') x.club.audioElement.currentSrc = 'track-b';
+        if (mode === 'short-seek') x.club._audioSeekSerial = 1;
+        if (mode === 'pause') x.club.audioElement.paused = true;
+        if (mode === 'manual') x.club.vjManualMode = true;
+        if (mode === 'hold') x.show._hold = { until: Infinity };
+        if (mode === 'follower') x.show.setFollower(true);
+        x.step(10, { kick: true, level: 0.45, energy: 1, offset: mode === 'seek' ? 100 : 0 });
+        assert.equal(x.show.musicTransition.serial, 0, `${mode} must not produce an automatic return`);
+        if (['seek', 'short-seek', 'source', 'pause', 'follower'].includes(mode)) {
+            assert.equal(x.show._gashouderResume, null, `${mode} must discard the old progression`);
+        }
+    }
+    const follower = gashouderMusicHarness();
+    follower.show.setFollower(true);
+    const frame = sanitizeShow({ m: 'show', sp: 'mediumReturn', spb: 0, bib: 0, fx: { showProgram: 'gashouder' } });
+    assert.equal(follower.show.applyRemote(frame), true);
+    assert.equal(follower.show._cue.look, 'gashouderReturn');
+    assert.equal(follower.show.musicTransition.strength, 0.6, 'followers use the host graded return, not local forecast evidence');
+    follower.show.applyRemote(frame);
+    assert.equal(follower.show.musicTransition.serial, 1);
+    follower.show.applyRemote(sanitizeShow({ ...frame, sp: 'release', bib: 2 }));
+    assert.equal(follower.show.musicTransition.confirmed, false, 'a late join halfway through a release is not a fresh DJ celebration');
+});
+
+test('Gashouder preview reconstructs 60 Hz source-time kicks at slow frame rates and rejects swells, holes and seeks', () => {
+    const { VJDirector } = loadClassic('js/vjDirector.js').window;
+    const { VRClubAudio } = loadClassic('js/club/11-audio.js', { VRClubUI: class {}, VJDirector }).window;
+    let time = 0, returnKicks = true;
+    const state = {
+        sourceUrl: 'track', started: true, failed: false,
+        times: new Float64Array(2400), energy: new Float32Array(2400), writeIndex: 0, count: 0,
+        pulseTimes: new Float64Array(14400), pulseKicks: new Uint8Array(14400), pulseWrite: 0, pulseCount: 0,
+        detector: VJDirector.createKickPreview(120),
+        band: { peak: 0.001, at: 0, short: 0, long: 0, started: false, quietSince: 0 },
+        steps: { count: 0, times: new Float64Array(64), lows: new Float32Array(64), raws: new Float32Array(64) },
+        kickSamples: new Float32Array(VRClubAudio.GASHOUDER_LOOKAHEAD_FFT), lastPulseTime: -Infinity,
+        forecast: { breakAt: Infinity, returnAt: Infinity, confidence: 0, strength: 0 },
+        kickAnalyser: {
+            getFloatTimeDomainData(out) {
+                for (let i = 0; i < out.length; i++) {
+                    const t = time - (out.length - i) / 12000;
+                    const active = t < 8 || returnKicks && t >= 20;
+                    const phase = ((t % 0.5) + 0.5) % 0.5;
+                    out[i] = Math.sin(t * Math.PI * 110) * (0.003 + (active ? 0.5 * Math.exp(-phase / 0.035) : 0));
+                }
+            }
+        }
+    };
+    const club = Object.assign(Object.create(VRClubAudio.prototype), {
+        venueId: 'gashouder', _gashouderLookaheadEnabled: true, _audioKind: 'stream',
+        audioElement: { currentTime: 7, currentSrc: 'track', paused: false, playbackRate: 1 },
+        audioContext: { state: 'running', sampleRate: 48000 }, vjDirector: { bpm: 120 },
+        _gashouderLookahead: state
+    });
+    for (time = 0.4; time <= 30; time += 0.4) {
+        club._sampleGashouderPreviewKicks(state, time);
+        state.times[state.writeIndex] = time;
+        state.energy[state.writeIndex++] = time < 8 ? 0.35 : time < 20 ? 0.06 : 0.4;
+        state.count++;
+    }
+    let forecast = club.getGashouderTransitionForecast();
+    assert.ok(Math.abs(forecast.breakAt - 8) < 0.08, `break timing error: ${forecast.breakAt - 8}`);
+    club.audioElement.currentTime = 18;
+    state.playTime = undefined; // Advance this test's main source clock without a discontinuity.
+    forecast = club.getGashouderTransitionForecast();
+    assert.ok(Math.abs(forecast.returnAt - 20) < 0.08, `return timing error: ${forecast.returnAt - 20}`);
+    assert.ok(forecast.confidence >= 0.8);
+    club._clearGashouderPreviewEvidence(state);
+    state.playTime = undefined;
+    for (time = 1.6; time <= 30; time += 1.6) {
+        club._sampleGashouderPreviewKicks(state, time); // 400 ms wall-clock reads at 4x playback.
+        state.times[state.writeIndex] = time;
+        state.energy[state.writeIndex++] = time < 8 ? 0.35 : time < 20 ? 0.06 : 0.4;
+        state.count++;
+    }
+    forecast = club.getGashouderTransitionForecast();
+    assert.ok(Math.abs(forecast.returnAt - 20) < 0.08, 'slow rendering must not alias away the forecast kicks');
+    assert.equal(forecast.strength, null, 'sparse spectral reads must not fabricate a contrast measurement');
+    club.audioElement.currentTime = 23;
+    assert.equal(club.getGashouderTransitionForecast(), null, 'a seek inside the scanned region still invalidates evidence');
+    assert.equal(state.pulseCount, 0);
+    time = 40;
+    club._sampleGashouderPreviewKicks(state, time);
+    assert.ok(state.pulseCount <= 165, 'unobserved audio must not connect old and new kick groups');
+    club._clearGashouderPreviewEvidence(state);
+    returnKicks = false;
+    club.audioElement.currentTime = 18;
+    state.playTime = undefined;
+    for (time = 0.4; time <= 30; time += 0.4) {
+        club._sampleGashouderPreviewKicks(state, time);
+        state.times[state.writeIndex] = time;
+        state.energy[state.writeIndex++] = time >= 20 ? 0.45 : 0.06;
+        state.count++;
+    }
+    assert.equal(club.getGashouderTransitionForecast(), null, 'a broad spectral swell without kick onsets cannot arm a return');
 });
 
 test('Gashouder ahead analysis waits for and averages the covered future window', () => {
@@ -12540,6 +12941,14 @@ test('generic DJs: one load per DJ, a clean swap, queued switches and safe ids',
     assert.equal(club2._initialDJId(), 'male');
     store.set('vrclub.questDJ', 'female');
     assert.equal(club2._initialDJId(), 'female');
+    club2.gashouderDemo = true;
+    assert.equal(club2._initialDJId(), 'male', 'the Resident demo starts with the male DJ');
+    assert.equal(store.get('vrclub.questDJ'), 'female', 'the demo must not change the saved preference');
+    store.set('vrclub.questDJ', 'personal');
+    club2.hasCustomAvatarGlb = () => true;
+    assert.equal(club2._initialDJId(), 'male', 'restoring an uploaded body must not restore a personal DJ over the demo');
+    club2.gashouderDemo = false;
+    assert.equal(club2._initialDJId(), 'personal', 'ordinary entry still respects the personal DJ');
     assert.ok(chooser);
 });
 
@@ -15333,6 +15742,56 @@ test('a sparse audio frame does not switch the DJ to the silent clock or consume
     assert.equal(club._djMusic.hasAudio, false, 'genuine silence must still reach the DJ');
 });
 
+test('Gashouder DJ celebrations consume only a fresh, strong shared show return', () => {
+    let now = 10000;
+    const { VRClubAudioCrowd } = loadClassic('js/club/11-audio-crowd.js', {
+        VRClubUI: class {}, performance: { now: () => now }
+    }).window;
+    const show = {
+        _setPiece: null, setPieces: { release: {} }, _movementName: 'pulse', _energy: 0.1,
+        musicTransition: { serial: 0, confirmed: false, strength: 0, at: now }
+    };
+    const vj = {
+        bpm: 120, beatNumber: 0, realOnsetCount: 10, lastRealOnsetAt: now - 100, onsetStreak: 2
+    };
+    const celebrations = [];
+    const club = Object.assign(Object.create(VRClubAudioCrowd.prototype), {
+        venueId: 'gashouder',
+        _audioKind: 'stream',
+        audioElement: { currentSrc: 'https://audio.example/set.mp3', currentTime: 50 },
+        _djRig: { ok: true, root: { isEnabled: () => true }, update() {} },
+        _djPerformer: { update(_dt, music) { celebrations.push(music.drop); } },
+        vjDirector: vj,
+        showDirector: show,
+        barPhase: 0,
+        _unanalysedDanceMusic: () => null,
+        getGashouderLookaheadWindow() { throw new Error('the DJ must not make an independent forecast decision'); }
+    });
+    const update = () => VRClubAudioCrowd.prototype._updateDJ.call(club, 1 / 60, { hasAudio: true, energy: 0.5 });
+
+    update();
+    show._setPiece = show.setPieces.release;
+    update();
+    assert.equal(celebrations.at(-1), false, 'a show release alone is not a musical peak');
+
+    Object.assign(show.musicTransition, { serial: 1, confirmed: false, strength: 1 });
+    update();
+    assert.equal(celebrations.at(-1), false, 'arming a forecast is not a confirmed return');
+    Object.assign(show.musicTransition, { serial: 2, confirmed: true, strength: 0.6 });
+    update();
+    assert.equal(celebrations.at(-1), false, 'a gentle return should not get a peak celebration');
+
+    Object.assign(show.musicTransition, { serial: 3, confirmed: true, strength: 1 });
+    update();
+    assert.equal(celebrations.at(-1), true);
+    update();
+    assert.equal(celebrations.at(-1), false, 'one shared return produces one celebration edge');
+    now += 1000;
+    show.musicTransition.serial++;
+    update();
+    assert.equal(celebrations.at(-1), false, 'late body creation must not celebrate an old return');
+});
+
 test('the DJ uses deliberate, asymmetric role gestures instead of mirrored continuous loops', () => {
     const { dj, DJPerformer } = loadDJPerformer();
     assert.equal(DJPerformer.ACTIVITIES.cue.bars, 2, 'cueing holds the headphone for too long');
@@ -16759,6 +17218,44 @@ test('smoke output follows the shared beat, drives both machines, and respects i
     club.smokeActive = false;
     step(33);
     assert.ok(club.fogMachines.every(m => m.emitter.emitRate === 0 && !m.isBursting));
+});
+
+test('Gashouder authored smoke regions use only existing emitters and respect reduction, VR budgets and manual handoff', () => {
+    const proto = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} }).window.VRClubAnimationCore.prototype;
+    const { club, show } = gashouderMusicHarness();
+    const regions = ['ring', 'ring', 'ring', 'ring', 'ring', 'ring', 'stage', 'stage'];
+    Object.assign(club, {
+        showDirector: show, scene: {}, gashouderLighting: { fogMachinePositions: regions.map(region => ({ region })) },
+        fogMachines: regions.map(() => ({ emitter: {}, ledMat: {}, isBursting: false })),
+        cachedColors: { fogActive: {}, fogReady: {}, fogContinuous: {}, fogOff: {} },
+        spotRigBeat: () => 16, _tintClubAir() {}
+    });
+    const step = () => {
+        proto.updateFogMachines.call(club, { time: 1, dt: 1 / 60 });
+        return club.fogMachines.map(machine => machine.emitter.emitRate);
+    };
+    show._applyCue({ look: 'gashouderChase', bars: 8 });
+    const stage = step();
+    assert.ok(stage.slice(0, 6).every(rate => rate === 0));
+    assert.ok(stage.slice(6).every(rate => rate > 0));
+    const total = stage.reduce((a, b) => a + b, 0);
+    assert.ok(total <= 2 * 150 * club.fogIntensity, 'selected emitters cannot redistribute/increase the old total budget');
+    club.reducedShowSmoke = true;
+    const reduced = step();
+    assert.ok(reduced[6] < stage[6], 'personal reduction suppresses the extra output');
+    club.isInVRMode = true;
+    club.tierSettings = { vrFogOutputScale: 0.55 };
+    const vr = step();
+    assert.ok(vr[6] <= reduced[6] * 0.55, 'regional choreography retains the headset budget');
+    show._applyCue({ look: 'gashouderOrbit', bars: 8 });
+    const ring = step();
+    assert.ok(ring.slice(0, 6).every(rate => rate > 0));
+    assert.ok(ring.slice(6).every(rate => rate === 0));
+    show._applyCue({ look: 'gashouderCanopy', bars: 16 });
+    assert.ok(step().every(rate => rate === 0), 'the roof reveal provides a true smoke-off passage');
+    show._applyCue({ look: 'gashouderChase', bars: 8 });
+    club.vjManualMode = true;
+    assert.ok(step().every(rate => rate > 0), 'manual control cannot inherit a cue-only region mask');
 });
 
 test('Maximum plus bursts activates stopped fog machines and fills the room without bypassing personal reduction or tier budgets', () => {

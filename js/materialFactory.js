@@ -4,10 +4,19 @@
 
 class MaterialFactory {
     createCrowdBatchMaterial(source, name) {
-        if (!source || source.getActiveTextures().length) {
-            throw new Error('GPU crowd batching currently supports untextured crowd materials only.');
+        if (!(source instanceof BABYLON.PBRMaterial) && !(source instanceof BABYLON.PBRMetallicRoughnessMaterial)) {
+            throw new Error('GPU crowd batching needs a supported PBR character material.');
         }
-        const material = source.clone(name);
+        const Type = source instanceof BABYLON.PBRMaterial ? BABYLON.PBRMaterial : BABYLON.PBRMetallicRoughnessMaterial;
+        // Instanciate shares embedded GLB textures instead of cloning unready texture wrappers.
+        const material = BABYLON.SerializationHelper.Instanciate(() => new Type(name, this.scene), source);
+        material.id = material.name = name;
+        for (const key of ['clearCoat', 'anisotropy', 'brdf', 'sheen', 'subSurface', 'iridescence', 'stencil']) {
+            if (source[key] && material[key]) BABYLON.SerializationHelper.Instanciate(() => material[key], source[key]);
+        }
+        for (const key of ['needAlphaBlending', 'needAlphaTesting']) {
+            if (Object.hasOwn(source, key)) material[key] = source[key];
+        }
         if (this._SpecularAAPlugin && source.pluginManager?.getPlugin('VRClubSpecularAA')
             && !material.pluginManager?.getPlugin('VRClubSpecularAA')) {
             new this._SpecularAAPlugin(material);

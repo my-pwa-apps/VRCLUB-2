@@ -35,7 +35,7 @@ function sandbox() {
     box.document = { createElement: () => ({ getContext: () => null, style: {} }), addEventListener() {}, removeEventListener() {} };
     box.navigator = { userAgent: 'node' };
     vm.createContext(box);
-    for (const file of ['js/vendor/babylon.js', 'js/vendor/babylonjs.loaders.min.js', 'js/avatarRig.js', 'js/djPerformer.js', 'js/avatarManager.js', 'js/gashouderGPUCrowd.js']) {
+    for (const file of ['js/vendor/babylon.js', 'js/vendor/babylonjs.loaders.min.js', 'js/avatarRig.js', 'js/djPerformer.js', 'js/avatarManager.js', 'js/materialFactory.js', 'js/gashouderGPUCrowd.js']) {
         vm.runInContext(readFileSync(join(ROOT, file), 'utf8'), box, { filename: file });
     }
     box.BABYLON.Logger.LogLevels = box.BABYLON.Logger.WarningLogLevel | box.BABYLON.Logger.ErrorLogLevel;
@@ -64,8 +64,52 @@ async function loadRig(glb = 'club-dancer-male.glb', options = { eyeHeight: 1.7 
 const DT = 1 / 60;
 const makePose = () => ({ x: 0, z: -8, groundY: 0, eyeY: 1.7, headYaw: 0, headPitch: 0, left: null, right: null });
 
-test('GPU crowd baked skin preserves all thirteen moves, contacts and interpolated poses on real people', async () => {
-    for (const file of ['club-crowd-f1.glb', 'club-crowd-m2.glb']) {
+test('GPU crowd materials share all source textures and preserve PBR and alpha-test settings without touching source shaders', () => {
+    const box = sandbox(), B = box.BABYLON;
+    const engine = new B.NullEngine(), scene = new B.Scene(engine);
+    try {
+        const factory = new box.MaterialFactory(scene, 3);
+        for (const Type of [B.PBRMaterial, B.PBRMetallicRoughnessMaterial]) {
+            const source = new Type('source', scene);
+            const texture = B.RawTexture.CreateRGBATexture(new Uint8Array([128, 64, 32, 255]), 1, 1, scene);
+            texture.clone = () => { throw new Error('Source texture was cloned'); };
+            const slot = source instanceof B.PBRMaterial ? 'albedoTexture' : 'baseTexture';
+            source[slot] = texture;
+            source.clearCoat.isEnabled = true;
+            source.clearCoat.texture = texture;
+            source.transparencyMode = B.Material.MATERIAL_ALPHATEST;
+            source.alphaCutOff = 0.45;
+            source.backFaceCulling = false;
+            source.forceDepthWrite = true;
+            source.needAlphaBlending = () => false;
+            source.freeze();
+            const count = scene.textures.length;
+            const material = factory.createCrowdBatchMaterial(source, 'batch');
+            box.GashouderGPUCrowd.plugin(material);
+            assert.notEqual(material, source);
+            assert.equal(material[slot], texture);
+            assert.equal(material.clearCoat.texture, texture);
+            assert.notEqual(material.clearCoat, source.clearCoat);
+            assert.equal(material.clearCoat.isEnabled, true);
+            assert.equal(material.transparencyMode, B.Material.MATERIAL_ALPHATEST);
+            assert.equal(material.alphaCutOff, 0.45);
+            assert.equal(material.backFaceCulling, false);
+            assert.equal(material.forceDepthWrite, true);
+            assert.equal(material.needAlphaBlending(), false);
+            assert.equal(material.maxSimultaneousLights, 3);
+            assert.equal(source.isFrozen, true);
+            assert.equal(source.pluginManager?.getPlugin('GashouderGPUInterpolation') ?? null, null);
+            assert.equal(scene.textures.length, count);
+            material.dispose(false, false);
+            assert.ok(scene.textures.includes(texture), 'batch retirement must not dispose shared textures');
+            assert.equal(source[slot], texture);
+        }
+    } finally { scene.dispose(); engine.dispose(); }
+});
+
+test('GPU crowd baked skin preserves all thirteen moves, contacts and interpolated poses on both casts', async () => {
+    for (const file of ['club-crowd-f1.glb', 'club-crowd-m2.glb',
+        ...['nia', 'luca'].map(id => join(ROOT, 'js', 'models', 'characters', `${id}.glb`))]) {
         const { B, engine, scene, container, box } = await loadContainer(file);
         engine.getCaps().maxTextureSize = 4096;
         const GPU = box.GashouderGPUCrowd;
@@ -80,9 +124,11 @@ test('GPU crowd baked skin preserves all thirteen moves, contacts and interpolat
             assert.equal(reserved, baked.data.byteLength);
             assert.equal(scene.meshes.length, before, 'temporary baking meshes are released');
             const mesh = container.meshes.find(mesh => mesh.skeleton && mesh.getTotalVertices());
-            const positions = mesh.getVerticesData(B.VertexBuffer.PositionKind);
-            const indices = mesh.getVerticesData(B.VertexBuffer.MatricesIndicesKind);
-            const weights = mesh.getVerticesData(B.VertexBuffer.MatricesWeightsKind);
+            const parts = container.meshes.filter(part => part.skeleton && part.getTotalVertices()).map(part => ({
+                positions: part.getVerticesData(B.VertexBuffer.PositionKind),
+                indices: part.getVerticesData(B.VertexBuffer.MatricesIndicesKind),
+                weights: part.getVerticesData(B.VertexBuffer.MatricesWeightsKind)
+            }));
             const height = mesh.getBoundingInfo().boundingBox.maximum.y - mesh.getBoundingInfo().boundingBox.minimum.y;
             let worst = 0, keyWorst = 0;
             for (const [name, clip] of baked.clips) {
@@ -98,25 +144,27 @@ test('GPU crowd baked skin preserves all thirteen moves, contacts and interpolat
                     const first = Math.min(clip.steps - 1, Math.floor(frame)), mix = frame - first;
                     const a = (clip.start + first) * baked.width * 4;
                     const b = a + baked.width * 4;
-                    for (let vertex = 0; vertex < positions.length / 3; vertex += 7) {
-                        const p = positions.slice(vertex * 3, vertex * 3 + 3);
-                        const expected = [0, 0, 0], shown = [0, 0, 0];
-                        for (let influence = 0; influence < 4; influence++) {
-                            const bone = indices[vertex * 4 + influence] * 16;
-                            const weight = weights[vertex * 4 + influence];
-                            for (let axis = 0; axis < 3; axis++) {
-                                for (let column = 0; column < 4; column++) {
-                                    const index = bone + column * 4 + axis;
-                                    const value = (column === 3 ? 1 : p[column]) * weight;
-                                    expected[axis] += actual[index] * value;
-                                    shown[axis] += (B.FromHalfFloat(baked.data[a + index]) * (1 - mix)
-                                        + B.FromHalfFloat(baked.data[b + index]) * mix) * value;
+                    for (const { positions, indices, weights } of parts) {
+                        for (let vertex = 0; vertex < positions.length / 3; vertex += 7) {
+                            const p = positions.slice(vertex * 3, vertex * 3 + 3);
+                            const expected = [0, 0, 0], shown = [0, 0, 0];
+                            for (let influence = 0; influence < 4; influence++) {
+                                const bone = indices[vertex * 4 + influence] * 16;
+                                const weight = weights[vertex * 4 + influence];
+                                for (let axis = 0; axis < 3; axis++) {
+                                    for (let column = 0; column < 4; column++) {
+                                        const index = bone + column * 4 + axis;
+                                        const value = (column === 3 ? 1 : p[column]) * weight;
+                                        expected[axis] += actual[index] * value;
+                                        shown[axis] += (B.FromHalfFloat(baked.data[a + index]) * (1 - mix)
+                                            + B.FromHalfFloat(baked.data[b + index]) * mix) * value;
+                                    }
                                 }
                             }
+                            const error = Math.hypot(...expected.map((value, i) => value - shown[i])) * 1.7 / height;
+                            worst = Math.max(worst, error);
+                            if (mix < 0.00001) keyWorst = Math.max(keyWorst, error);
                         }
-                        const error = Math.hypot(...expected.map((value, i) => value - shown[i])) * 1.7 / height;
-                        worst = Math.max(worst, error);
-                        if (mix < 0.00001) keyWorst = Math.max(keyWorst, error);
                     }
                 }
                 group.stop();
@@ -130,6 +178,78 @@ test('GPU crowd baked skin preserves all thirteen moves, contacts and interpolat
             scene.dispose(); engine.dispose();
         }
     }
+});
+
+test('GPU crowd failure restores ordinary bodies and releases private materials without disposing shared textures', () => {
+    const box = sandbox(), B = box.BABYLON;
+    const engine = new B.NullEngine(), scene = new B.Scene(engine);
+    const originalConsole = box.console, originalHelper = box.VRClubAudioCrowd;
+    const errors = [], messages = [];
+    box.console = { ...console, error: (...args) => errors.push(args) };
+    box.VRClubAudioCrowd = { _loopFraction: () => 0.4 };
+    const manager = new box.GashouderGPUCrowd({ scene, showErrorMessage: text => messages.push(text) });
+    manager.publish = text => { manager.report = text; };
+    const group = {
+        name: 'dancer0_Dance_Loop', from: 0, to: 100, speedRatio: 1, isPlaying: true,
+        stop() { this.isPlaying = false; }, start() { this.isPlaying = true; }, goToFrame(frame) { this.frame = frame; }
+    };
+    const npc = {
+        name: 'dancer0', animations: [group], meshes: [{ isVisible: true }],
+        root: { isDisposed: () => false, isEnabled: () => true }
+    };
+    const texture = B.RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene);
+    const source = new B.PBRMaterial('source', scene);
+    source.albedoTexture = texture;
+    const material = new box.MaterialFactory(scene).createCrowdBatchMaterial(source, 'batch');
+    const mesh = new B.Mesh('batch', scene);
+    mesh.material = material;
+    const record = { key: 'f1', bytes: 8, batches: [{ mesh, material }], clips: new Map([['Dance_Loop', { duration: 2 }]]) };
+    manager.records.set(record.key, record);
+    manager.bytes = record.bytes;
+    try {
+        manager.acquire(npc, record);
+        manager.fail(new Error('Shader preparation failed'));
+        assert.equal(manager.disposed, true);
+        assert.equal(manager.cancel.cancelled, true);
+        assert.equal(manager.actors.size, 0);
+        assert.equal(manager.bytes, 0);
+        assert.equal(manager.records.size, 0);
+        assert.equal(npc.meshes[0].isVisible, true);
+        assert.equal(group.isPlaying, true);
+        assert.equal(group.frame, 40);
+        assert.ok(!scene.materials.includes(material));
+        assert.ok(scene.materials.includes(source));
+        assert.ok(scene.textures.includes(texture));
+        assert.equal(errors.length, 1);
+        assert.match(messages[0], /Shader preparation failed.*restored/);
+    } finally {
+        manager.dispose();
+        box.console = originalConsole;
+        box.VRClubAudioCrowd = originalHelper;
+        scene.dispose(); engine.dispose();
+    }
+});
+
+test('GPU crowd discards preparation when its representative dancer is hidden mid-bake', async () => {
+    const { B, engine, scene, container, box } = await loadContainer('club-crowd-f1.glb');
+    engine.getCaps().maxTextureSize = 4096;
+    container.animationGroups.forEach(group => group.stop());
+    container.characterSourceId = 'f1';
+    const manager = new box.GashouderGPUCrowd({ scene, _crowdSourceContainers: [container] });
+    const root = new B.TransformNode('dancer0', scene);
+    const npc = {
+        name: 'dancer0', characterSourceId: 'f1', root,
+        animations: [{ name: 'dancer0_Dance_Loop' }]
+    };
+    try {
+        const pending = manager.prepare(npc);
+        root.setEnabled(false);
+        await pending;
+        assert.equal(manager.records.size, 0);
+        assert.equal(manager.bytes, 0);
+        assert.equal(manager.error, '');
+        assert.equal(scene.meshes.some(mesh => mesh.name.startsWith('gashouderGPU_')), false);
+    } finally { manager.dispose(); scene.dispose(); engine.dispose(); }
 });
 
 test('GPU crowd keeps independent phases on the actual scene clock and restores exact phases on handoff', () => {
@@ -219,10 +339,15 @@ test('GPU crowd retires only sources unused by the complete enabled crowd, inclu
         assert.equal(manager.bytes, 2);
         style = 'diverse';
         manager.begin();
+        assert.equal(manager.records.size, 2, 'the detailed cast is supported, not gated out');
+        assert.equal(manager.actors.size, 2);
+        club._characterStyles = { loading: Promise.resolve() };
+        manager.begin();
         assert.equal(manager.records.size, 0);
         assert.equal(manager.actors.size, 0);
         assert.equal(manager.bytes, 0);
         style = 'quaternius';
+        club._characterStyles.loading = null;
         for (const key of ['a', 'b']) manager.records.set(key, { key, ready: true, bytes: 1 });
         manager.bytes = 2;
         manager.begin();

@@ -51,6 +51,7 @@ class VRClubAudio extends VRClubUI {
     static GASHOUDER_LOOKAHEAD_RATE = 4;
     static GASHOUDER_LOOKAHEAD_SAMPLE_MS = 100;
     static GASHOUDER_LOOKAHEAD_HISTORY_SECONDS = 240;
+    static GASHOUDER_LOOKAHEAD_FFT = 32768;
 
     /** How the music stream reaches the listener: the full room, the room without its delays and echoes, or the stream itself. */
     static SOUND_MODES = Object.freeze(['realistic', 'comfortable', 'stream']);
@@ -1488,13 +1489,24 @@ class VRClubAudio extends VRClubUI {
         leadSeconds = VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
         spanSeconds = VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
     ) {
+        const state = this._validGashouderPreview();
+        if (!state || !Number.isFinite(leadSeconds) || !Number.isFinite(spanSeconds) || spanSeconds <= 0) return null;
+        const energy = this._gashouderPreviewWindowEnergy(state, this.audioElement.currentTime + leadSeconds, spanSeconds);
+        return energy !== null && energy >= 0.001 ? energy : null;
+    }
+
+    _validGashouderPreview() {
         const state = this._gashouderLookahead, audio = this.audioElement;
         if (!this._lookaheadEnabled() || !state || !audio || audio.paused || audio.ended ||
+            audio.seeking ||
             !['stream', 'file'].includes(this._audioKind) || this.audioContext?.state !== 'running' ||
             (audio.currentSrc || audio.src) !== state.sourceUrl || !state.started || state.failed ||
-            !Number.isFinite(audio.currentTime) || !Number.isFinite(leadSeconds) ||
-            !Number.isFinite(spanSeconds) || spanSeconds <= 0) return null;
-        const start = audio.currentTime + leadSeconds;
+            !Number.isFinite(audio.currentTime)) return null;
+        if (state.pulseTimes && !this._gashouderPreviewContinuous(state, audio)) return null;
+        return state;
+    }
+
+    _gashouderPreviewWindowEnergy(state, start, spanSeconds) {
         const end = start + spanSeconds;
         const minSamples = Math.max(4, Math.min(8, Math.floor(spanSeconds)));
         const capacity = state.times.length, oldest = (state.writeIndex - state.count + capacity) % capacity;
@@ -1507,7 +1519,7 @@ class VRClubAudio extends VRClubUI {
             sum += state.energy[index];
             count++;
         }
-        return count >= minSamples && first <= start + 1.5 && last >= end - 1.5 && sum / count >= 0.001
+        return count >= minSamples && first <= start + 1.5 && last >= end - 1.5
             ? sum / count : null;
     }
 
@@ -1516,6 +1528,91 @@ class VRClubAudio extends VRClubUI {
             VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
             VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
         );
+    }
+
+    /** Reused source-time evidence; loudness alone can never arm a return. */
+    getGashouderTransitionForecast() {
+        const state = this._validGashouderPreview(), audio = this.audioElement;
+        if (!state?.pulseCount) return null;
+        const now = audio.currentTime;
+        const capacity = state.pulseTimes.length;
+        const oldest = (state.pulseWrite - state.pulseCount + capacity) % capacity;
+        const coveredFrom = state.pulseTimes[oldest];
+        if (coveredFrom > now + 2 || state.lastPulseTime < now + 6) return null;
+        if (state.forecastWrite === state.pulseWrite && Math.abs(now - state.forecastTime) < 0.1) {
+            return Number.isFinite(state.forecast.breakAt) || Number.isFinite(state.forecast.returnAt)
+                ? state.forecast : null;
+        }
+        state.forecastWrite = state.pulseWrite;
+        state.forecastTime = now;
+        const result = state.forecast;
+        result.breakAt = Infinity;
+        result.returnAt = Infinity;
+        result.confidence = 0;
+        result.strength = null;
+        const beat = 60 / (this.vjDirector?.bpm || 128);
+        let last = coveredFrom, group = 0, candidate = Infinity, hits = 0;
+        for (let i = 0; i < state.pulseCount; i++) {
+            const index = (oldest + i) % capacity;
+            if (!state.pulseKicks[index]) continue;
+            const time = state.pulseTimes[index], gap = time - last;
+            if (gap >= 4 * beat) {
+                if (group >= 3 && last + beat >= now - 0.15 && last + beat <= now + 12) {
+                    result.breakAt = Math.min(result.breakAt, last + beat);
+                    result.confidence = 0.85;
+                }
+                candidate = time;
+                hits = 1;
+                group = 1;
+            } else if (gap >= 0.65 * beat && gap <= 1.35 * beat) {
+                group++;
+                if (Number.isFinite(candidate)) hits++;
+            } else {
+                group = 1;
+                candidate = Infinity;
+                hits = 0;
+            }
+            if (hits >= 3 && candidate >= now - beat * 0.75 && candidate <= now + 12 &&
+                candidate < result.returnAt && candidate - 4 * beat >= coveredFrom) {
+                const before = this._gashouderPreviewWindowEnergy(state, candidate - 4 * beat, 4 * beat);
+                const after = this._gashouderPreviewWindowEnergy(state, candidate, 4 * beat);
+                result.returnAt = candidate;
+                result.confidence = 0.85;
+                result.strength = Number.isFinite(before) && Number.isFinite(after)
+                    ? Math.min(1, after / 0.4) * 0.6 +
+                        Math.max(0, Math.min(1, (after - before) / 0.25)) * 0.4
+                    : null;
+            }
+            last = time;
+        }
+        if (group >= 3 && state.lastPulseTime - last >= 4 * beat &&
+            last + beat >= now - 0.15 && last + beat <= now + 12) {
+            result.breakAt = Math.min(result.breakAt, last + beat);
+            result.confidence = 0.85;
+        }
+        return Number.isFinite(result.breakAt) || Number.isFinite(result.returnAt) ? result : null;
+    }
+
+    _gashouderPreviewContinuous(state, audio) {
+        const now = performance.now(), time = audio.currentTime;
+        const continuous = state.playTime === undefined ||
+            Math.abs(time - state.playTime - (now - state.playClock) / 1000 * (audio.playbackRate || 1)) < 1;
+        state.playTime = time;
+        state.playClock = now;
+        if (!continuous) {
+            state.started = false;
+            state.seekRequested = false;
+            this._clearGashouderPreviewEvidence(state);
+        }
+        return continuous;
+    }
+
+    _clearGashouderPreviewEvidence(state) {
+        state.count = state.writeIndex = state.pulseCount = state.pulseWrite = 0;
+        state.lastPulseTime = state.lastSampleTime = -Infinity;
+        state.detector = VJDirector.createKickPreview(this.vjDirector?.bpm);
+        state.band = { peak: 0.001, at: 0, short: 0, long: 0, started: false, quietSince: 0 };
+        state.forecastWrite = undefined;
     }
 
     getGashouderLookaheadStatus() {
@@ -1560,7 +1657,7 @@ class VRClubAudio extends VRClubUI {
     _updateGashouderLookahead() {
         if (!this._lookaheadEnabled()) return;
         const audio = this.audioElement;
-        if (!audio || audio.paused || audio.ended) {
+        if (!audio || audio.paused || audio.ended || audio.seeking) {
             this._gashouderLookahead?.media.pause();
             this._setGashouderLookaheadStatus('WAITING FOR PLAYBACK');
             return;
@@ -1595,14 +1692,16 @@ class VRClubAudio extends VRClubUI {
             this._setGashouderLookaheadStatus('THIS SOURCE DOES NOT HAVE A SEEKABLE END');
             return;
         }
-        const target = audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS;
-        const end = target + VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS;
+        this._gashouderPreviewContinuous(state, audio);
+        const target = audio.currentTime + 0.25;
+        const end = audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS +
+            VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS;
         if (audio.duration < end) {
             this._setGashouderLookaheadStatus('LESS THAN 76 s OF MUSIC REMAINS');
             return;
         }
         if (!VRClubAudio._lookaheadRangeContains(audio.seekable, target)) {
-            this._setGashouderLookaheadStatus('SOURCE CANNOT SEEK 60 s AHEAD');
+            this._setGashouderLookaheadStatus('SOURCE CANNOT SEEK TO THE PREVIEW');
             return;
         }
         if (state.media.readyState < 1) {
@@ -1663,6 +1762,14 @@ class VRClubAudio extends VRClubUI {
         if ('preservesPitch' in media) media.preservesPitch = false;
         const state = {
             sourceUrl, media, source: null, analyser: null, silentGain: null,
+            kickFilter: null, kickAnalyser: null, kickSamples: new Float32Array(VRClubAudio.GASHOUDER_LOOKAHEAD_FFT),
+            detector: VJDirector.createKickPreview(this.vjDirector?.bpm),
+            band: { peak: 0.001, at: 0, short: 0, long: 0, started: false, quietSince: 0 },
+            steps: { count: 0, times: new Float64Array(64), lows: new Float32Array(64), raws: new Float32Array(64) },
+            pulseTimes: new Float64Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 60),
+            pulseKicks: new Uint8Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 60),
+            pulseWrite: 0, pulseCount: 0, lastPulseTime: -Infinity,
+            forecast: { breakAt: Infinity, returnAt: Infinity, confidence: 0, strength: 0 },
             bins: new Uint8Array(128),
             times: new Float64Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 10),
             energy: new Float32Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 10),
@@ -1681,6 +1788,16 @@ class VRClubAudio extends VRClubUI {
             state.silentGain.gain.value = 0;
             state.source.connect(state.analyser);
             state.analyser.connect(state.silentGain);
+            state.kickFilter = this.audioContext.createBiquadFilter();
+            state.kickFilter.type = 'lowpass';
+            // Pitch preservation is disabled: 4x playback moves the original 120 Hz band to 480 Hz.
+            state.kickFilter.frequency.value = 120 * VRClubAudio.GASHOUDER_LOOKAHEAD_RATE;
+            state.kickFilter.Q.value = 0.7;
+            state.kickAnalyser = this.audioContext.createAnalyser();
+            state.kickAnalyser.fftSize = VRClubAudio.GASHOUDER_LOOKAHEAD_FFT;
+            state.source.connect(state.kickFilter);
+            state.kickFilter.connect(state.kickAnalyser);
+            state.kickAnalyser.connect(state.silentGain);
             state.silentGain.connect(this.audioContext.destination);
             state.onSeeked = () => {
                 if (this._gashouderLookahead !== state || !state.seekRequested) return;
@@ -1711,6 +1828,7 @@ class VRClubAudio extends VRClubUI {
             try { state.media.pause(); state.media.removeAttribute('src'); state.media.load(); } catch (_) { /* failed media setup */ }
             try { state.source?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
             try { state.analyser?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
+            try { state.kickFilter?.disconnect(); state.kickAnalyser?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
             try { state.silentGain?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
         }
     }
@@ -1720,6 +1838,7 @@ class VRClubAudio extends VRClubUI {
             this._setGashouderLookaheadStatus('WAITING FOR SEEKABLE MUSIC');
             return;
         }
+        this._clearGashouderPreviewEvidence(state);
         state.targetTime = target;
         state.seekRequested = true;
         state.seekRequestedAt = performance.now();
@@ -1754,6 +1873,7 @@ class VRClubAudio extends VRClubUI {
         const time = state.media.currentTime;
         if (!Number.isFinite(time) || time <= state.lastSampleTime + 0.05) return;
         state.lastSampleTime = time;
+        this._sampleGashouderPreviewKicks(state, time);
         state.analyser.getByteFrequencyData(state.bins);
         const bassEnd = Math.floor(state.bins.length * 0.1);
         const midEnd = Math.floor(state.bins.length * 0.5);
@@ -1779,6 +1899,33 @@ class VRClubAudio extends VRClubUI {
         }
     }
 
+    _sampleGashouderPreviewKicks(state, time) {
+        state.kickAnalyser.getFloatTimeDomainData(state.kickSamples);
+        const rate = this.audioContext.sampleRate / VRClubAudio.GASHOUDER_LOOKAHEAD_RATE;
+        const length = state.kickSamples.length, win = Math.max(1, Math.round(512 / VRClubAudio.GASHOUDER_LOOKAHEAD_RATE));
+        const earliest = time - (length - win) / rate;
+        let step = Number.isFinite(state.lastPulseTime) ? state.lastPulseTime + 1 / 60 : time;
+        if (step < earliest) {
+            // Never join detector history across unobserved audio (a throttled/hidden tab or stalled seek).
+            this._clearGashouderPreviewEvidence(state);
+            step = earliest;
+        }
+        for (; step <= time; step += 1 / 60) {
+            const end = length - Math.round((time - step) * rate);
+            const rms = VRClubAudio._windowRms(state.kickSamples, end - win, end);
+            state.steps.count = 0;
+            this._kickBandStep(state.band, rms, step * 1000, state.steps);
+            const detector = state.detector, previous = detector.realOnsetCount;
+            detector._detectKick(state.steps.lows[0], rms, step * 1000);
+            const index = state.pulseWrite;
+            state.pulseTimes[index] = step;
+            state.pulseKicks[index] = detector.realOnsetCount !== previous ? 1 : 0;
+            state.pulseWrite = (index + 1) % state.pulseTimes.length;
+            state.pulseCount = Math.min(state.pulseCount + 1, state.pulseTimes.length);
+            state.lastPulseTime = step;
+        }
+    }
+
     _disposeGashouderLookaheadScan() {
         const state = this._gashouderLookahead;
         this._gashouderLookahead = null;
@@ -1788,6 +1935,7 @@ class VRClubAudio extends VRClubUI {
         if (state.onError) state.media.removeEventListener('error', state.onError);
         try { state.source?.disconnect(); } catch (_) { /* context may be closing */ }
         try { state.analyser?.disconnect(); } catch (_) { /* context may be closing */ }
+        try { state.kickFilter?.disconnect(); state.kickAnalyser?.disconnect(); } catch (_) { /* context may be closing */ }
         try { state.silentGain?.disconnect(); } catch (_) { /* context may be closing */ }
         try { state.media.removeAttribute('src'); state.media.load(); } catch (_) { /* abort secondary media request */ }
     }

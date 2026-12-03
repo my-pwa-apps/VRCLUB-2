@@ -33,6 +33,16 @@ test('Quaternius is the default; only explicit saved values enable the detailed 
     assert.equal(fixture({ 'vrclub.characterStyle': 'diverse', 'vrclub.lightweightCharacters': '1' }).club.getCharacterStyle(), 'quaternius');
 });
 
+test('the direct Gashouder demo uses detailed characters without rewriting personal preferences', () => {
+    const saved = { 'vrclub.characterStyle': 'quaternius', 'vrclub.lightweightCharacters': '1' };
+    const { club, storage } = fixture(saved);
+    club.gashouderDemo = true;
+    assert.equal(club.getCharacterStyle(), 'diverse');
+    assert.equal(club.characterStyleStatus().lightweight, false);
+    assert.deepEqual(Object.fromEntries(storage), saved);
+    assert.equal(fixture(Object.fromEntries(storage)).club.getCharacterStyle(), 'quaternius');
+});
+
 test('The host choice and personal performance override stay independent across room changes', async () => {
     const { club, storage, changed } = fixture();
     club.isFollowingHost = () => true;

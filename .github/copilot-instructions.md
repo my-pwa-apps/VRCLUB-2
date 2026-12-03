@@ -96,6 +96,18 @@ over your LAN IP.
 ## Architecture
 
 ### Gashouder entry and preview
+`?demo=gashouder` auto-enters a visit-only Techno demo in the DJ booth facing the
+dance floor, with 200 visible detailed dancers and the latest Resident episode
+at 600 seconds and a visit-only male resident DJ, without changing the saved DJ choice.
+Entry reuses `moveCameraToPreset('djBooth')` after initialization.
+`VRClubCore` resolves the
+opt-in and initial count, `CharacterStyles` resolves its nonpersistent style, and
+`MusicLibrary.playResidentDemo()` reuses the feed reader without changing saved
+sets or playback checkpoints. No demo notice is shown. Autoplay retries on the
+next click/key; the normal Music panel reports status/errors, and existing
+safety preferences and ordinary Safe Mode controls remain available. Room/event/immersive
+links disable this demo mode; access gates and ordinary entry are unchanged.
+
 VR starts just inside the main entrance facing the stage; `GASHOUDER_VENUE.vrEntry`
 also owns the Main Entrance travel position. Ahead-analysis status appears in Show,
 Music and VR SHOW, and must reflect the current playing source and a non-silent,
@@ -120,9 +132,44 @@ stoppable three-minute personal violet/teal tint, gentle visual ripples, a sligh
 dizzy sway and optional local music filter. Preserve black and never add flashing.
 Never alter shared lighting, analysis or broadcast. External-player audio cannot be
 filtered. Headset appearance and performance are unmeasured.
-Gashouder ahead analysis (`vrclub.gashouderShowLookahead`) defaults on: it blends the
-60-second-ahead window into movement choices and uses the 4-to-12-second near-future
-window to anticipate drops (`countdown` into `ignition`) and post-peak drop-offs.
+Gashouder ahead analysis (`vrclub.gashouderShowLookahead`) defaults on. A 60-second
+energy window biases movements, never drop timing. The silent 4x scanner compensates
+its low-pass band to 480 Hz, reconstructs 60 Hz source-time samples and reuses
+`VJDirector.createKickPreview` (the live onset test without fixture writes).
+Three regular kicks after four kick-less beats arm a timestamped return.
+Sampling holes, source changes and seeks discard evidence; pauses invalidate it.
+The main player's `seeking` listener increments `_audioSeekSerial` and resets the
+scan even for small seeks. Live input reads its broadcast element, never the paused
+URL/file player.
+The show quiets on a predicted missing kick or after two kick-less beats and
+holds its breakdown indefinitely while alternating four subdued eight-bar solos
+(downlights, mirror, wall and slow sheets), never a timed rise. The quiet overlay
+must preserve those authored fixture choices on hosts and followers.
+Groove loops give waves, chases, sheets, columns, mirror, lasers and the roof distinct
+eight-/twelve-/sixteen-bar passages; no repeated orbit look may dominate a loop.
+Soft/medium returns resume the interrupted cue's remaining bars, while strong
+returns start a fresh peak progression. Source/seek changes and explicit movements
+discard the continuation. Host snapshots carry the resumed position and gathering
+ramps to late followers.
+`ShowDirector.gashouderLook` exposes automatic-only roof and smoke metadata.
+The existing roof grid has independent ramped `roofLevel`/`roofMode`; a canopy
+solo darkens the wall and quiet roof looks ignore synthetic kick punches.
+Ordinary and quiet cues retain visible architectural roof accompaniment after
+show-master/Safe Mode dimming; roof solos and confirmed peaks keep brighter headroom.
+Smoke alternates light air, continuous output and stage/ring regions on the eight
+existing emitters, with smoke-off recovery passages. Region selection never
+redistributes unused output; immersion boosts scale proportionally and personal
+reduction/tier budgets still win. Manual handoff restores the normal controls.
+No light, mesh, render pass or particle capacity is added.
+Only credible imminent returns permit a
+strobe-free gathering cue; only real returning kicks trigger graded soft/medium/
+strong one-bar landings (first kick if armed, otherwise two). Ordinary phrases
+never enable strobes, shutters or Warehouse flashes. Strong returns alone earn
+the short governed accent, followed by sixteen strobe-free afterburn bars retaining
+the peak's colour and lighting presence independently of the DJ's five-beat gesture.
+A genuine break can interrupt that passage. Explicit macros, holds, Safe Mode and host authority
+remain unchanged. Host-owned `gather`/`softReturn`/`mediumReturn`/`release` cue names
+reuse existing snapshots; followers never pick local transitions.
 Gashouder's sole selectable show is Gashouder (`gashouder`, formerly Classic);
 other venues keep NOCTURNE and AESTHETIC. Immersion (`monolith`) remains in
 source but is unavailable through controls or room snapshots. Old host snapshots
@@ -175,7 +222,7 @@ capacity or performance is guaranteed. The DJ and bystanders are not counted.
 
 `js/gashouderGPUCrowd.js` is the optional personal GPU background-dancer experiment,
 loaded after `gashouderExperience.js`. It defaults off (`vrclub.gashouderGPUCrowd`),
-requires WebGL 2/half-float vertex textures and the lightweight cast, and leaves
+requires WebGL 2/half-float vertex textures, supports both casts, and leaves
 NOCTURNE, the DJ and remote people alone. Beyond 12 m, source-specific
 thin-instance bodies replace drawing/animation evaluation of repertoire dancers,
 single-clip dancers and outer-ring bystanders;
@@ -184,8 +231,13 @@ and `CrowdDance` decisions remain authoritative. Incremental 20 Hz bone baking,
 per-frame interpolation and 0.2 s crossfades retain all thirteen moves independently.
 Atlas memory is capped at 48 MiB; unused sources, toggles, style replacement and
 club disposal release resources/cancel preparation. Errors restore ordinary
-dancers and surface in DOM/VR status. Never flip `doNotInstantiate` globally,
-share a single dance phase or clone textured materials for this experiment.
+dancers and surface in DOM/VR status. Never flip `doNotInstantiate` globally or share a single dance phase.
+Batch materials use Babylon's `SerializationHelper.Instanciate` to share source
+textures without cloning embedded GLB texture wrappers; retain detailed clothing,
+alpha-tested hair and fitted accessories/prints, and never dispose shared textures.
+Current frames and crossfade share the existing VAT instance attribute; only the
+previous frames add an attribute, leaving room for Ultra's four motion-blur
+previous-world attributes on 16-attribute GPUs. Keep the real-render Ultra regression.
 Batch culling is conservative; physical-headset benefit/cost remains unmeasured.
 
 ### `js/assetCache.js`
@@ -377,8 +429,11 @@ Rules when editing it:
 `DJPerformer` is pure behaviour (no Babylon): each frame it turns the music into an
 `AvatarRig` pose. `VRClub._spawnPerformingDJ()` builds the rig on the DJ's container (falling back to the file's
 `Idle_Loop` clip if the rig refuses it) and `_updateDJ(dt, audio)` (from `updateDancers`) feeds it `beatPhase` (from
-`barPhase`), `bar` (`vjDirector.beatNumber / 4`), the kick band's `energy`, `bpm`, a `drop` edge (the show's `release`
-set-piece starting or the movement entering `ignition`). Nearby guests do not interrupt the performance.
+`barPhase`), `bar` (`vjDirector.beatNumber / 4`), the kick band's `energy`, `bpm`,
+and a celebration edge. In Gashouder, `ShowDirector.musicTransition` owns that edge:
+the DJ consumes each fresh confirmed strong return once, using exactly the light
+show's decision. Forecast loudness, soft returns and movement timers never celebrate.
+Other venues use the show's release/ignition edge. Nearby guests do not interrupt the performance.
 - Activities: `mix` (a deliberate jog-wheel nudge plus a turn-hold-release mixer gesture), `cue` (a headphone cup held
   to the ear, PALM on the cup: the thumb side points back, so the back of the hand faces outward; a unit test fails if
   it reverts), `tweak` (alternating hands on knobs rather than mirrored wrist loops),
