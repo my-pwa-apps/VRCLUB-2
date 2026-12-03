@@ -378,6 +378,7 @@ class LEDPatternMethods {
         const centerX = (cols - 1) / 2;
         const centerY = (rows - 1) / 2;
         const aspect = cols / rows;
+        const layoutScale = Math.min(1, 21 / cols);
 
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
         const expandSpeed = 3.5 + bass * 2.5;
@@ -389,8 +390,8 @@ class LEDPatternMethods {
 
         for (let p = 0; p < this.ledPanels.length; p++) {
             const panel = this.ledPanels[p];
-            const dx = Math.abs(panel.col - centerX);
-            const dy = Math.abs(panel.row - centerY) * aspect;
+            const dx = Math.abs(panel.col - centerX) * layoutScale;
+            const dy = Math.abs(panel.row - centerY) * aspect * layoutScale;
             const dist = Math.max(dx, dy); // Chebyshev → square iso-contours
 
             let r = 0, g = 0, b = 0;

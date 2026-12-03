@@ -260,12 +260,16 @@ class VRClubAnimationCore extends VRClubEffects {
 
         const settings = this.isInVRMode ? this.vrSettings.vr : this.vrSettings.desktop;
         const master = Math.max(0, this.masterIntensity != null ? this.masterIntensity : 1);
+        const roofLit = this.venueId === 'gashouder'
+            ? Math.max(this._gashouderRoofR || 0, this._gashouderRoofG || 0, this._gashouderRoofB || 0) : 0;
+        const roofWeight = Math.min(0.045, roofLit * 0.045);
         let reflectedEnergy = 0;
         if (this.lightsActive) reflectedEnergy += 0.120;
         if (this.ledWallActive) reflectedEnergy += 0.060;
         if (this.lasersActive) reflectedEnergy += 0.070;
         if (this.laserSheetActive) reflectedEnergy += 0.090;
         if (this.mirrorBallActive) reflectedEnergy += 0.080;
+        reflectedEnergy += roofWeight;
         reflectedEnergy *= master * (this.isInVRMode ? 0.6 : 1);
 
         // The headset gets less bounce, not more: flat fill is what kills contrast at life size.
@@ -287,6 +291,12 @@ class VRClubAnimationCore extends VRClubEffects {
         }
         color = this.mirrorBallActive && this.mirrorBallSpotlightColor;
         if (color) { r += color.r * 0.080; g += color.g * 0.080; b += color.b * 0.080; weight += 0.080; }
+        if (roofLit > 0) {
+            r += this._gashouderRoofR / roofLit * roofWeight;
+            g += this._gashouderRoofG / roofLit * roofWeight;
+            b += this._gashouderRoofB / roofLit * roofWeight;
+            weight += roofWeight;
+        }
         const targetR = 0.62 + (weight ? r / weight : 1) * 0.30;
         const targetG = 0.62 + (weight ? g / weight : 1) * 0.30;
         const targetB = 0.66 + (weight ? b / weight : 1) * 0.30;
@@ -539,6 +549,14 @@ class VRClubAnimationCore extends VRClubEffects {
         let tintMix = 0;
         if (this.venueId === 'gashouder') {
             let r = 0, g = 0, b = 0, weight = 0;
+            const roofLit = Math.max(this._gashouderRoofR || 0, this._gashouderRoofG || 0, this._gashouderRoofB || 0);
+            if (roofLit > 0) {
+                const sourceWeight = Math.min(0.018, roofLit * 0.018);
+                r += this._gashouderRoofR / roofLit * sourceWeight;
+                g += this._gashouderRoofG / roofLit * sourceWeight;
+                b += this._gashouderRoofB / roofLit * sourceWeight;
+                weight += sourceWeight;
+            }
             let spotR = 0, spotG = 0, spotB = 0, spotWeight = 0;
             if (this.lightsActive && spotLevel > 0 && this.spotlights) {
                 for (let i = 0; i < this.spotlights.length; i++) {

@@ -386,10 +386,27 @@ test('integrated ceiling LED architecture tracks radial roof bays and concentric
         };
         const roofOnly = maxRoof();
         assert.ok(roofOnly > 0.2, 'Immersion can light the roof without turning the wall on');
+        const meanRoof = channel => {
+            let total = 0;
+            for (let i = channel; i < club._gashouderLedColors.length; i += 4) total += club._gashouderLedColors[i];
+            return total / club._gashouderLedCount / club.masterIntensity;
+        };
+        assert.ok(Math.abs(club._gashouderRoofG - meanRoof(1)) < 1e-9,
+            'bounce samples the rendered roof, not the wall or a nominal cue level');
+        const fullRoofMean = club._gashouderRoofG;
+        club.masterIntensity = 0.5;
+        maxRoof();
+        assert.ok(Math.abs(club._gashouderRoofG - fullRoofMean) < 1e-7,
+            'cached radiance excludes master so downstream lighting applies it exactly once');
+        club.masterIntensity = 1;
         club.photosensitiveSafeMode = true;
         assert.ok(Math.abs(maxRoof() / roofOnly - 0.6) < 0.001);
+        assert.ok(Math.abs(club._gashouderRoofG / fullRoofMean - 0.6) < 1e-6,
+            'Safe Mode reduces reflected roof energy as well as direct emission');
         club.masterIntensity = 0;
         assert.equal(maxRoof(), 0, 'blackout still wins with an independent roof');
+        assert.equal(club._gashouderRoofR + club._gashouderRoofG + club._gashouderRoofB, 0,
+            'blackout clears the reflected roof cache too');
         club.masterIntensity = 1;
         club.showDirector.immersionLook = undefined;
         assert.equal(maxRoof(), 0, 'manual handoff restores the wall-coupled roof');

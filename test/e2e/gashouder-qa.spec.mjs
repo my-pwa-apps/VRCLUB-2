@@ -697,6 +697,7 @@ test('Gashouder atmosphere choreography renders a roof solo and scopes existing 
         const before = counts();
         c.engine.stopRenderLoop(c._renderLoop);
         const originalBeat = c.spotRigBeat;
+        const particlesEnabled = c.scene.particlesEnabled, animationsEnabled = c.scene.animationsEnabled;
         c.spotRigBeat = () => 16;
         s._hold = { until: Infinity };
         try {
@@ -733,8 +734,40 @@ test('Gashouder atmosphere choreography renders a roof solo and scopes existing 
             s._applyCue({ look: 'gashouderOrbit', bars: 8 });
             c.updateFogMachines({ time: 8, dt: 1 / 60 });
             const ring = c.fogMachines.map(machine => machine.emitter.emitRate);
-            return { changed, lightGain, roofPeak, roofBlack, smokeOff, wallOff, stage, ring, before, after: counts() };
+            s._applyCue({ look: 'gashouderCanopy', bars: 16 });
+            for (let i = 0; i < 600; i++) s._applyContinuous(c.vjDirector, { hasAudio: false });
+            c._gashouderLedLastUpdate = -1000;
+            c.updateGashouderLEDInstallation();
+            const roofMean = [c._gashouderRoofR, c._gashouderRoofG, c._gashouderRoofB];
+            c._gashouderLedLastUpdate = Infinity;
+            c.scene.particlesEnabled = false;
+            c.scene.animationsEnabled = false;
+            c.camera.position.set(0, 1.7, 12);
+            c.camera.setTarget(new B.Vector3(0, 2, -12));
+            const bounceFrames = [];
+            for (const enabled of [false, true]) {
+                [c._gashouderRoofR, c._gashouderRoofG, c._gashouderRoofB] = enabled ? roofMean : [0, 0, 0];
+                for (let i = 0; i < 600; i++) {
+                    c.updateRoomBounce({ dtScale: 1 });
+                    c._tintClubAir(1 / 60);
+                }
+                c.scene.render();
+                bounceFrames.push(await c.engine.readPixels(0, 0, c.engine.getRenderWidth(), c.engine.getRenderHeight()));
+            }
+            let bounceChanged = 0, bounceGain = 0;
+            for (let i = 0; i < bounceFrames[0].length; i += 4) {
+                const delta = Math.max(bounceFrames[1][i] - bounceFrames[0][i],
+                    bounceFrames[1][i + 1] - bounceFrames[0][i + 1],
+                    bounceFrames[1][i + 2] - bounceFrames[0][i + 2]);
+                if (delta > 1) bounceChanged++;
+                bounceGain += Math.max(0, delta);
+            }
+            return { changed, lightGain, roofPeak, roofBlack, smokeOff, wallOff, stage, ring,
+                bounceChanged, bounceGain, roofMean, before, after: counts() };
         } finally {
+            c._gashouderLedLastUpdate = -1000;
+            c.scene.particlesEnabled = particlesEnabled;
+            c.scene.animationsEnabled = animationsEnabled;
             c.spotRigBeat = originalBeat;
             c.engine.runRenderLoop(c._renderLoop);
         }
@@ -747,6 +780,8 @@ test('Gashouder atmosphere choreography renders a roof solo and scopes existing 
     expect(result.stage.slice(6).every(rate => rate > 0)).toBe(true);
     expect(result.ring.slice(0, 6).every(rate => rate > 0)).toBe(true);
     expect(result.ring.slice(6).every(rate => rate === 0)).toBe(true);
+    expect(result.bounceChanged).toBeGreaterThan(100);
+    expect(result.bounceGain).toBeGreaterThan(1000);
     expect(result.after).toEqual(result.before);
     console.log('GASHOUDER_ATMOSPHERE_RENDER', JSON.stringify(result));
     await enterVR(page);

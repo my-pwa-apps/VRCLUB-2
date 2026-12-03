@@ -1090,6 +1090,7 @@ const GashouderVenue = {
         const safeScale = this.photosensitiveSafeMode ? 0.6 : 1.0;
         const brightness = userBright * level * master * safeScale;
         if (brightness <= 0.001) {
+            this._gashouderRoofR = this._gashouderRoofG = this._gashouderRoofB = 0;
             if (this._gashouderLedWasDark) return;
             for (let i = 0; i < this._gashouderLedCount; i++) {
                 const c = i * 4;
@@ -1161,6 +1162,7 @@ const GashouderVenue = {
             ? (this.photosensitiveSafeMode ? 0.75 : (0.35 + 0.65 * Math.max(0, 1 - (beat % 1) * 0.85)))
             : 0;
         let dirty = false;
+        let sumR = 0, sumG = 0, sumB = 0;
 
         for (let i = 0; i < count; i++) {
             const m = i * 6;
@@ -1221,7 +1223,13 @@ const GashouderVenue = {
             colors[c + 1] = g;
             colors[c + 2] = b;
             colors[c + 3] = 1;
+            sumR += r; sumG += g; sumB += b;
         }
+        // Consumers apply the show master once; retain the rendered pattern's mean before that dimmer.
+        const meanScale = count > 0 ? 1 / (count * master) : 0;
+        this._gashouderRoofR = sumR * meanScale;
+        this._gashouderRoofG = sumG * meanScale;
+        this._gashouderRoofB = sumB * meanScale;
         if (dirty) mesh.thinInstanceBufferUpdated('color');
     },
 

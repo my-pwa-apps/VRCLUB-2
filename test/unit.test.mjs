@@ -3890,6 +3890,63 @@ test('Gashouder sustained grooves keep distinct non-flashing looks without one s
     assert.equal(h.show.musicTransition.serial, 0, 'groove variety must never fabricate a returning-kick celebration');
 });
 
+test('Gashouder sustained high energy develops full Pulse and Ascent phrases without inventing peaks', () => {
+    const h = gashouderMusicHarness();
+    const movements = new Set(), sequences = new Set(), patterns = new Set();
+    let previous, entries = 0;
+    for (let t = 0; t <= 1200; t += 0.25) {
+        h.step(t, { kick: t % 0.5 === 0, level: 0.45, energy: 0.9 });
+        if (t < 120) continue;
+        assert.ok(h.show._energy > 0.34, 'exercise the high-energy band that used to bypass Ascent');
+        assert.equal(h.show._setPiece, null, 'sustained energy cannot create a build or return');
+        assert.equal(h.club.strobesActive || h.club.spotStrobeActive, false);
+        assert.equal(h.club.spotPrismActive, false);
+        movements.add(h.show._movementName);
+        sequences.add(h.club.spotSequence);
+        patterns.add(h.club.ledPattern);
+        if (previous !== h.show._movementName) {
+            if (previous) assert.equal(h.show._cueIndex, 0, 'movement changes must start complete phrases');
+            previous = h.show._movementName;
+            entries++;
+        }
+    }
+    assert.deepEqual([...movements].sort(), ['ascent', 'pulse']);
+    assert.ok(entries >= 4, 'loud tracks must not remain in one movement');
+    assert.ok(sequences.has(3) && sequences.has(6), 'split groups and progressive fills must reach the rig');
+    assert.ok([2, 10, 9, 13].every(pattern => patterns.has(pattern)), 'new wall pictures must actually run');
+    assert.equal(h.show.musicTransition.serial, 0, 'movement variety cannot celebrate a fictitious return');
+});
+
+test('Gashouder recurring hues stay fixed through recomposition, interrupted cues and follower promotion', () => {
+    const { club, show } = gashouderMusicHarness();
+    club.vjDirector.setMasterHue = function (hue) { this.masterHue = hue; };
+    const hues = new Set();
+    for (let pass = 0; pass < 7; pass++) {
+        show._enterMovement('pulse');
+        const hue = club.vjDirector.masterHue;
+        hues.add(hue);
+        club.photosensitiveSafeMode = true;
+        show.onPhotosensitiveModeChanged();
+        assert.equal(club.vjDirector.masterHue, hue, 'Safe Mode recomposition must keep the authored hue');
+        show._beginSetPiece('breakdown', 'pulse');
+        show._beginSetPiece('mediumReturn', 'pulse');
+        show._endSetPiece();
+        assert.equal(club.vjDirector.masterHue, hue, 'a resumed cue must keep its original colour');
+        assert.equal(club.hueCycle, undefined, 'cue metadata cannot become a fixture field');
+    }
+    assert.equal(hues.size, 7, 'repeat visits must not always replay the same cyan Orbit');
+    show._enterMovement('ignition');
+    assert.equal(club.vjDirector.masterHue, show.looks.gashouderPeak.hue, 'Afterburn keeps the peak colour');
+    show.setFollower(true);
+    club.vjDirector.masterHue = 0.37;
+    show.applyRemote({ m: 'show', mv: 'pulse', cue: 0, cb: 3, bib: 2, fx: { showProgram: 'gashouder' } }, true);
+    show.onPhotosensitiveModeChanged();
+    assert.equal(club.vjDirector.masterHue, 0.37, 'late followers retain the host colour snapshot');
+    show.setFollower(false);
+    show.onPhotosensitiveModeChanged();
+    assert.equal(club.vjDirector.masterHue, 0.37, 'promotion must not replace the current host colour');
+});
+
 test('Gashouder soft and medium returns resume interrupted progress instead of restarting Orbit', () => {
     for (const strength of [0.35, 0.6]) {
         const { show, club } = gashouderMusicHarness();
@@ -5971,6 +6028,36 @@ test('DATAFALL animates every LED column instead of leaving permanent black gaps
     for (let col = 0; col < cols; col++) {
         assert.ok(peaks[col] > 0.5, `column ${col} stayed dark throughout DATAFALL`);
     }
+});
+
+test('nested-square accompaniment reaches the full Gashouder wall instead of a small central patch', () => {
+    const BABYLON = makeBabylonStub();
+    const { LEDPatterns } = loadClassic('js/ledPatterns.js', { BABYLON }).window;
+    const cols = 72, rows = 16, columns = new Set();
+    const club = Object.assign({}, LEDPatterns, {
+        ledCols: cols, ledRows: rows, cachedColors: { black: new BABYLON.Color3() },
+        ledPanels: Array.from({ length: cols * rows }, (_, i) => ({
+            col: i % cols, row: Math.floor(i / cols), material: {}
+        }))
+    });
+    let total = 0, previous = 0, maxStep = 0;
+    for (let frame = 0; frame < 1200; frame++) {
+        club.patternNestedSquares(new BABYLON.Color3(0.2, 0.7, 1), frame / 60, { hasAudio: true, bass: 0.4 });
+        let level = 0;
+        for (const panel of club.ledPanels) {
+            const color = panel.material.emissiveColor;
+            const peak = Math.max(color.r, color.g, color.b);
+            level += peak;
+            if (peak > 0.02) columns.add(panel.col);
+        }
+        level /= club.ledPanels.length;
+        total += level;
+        if (frame) maxStep = Math.max(maxStep, Math.abs(level - previous));
+        previous = level;
+    }
+    assert.equal(columns.size, cols, 'expanding outlines must visit both edges of the wide wall');
+    assert.ok(total / 1200 > 0.04, 'the accompaniment must retain measurable presence');
+    assert.ok(maxStep < 0.025, 'wider shapes must not introduce abrupt full-field steps');
 });
 
 test('the breathing wall paints the show colour, so a harmony can reach it', () => {
@@ -9413,6 +9500,51 @@ test('visual-only fixtures contribute bounded room bounce in desktop and VR', ()
     club.ledShowColor = new BABYLON.Color3(0, 1, 0);
     for (let frame = 0; frame < 240; frame++) update.call(club, { dtScale: 1 });
     assert.ok(ambient.diffuse.g > ambient.diffuse.r + 0.25, 'wall-only bounce ignored the wall colour');
+});
+
+test('Gashouder roof-only light reaches bounded room bounce and air without defeating blackout', () => {
+    const proto = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} })
+        .window.VRClubAnimationCore.prototype;
+    const ambient = { intensity: 0.08, diffuse: { r: 1, g: 1, b: 1 } };
+    const club = {
+        venueId: 'gashouder', scene: { getLightByName: () => ambient, fogDensity: 0.01, fogColor: {} },
+        vrSettings: { desktop: { ambientIntensity: 0.08, fogDensity: 0.028 },
+            vr: { ambientIntensity: 0.015, fogDensity: 0.022 } },
+        masterIntensity: 1, smokeActive: false,
+        _gashouderRoofR: 0, _gashouderRoofG: 0.5, _gashouderRoofB: 0,
+        currentSpotColor: { r: 1, g: 0, b: 0 }
+    };
+    const settle = () => {
+        for (let frame = 0; frame < 600; frame++) {
+            proto.updateRoomBounce.call(club, { dtScale: 1 });
+            proto._tintClubAir.call(club, 1 / 60);
+        }
+    };
+    settle();
+    const desktop = ambient.intensity, air = club._airBounceLit;
+    assert.ok(desktop > 0.09 && desktop <= 0.125, 'roof solo needs modest reflected fill, not a new floodlight');
+    assert.ok(ambient.diffuse.g > ambient.diffuse.r + 0.29);
+    assert.ok(club.scene.fogColor.g > 0.012 && club.scene.fogColor.g < 0.03);
+    assert.ok(air > 0 && club._airBounceG > club._airBounceR);
+    club.masterIntensity = 0.5;
+    settle();
+    assert.ok(Math.abs((ambient.intensity - 0.08) / (desktop - 0.08) - 0.5) < 1e-6,
+        'the show master applies exactly once to roof bounce');
+    club.masterIntensity = 0;
+    settle();
+    assert.ok(Math.abs(ambient.intensity - 0.08) < 1e-9, 'blackout leaves only the unchanged safety ambient');
+    assert.deepEqual(club.scene.fogColor, { r: 0.015, g: 0.012, b: 0.018 });
+    assert.equal(club._airBounceLit, 0);
+    club.masterIntensity = 1;
+    club.isInVRMode = true;
+    settle();
+    assert.ok(ambient.intensity < desktop && ambient.intensity <= 0.15);
+    club._gashouderRoofG = 100;
+    settle();
+    assert.ok(ambient.intensity <= 0.06, 'even extreme roof output is bounded within the existing VR budget');
+    club.venueId = 'nocturne';
+    settle();
+    assert.ok(Math.abs(ambient.intensity - 0.015) < 1e-9, 'other venues ignore Gashouder roof state');
 });
 
 test('spinning lasers run at quarter speed, independently of frame rate, with the existing multiplier', () => {
@@ -17240,6 +17372,18 @@ test('Gashouder authored smoke regions use only existing emitters and respect re
     assert.ok(stage.slice(6).every(rate => rate > 0));
     const total = stage.reduce((a, b) => a + b, 0);
     assert.ok(total <= 2 * 150 * club.fogIntensity, 'selected emitters cannot redistribute/increase the old total budget');
+    let prepared = 0;
+    for (let frame = 0; frame < 16 * 60; frame++) {
+        club.spotRigBeat = () => frame / 30;
+        const rates = step();
+        prepared += rates[6] / 60;
+        assert.equal(club.fogBurstMode, 'continuous', 'the stage prepares steadily before the sheet reveal');
+        assert.ok(rates.slice(0, 6).every(rate => rate === 0));
+    }
+    assert.ok(prepared > 300, 'the full eight-bar passage must prepare real stage output, not a one-frame burst');
+    show._applyCue({ look: 'gashouderSweep', bars: 16 });
+    assert.ok(step().slice(6).every(rate => rate > 0), 'the sheet reveal retains the prepared stage plume');
+    show._applyCue({ look: 'gashouderChase', bars: 8 });
     club.reducedShowSmoke = true;
     const reduced = step();
     assert.ok(reduced[6] < stage[6], 'personal reduction suppresses the extra output');

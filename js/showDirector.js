@@ -72,7 +72,7 @@ class ShowDirector {
 
     /** Look keys that describe the cue itself and must never be written onto the club. */
     static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel',
-        'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion']);
+        'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion', 'hueCycle']);
     static GASHOUDER_PROGRAMS = Object.freeze(['gashouder']);
     static NOCTURNE_PROGRAMS = Object.freeze(['nocturne', 'aesthetic']);
     static PROGRAM_LABELS = Object.freeze({
@@ -231,6 +231,8 @@ class ShowDirector {
         this.program = program;
         this._aestheticImmersionPass = 0;
         this._aestheticImmersionHue = null;
+        this._gashouderHuePass = 0;
+        this._gashouderCueHue = null;
         this.looks = ShowDirector._buildLooks();
         this.movements = ShowDirector._buildMovements();
         this.setPieces = ShowDirector._buildSetPieces();
@@ -321,8 +323,8 @@ class ShowDirector {
                     gashouderCeilingMode: 0
                 },
                 gashouderOrbit: {
-                    hue: 0.50, intensity: 0.62, punch: 0.18,
-                    ledPattern: 0, ledLevel: 0.50, ledHarmony: 'analogous',
+                    hue: 0.50, hueCycle: true, intensity: 0.62, punch: 0.18,
+                    ledPattern: 10, ledLevel: 0.50, ledHarmony: 'analogous',
                     spotlightPattern: 5, spotSequence: 2, spotSequenceRate: 1, spotlightSpeed: 0.95,
                     lasersActive: false, laserSpeed: 0.7,
                     roofLevel: 0.45, smokeRegion: 'ring',
@@ -337,9 +339,9 @@ class ShowDirector {
                     fogIntensity: [1.1, 1.5], fogImmersion: [0.2, 0.45], gashouderCeilingMode: 4
                 },
                 gashouderLift: {
-                    hue: 0.06, intensity: [0.60, 0.76], punch: 0.23,
-                    ledPattern: 6, ledLevel: 0.60, ledHarmony: 'complement',
-                    spotlightPattern: 6, spotSequence: 4, spotSequenceRate: 1, spotlightSpeed: [0.65, 1.0],
+                    hue: 0.06, hueCycle: true, intensity: [0.60, 0.76], punch: 0.23,
+                    ledPattern: 9, ledLevel: 0.60, ledHarmony: 'complement',
+                    spotlightPattern: 6, spotSequence: 6, spotSequenceRate: 1, spotlightSpeed: [0.65, 1.0],
                     lasersActive: false, laserSpeed: [0.65, 1.0],
                     roofLevel: [0.45, 0.65], smokeRegion: 'ring',
                     fogIntensity: [1.25, 1.65], fogImmersion: [0.25, 0.55], gashouderCeilingMode: 3
@@ -368,19 +370,28 @@ class ShowDirector {
                     hue: 0.34, intensity: 0.62, punch: 0.18,
                     ledPattern: 5, ledLevel: 0.42, ledHarmony: 'match',
                     spotlightPattern: 2, spotSequence: 1,
-                    spotlightSpeed: 0.7, roofLevel: 0.42, smokeRegion: 'stage', gashouderCeilingMode: 1
+                    spotlightSpeed: 0.7, roofLevel: 0.42, smokeRegion: 'stage',
+                    fogBurstMode: 'continuous', gashouderCeilingMode: 1
+                },
+                gashouderCrown: {
+                    hue: 0.57, hueCycle: true, intensity: 0.64, punch: 0.16,
+                    ledPattern: 2, ledLevel: 0.48, ledMonochrome: true,
+                    spotlightPattern: 3, spotSequence: 3, spotSequenceRate: 2,
+                    spotlightSpeed: 0.6, roofLevel: 0.48, smokeRegion: 'ring',
+                    fogIntensity: 1.1, fogImmersion: 0, fogBurstMode: 'continuous',
+                    gashouderCeilingMode: 3
                 },
                 gashouderColumns: {
                     hue: 0.12, intensity: 0.64, punch: 0.18,
                     ledPattern: 11, ledLevel: 0.48, ledHarmony: 'analogous',
                     spotlightPattern: 1, spotSequence: 5, spotSequenceRate: 4,
-                    spotlightSpeed: 0.55, roofLevel: 0.42, smokeRegion: 'stage',
+                    spotlightSpeed: 0.55, roofLevel: 0.42, smokeRegion: 'all',
                     fogIntensity: 1.1, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 3
                 },
                 gashouderLaser: {
-                    hue: 0.68, intensity: 0.60, punch: 0.16,
+                    hue: 0.68, hueCycle: true, intensity: 0.60, punch: 0.16,
                     lightsActive: false, lasersActive: true, laserSpeed: 0.65,
-                    ledPattern: 12, ledLevel: 0.35, ledHarmony: 'follow',
+                    ledPattern: 13, ledLevel: 0.35, ledHarmony: 'follow',
                     roofLevel: 0.38, smokeRegion: 'ring',
                     fogIntensity: 1.45, fogImmersion: 0.35, gashouderCeilingMode: 2
                 },
@@ -466,9 +477,10 @@ class ShowDirector {
             const phrases = {
                 arrival: [['gashouderReveal', 8], ['gashouderOrbit', 8], ['gashouderCanopy', 8], ['gashouderCathedral', 8]],
                 pulse: [['gashouderOrbit', 8], ['gashouderChase', 8], ['gashouderSweep', 16],
-                    ['gashouderColumns', 12], ['gashouderCanopy', 16], ['gashouderCathedral', 8], ['gashouderLaser', 8]],
+                    ['gashouderColumns', 12], ['gashouderCanopy', 16], ['gashouderCathedral', 8],
+                    ['gashouderLaser', 8], ['gashouderCrown', 8]],
                 ascent: [['gashouderLift', 16], ['gashouderColumns', 12], ['gashouderSweep', 8],
-                    ['gashouderChase', 8], ['gashouderCanopy', 8]],
+                    ['gashouderCrown', 8], ['gashouderCanopy', 8]],
                 ignition: [['gashouderAfterburn', 16], ['gashouderLaser', 8], ['gashouderChase', 8], ['gashouderSweep', 8]],
                 afterglow: [['gashouderCathedral', 8], ['gashouderAfterglow', 16], ['gashouderCanopy', 8]]
             };
@@ -980,7 +992,9 @@ class ShowDirector {
         if (e < 0.25) return 'pulse';
         if (e < 0.34) return 'ascent';
         if (this.program === 'gashouder' &&
-            (!(performance.now() - this._musicReturnAt < 16000) || this._musicReturnStrength < 0.75)) return 'pulse';
+            (!(performance.now() - this._musicReturnAt < 16000) || this._musicReturnStrength < 0.75)) {
+            return this._movementName === 'pulse' ? 'ascent' : 'pulse';
+        }
         if (this._movementName === 'ignition') return 'pulse';
         return 'ignition';
     }
@@ -1014,7 +1028,7 @@ class ShowDirector {
     // CUES
     // =========================================================================
 
-    _applyCue(cue) {
+    _applyCue(cue, resumedHue) {
         this._musicWasQuiet = false;
         this._cue = cue;
         this._cueStartBar = this._barCounter;
@@ -1027,6 +1041,11 @@ class ShowDirector {
         if (this.program === 'aesthetic' && look.fogImmersion && !this.follower) {
             this._aestheticImmersionHue = ((look.hue ?? 0.58) + this._aestheticImmersionPass * 0.2) % 1;
             this._aestheticImmersionPass = (this._aestheticImmersionPass + 1) % 5;
+        }
+        if (this.program === 'gashouder' && look.hueCycle && !this.follower) {
+            this._gashouderCueHue = resumedHue ??
+                ((look.hue + this._gashouderHuePass / 7) % 1);
+            if (resumedHue === undefined) this._gashouderHuePass = (this._gashouderHuePass + 1) % 7;
         }
         this._applyLook(look);
 
@@ -1099,7 +1118,9 @@ class ShowDirector {
             if (!((this.program === 'aesthetic' || this.isGashouderProgram()) && this.follower)) {
                 if (look.hue !== undefined && typeof vj.setMasterHue === 'function') {
                     const hue = this.program === 'aesthetic' && look.fogImmersion
-                        ? this._aestheticImmersionHue ?? look.hue : look.hue;
+                        ? this._aestheticImmersionHue ?? look.hue
+                        : this.program === 'gashouder' && look.hueCycle
+                            ? this._gashouderCueHue ?? look.hue : look.hue;
                     vj.setMasterHue(hue);
                 } else if (typeof vj.unlockHue === 'function') vj.unlockHue();
             }
@@ -1259,7 +1280,7 @@ class ShowDirector {
             this._movement = this.movements[resume.movement];
             this._cueIndex = resume.index;
             this._barsSinceMovement = resume.movementBars;
-            this._applyCue(this._movement.cues[this._cueIndex]);
+            this._applyCue(this._movement.cues[this._cueIndex], resume.hue);
             this._cueStartBar = this._barCounter - resume.elapsed;
             this._gashouderResume = null;
             return;
@@ -1273,7 +1294,7 @@ class ShowDirector {
         this._gashouderResume = {
             movement: this._movementName, index: this._cueIndex,
             elapsed: Math.max(0, Math.min(this._cue.bars, this._barCounter - this._cueStartBar)),
-            movementBars: this._barsSinceMovement
+            movementBars: this._barsSinceMovement, hue: this._gashouderCueHue
         };
     }
 
@@ -1395,6 +1416,9 @@ class ShowDirector {
             this._gashouderResume = null;
         }
         else {
+            if (this.program === 'gashouder' && this.looks[this._cue.look]?.hueCycle) {
+                this._gashouderCueHue = this.club.vjDirector?.masterHue ?? this._gashouderCueHue;
+            }
             if (this.immersionLook?.suspendedMotion) {
                 this._suspensionSource = this.club.audioElement?.src || '';
                 this._suspensionNetwork = this.club._networkMusic;
