@@ -16,6 +16,7 @@ const uiLog = {
 const venueParams = new URLSearchParams(window.location.search);
 const venueSelect = document.getElementById('venueSelect');
 const presetSelect = document.getElementById('gashouderPresetSelect');
+const presetControl = document.getElementById('gashouderPresetControl');
 const venueHost = window.location.hostname;
 const defaultVenue = venueHost === 'gashouder.mitwee.nl' ||
     venueHost === 'gashouder-vr.pages.dev' || venueHost.endsWith('.gashouder-vr.pages.dev')
@@ -27,6 +28,13 @@ if (venueSelect && ['nocturne', 'gashouder'].includes(initialVenue)) {
 if (presetSelect && window.GASHOUDER_PRESETS?.[venueParams.get('preset')]) {
     presetSelect.value = venueParams.get('preset');
 }
+const updateGashouderPresetVisibility = () => {
+    if (presetControl && venueSelect) presetControl.hidden = venueSelect.value !== 'gashouder';
+};
+updateGashouderPresetVisibility();
+if (venueSelect?.addEventListener) venueSelect.addEventListener('change', updateGashouderPresetVisibility);
+
+const venueName = venueId => venueId === 'gashouder' ? 'Gashouder' : 'NOCTURNE';
 
 function ensureMusicLibrary(club) {
     if (!club.musicLibrary) {
@@ -589,6 +597,8 @@ function showFirstRunHint() {
         uiLog.warn('Could not read the welcome hint preference:', error);
     }
     if (dismissed) return;
+    const welcome = document.getElementById('firstRunWelcome');
+    if (welcome) welcome.textContent = `Welcome to ${venueName(window.vrClub?.venueId || venueSelect?.value)}`;
     hint.hidden = false;
     close.addEventListener('click', () => {
         hint.hidden = true;
@@ -707,7 +717,10 @@ function initVJMenu() {
     // Handle VJ control buttons
     const vjButtons = document.querySelectorAll('.vj-button[data-control]');
     const showProgramButton = vjMenu.querySelector('[data-control="cycleShowProgram"]');
-    if (showProgramButton) showProgramButton.hidden = ShowDirector.programsForVenue(vrClubInstance.venueId).length < 2;
+    const showProgramAvailable = ShowDirector.programsForVenue(vrClubInstance.venueId).length >= 2;
+    if (showProgramButton) showProgramButton.hidden = !showProgramAvailable;
+    const showProgramControl = document.getElementById('showProgramControl');
+    if (showProgramControl) showProgramControl.hidden = !showProgramAvailable;
 
     // Show the auto-detected graphics tier on the quality button so the label never
     // reads "AUTO" once we actually know what was picked.
@@ -848,7 +861,7 @@ function initVJMenu() {
             if (!vrClubInstance.guardHostControl('lights')) return;
             vrClubInstance.resumeAutoShow();
             updateShowReadout();
-            if (vrClubInstance.showErrorMessage) vrClubInstance.showErrorMessage('NOCTURNE auto show resumed');
+            if (vrClubInstance.showErrorMessage) vrClubInstance.showErrorMessage(`${venueName(vrClubInstance.venueId)} auto show resumed`);
         });
     }
     // Jump to a named section of the show and keep it as the policy says.

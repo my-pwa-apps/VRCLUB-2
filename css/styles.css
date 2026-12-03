@@ -2,6 +2,7 @@
 /* GPU-accelerated, reduced blur/shadow complexity */
 
 :root {
+    color-scheme: dark;
     --blur-light: blur(8px);
     --blur-heavy: blur(12px);
     --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
@@ -14,6 +15,30 @@
     --panel-border: rgba(255, 255, 255, 0.16);
     --transition-fast: 0.15s ease;
     --transition-normal: 0.25s ease;
+}
+
+select option,
+select optgroup {
+    color: #f8f9ff;
+    background-color: #10131d;
+}
+
+select option:checked {
+    color: #ffffff;
+    background-color: #263e61;
+}
+
+@media (forced-colors: active) {
+    select option,
+    select optgroup {
+        color: CanvasText;
+        background-color: Canvas;
+    }
+
+    select option:checked {
+        color: HighlightText;
+        background-color: Highlight;
+    }
 }
 
 .hidden { display: none !important; }
@@ -2382,6 +2407,10 @@ body:has(.panel:not(.hidden), #modelCredits[open], #cameraControls.expanded, #so
     background: rgba(0, 0, 0, 0.55);
 }
 
+.splash-venue-control[hidden] {
+    display: none;
+}
+
 .splash-venue-select:focus-visible {
     outline: 2px solid #00ffff;
     outline-offset: 2px;
@@ -2666,6 +2695,46 @@ button:active,
 
     .splash-content {
         padding: 20px 14px;
+    }
+}
+
+@media (min-width: 700px) and (max-height: 760px) {
+    .splash-content {
+        padding: 14px 24px;
+    }
+
+    .splash-title {
+        margin-bottom: 4px;
+    }
+
+    .splash-wordmark {
+        width: min(100%, 500px);
+    }
+
+    .splash-subtitle {
+        margin-bottom: 10px;
+    }
+
+    .splash-warning {
+        margin: 8px auto;
+        padding: 7px 12px;
+        line-height: 1.35;
+    }
+
+    .splash-toggle {
+        min-height: 40px;
+        margin-bottom: 8px;
+        padding: 8px 12px;
+    }
+
+    .splash-venue-select {
+        min-height: 40px;
+        margin-bottom: 6px;
+    }
+
+    .splash-button {
+        margin-top: 8px;
+        padding: 10px 24px;
     }
 }
 

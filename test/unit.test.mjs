@@ -13377,7 +13377,10 @@ function deskHarness() {
         static get STROBE_PATTERN_NAMES() { return { all: 'ALL AT ONCE', chase: 'CHASE' }; }
     };
     const { VRClubUI } = loadClassic('js/club/10-ui.js', { VRClubAnimationFinish: finish, VRClubCore, localStorage, BABYLON: {}, performance }).window;
-    const deskWindow = loadClassic('js/vjDesk.js', { BABYLON: {}, VRClubUI, performance }).window;
+    const deskWindow = loadClassic('js/vjDesk.js', {
+        BABYLON: {}, VRClubUI, performance,
+        ShowDirector: { programsForVenue: venueId => venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic'] }
+    }).window;
     deskWindow.LightingPresets = loadClassic('js/lightingPresets.js', { AbortController: globalThis.AbortController, localStorage }).window.LightingPresets;
     const { VJDesk, VJDeskLayout } = deskWindow;
     const club = Object.create(VRClubUI.prototype);
@@ -13570,6 +13573,14 @@ test('the VJ desk: every button fits its panel, nothing overlaps, and every ligh
     assert.ok(!VJDeskLayout.buttons.transport.some(button => /DISTORTION|CRUSHER/.test(button.label)), 'distortion and the bit crusher are gone');
     assert.ok(VJDeskLayout.config.transport.width <= 1 && VJDeskLayout.config.transport.depth <= 0.3,
         'the compact player can overlap the mixer or side panels');
+    const gashouderShow = VJDeskLayout.forVenue('gashouder').show;
+    const gashouderTop = ['auto', 'dj'].map(id => gashouderShow.find(button => button.id === id).rect);
+    assert.equal(gashouderTop[0].w, gashouderTop[1].w, 'the two Gashouder SHOW buttons share the row evenly');
+    assert.equal(gashouderTop[0].x, 28);
+    assert.ok(gashouderTop[1].x > gashouderTop[0].x + gashouderTop[0].w, 'the two buttons have a clear gap');
+    const nocturneShow = VJDeskLayout.forVenue('nocturne').show;
+    assert.ok(nocturneShow.find(button => button.id === 'auto').rect.w < gashouderTop[0].w,
+        'NOCTURNE retains the three-column SHOW row');
     // The desktop panel keeps its own allow-list literal (a test reads it): it must be the same set.
     const source = readFileSync(join(ROOT, 'js/ui-init.js'), 'utf8');
     const listed = (source.match(/const TOGGLE_CONTROLS = Object\.freeze\(new Set\(\[([\s\S]*?)\]\)\)/)[1])

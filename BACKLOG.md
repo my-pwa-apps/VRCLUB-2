@@ -6,7 +6,11 @@ they are carried forward and re-prioritised.
 
 ## Review - 2026-12-01 - Gashouder polish & desktop UI
 
-- [ ] **Fix unreadable white-on-white `<select>` dropdown options on desktop**
+- [x] **Fix unreadable white-on-white `<select>` dropdown options on desktop**
+
+  **Resolved 2026-12-03:** The document now opts into dark native controls, gives options and optgroups explicit
+  high-contrast colours, and restores system colours in forced-colors mode. The 720p browser regression checks the
+  computed option colours and splash overflow.
 
   **Priority:** High
   **Category:** UI / Accessibility
@@ -19,7 +23,10 @@ they are carried forward and re-prioritised.
   **Recommended solution:** Set `color-scheme: dark` on `:root` (or dark-themed controls) and add explicit dark `background-color` and high-contrast `color` rules for `select option` and `select optgroup` (preserving `forced-colors: active` compatibility).
   **Acceptance criteria:** Every desktop `<select>` dropdown (splash, Show & Lights, Music, Online, Avatar Editor, Lighting Presets) renders legible high-contrast options (WCAG AA >= 4.5:1) in Chromium/Edge/Firefox, including hovered/selected and unselected items.
 
-- [ ] **Hide orphaned Show Style help text in Gashouder**
+- [x] **Hide orphaned Show Style help text in Gashouder**
+
+  **Resolved 2026-12-03:** The Show Style button and its explanation now share a wrapper that is hidden whenever the
+  selected venue offers fewer than two show programs; the Gashouder browser regression covers it.
 
   **Priority:** High
   **Category:** UI / Copy
@@ -30,7 +37,10 @@ they are carried forward and re-prioritised.
   **Recommended solution:** Wrap the `cycleShowProgram` button and its `.vj-help` paragraph in a shared container (or toggle both together) when `ShowDirector.programsForVenue(venueId).length < 2`.
   **Acceptance criteria:** In Gashouder, neither the `SHOW STYLE` button nor its NOCTURNE/Aesthetic explanation is visible; both remain visible in NOCTURNE.
 
-- [ ] **Update stale and contradictory Live Input performer copy**
+- [x] **Update stale and contradictory Live Input performer copy**
+
+  **Resolved 2026-12-03:** Live Input copy now distinguishes room-scoped performer visibility from cross-room event
+  visibility, and event avatar consent from the separate room-sharing choice.
 
   **Priority:** High
   **Category:** UI / Copy
@@ -41,7 +51,10 @@ they are carried forward and re-prioritised.
   **Recommended solution:** Rewrite the Live Input performer and custom-GLB notes so they accurately explain cross-room performer visibility and clearly distinguish per-event avatar sharing from room-scoped avatar sharing without contradiction.
   **Acceptance criteria:** Live Input copy accurately describes cross-room performer sharing and has no contradictory statements about custom `.glb` sharing.
 
-- [ ] **Hide Gashouder setup dropdown when NOCTURNE is selected on splash and check 720p fit**
+- [x] **Hide Gashouder setup dropdown when NOCTURNE is selected on splash and check 720p fit**
+
+  **Resolved 2026-12-03:** The setup label and dropdown are hidden together outside Gashouder. Short desktop viewports
+  use compact splash spacing, with a browser regression checking both venue choices at 1280×720.
 
   **Priority:** High
   **Category:** UI / Layout
@@ -52,7 +65,10 @@ they are carried forward and re-prioritised.
   **Recommended solution:** Toggle the Gashouder setup label and select based on `#venueSelect.value === 'gashouder'` on load and on `change`, and tighten vertical spacing on `.splash-venue-select` / `.splash-content` so the splash fits cleanly in `1280×720` without scrolling.
   **Acceptance criteria:** Selecting NOCTURNE hides the Gashouder setup control; selecting Gashouder shows it; `.splash-content` does not overflow vertically at `1280×720`.
 
-- [ ] **Reflow VJ Desk SHOW top row when SHOW STYLE is hidden in Gashouder**
+- [x] **Reflow VJ Desk SHOW top row when SHOW STYLE is hidden in Gashouder**
+
+  **Resolved 2026-12-03:** The Gashouder desk layout divides the top row evenly between AUTO SHOW and SEND DJ HOME;
+  NOCTURNE retains the existing three-column layout. A geometry regression checks the gap and widths.
 
   **Priority:** Medium
   **Category:** UI / Layout
@@ -63,7 +79,10 @@ they are carried forward and re-prioritised.
   **Recommended solution:** Expand `AUTO SHOW` and `SEND DJ HOME` to split the top row width evenly when `ShowDirector.programsForVenue(this.venueId).length < 2`.
   **Acceptance criteria:** In Gashouder, the VJ Desk SHOW top row has two evenly spaced buttons with no blank right-hand gap; NOCTURNE keeps its 3-button top row.
 
-- [ ] **Clean up leftover NOCTURNE venue copy and retired auto-cycler tooltip**
+- [x] **Clean up leftover NOCTURNE venue copy and retired auto-cycler tooltip**
+
+  **Resolved 2026-12-03:** The first-run hint and auto-show toasts use the active venue name, and the SHOW tooltip now
+  describes the composed show's actual resume/hold behavior.
 
   **Priority:** Medium
   **Category:** UI / Copy
@@ -74,7 +93,10 @@ they are carried forward and re-prioritised.
   **Recommended solution:** Use the active venue/program name for the first-run hint and VR auto-show toast, and update the `SHOW: ON` tooltip to describe keeping the current moving look when turned off.
   **Acceptance criteria:** Gashouder displays Gashouder-appropriate welcome and auto-show messages, and no UI tooltip references the retired legacy auto-cycler.
 
-- [ ] **Align desktop and VR Resident DJ selector visibility in Gashouder**
+- [x] **Align desktop and VR Resident DJ selector visibility in Gashouder**
+
+  **Resolved 2026-12-03:** CHOOSE DJ is now available in the VR CROWD page for both venues, matching the desktop
+  Resident DJ selector. The Gashouder browser regression checks both surfaces.
 
   **Priority:** Medium
   **Category:** UI / Parity
@@ -87,6 +109,10 @@ they are carried forward and re-prioritised.
 
 - [ ] **Remove unreachable `monolith` / `GASHOUDER IMMERSION` code from `ShowDirector`**
 
+  **Deferred:** The current repository architecture contract explicitly requires the unavailable `monolith` program
+  to remain in source for compatibility, while excluding it from venue controls and room snapshots. Removing it would
+  conflict with that contract and existing compatibility regressions.
+
   **Priority:** Low
   **Category:** Code Hygiene
   **Confidence:** High
@@ -96,7 +122,10 @@ they are carried forward and re-prioritised.
   **Recommended solution:** Delete the unused `monolith` show definitions and related dead branches once confirmed not returning, and update docs/tests accordingly.
   **Acceptance criteria:** No dead `monolith` show definitions remain in `js/showDirector.js`; all show and contract tests pass.
 
-- [ ] **Fix isolated `ShowDirector` reference in `test/character-styles.test.mjs`**
+- [x] **Fix isolated `ShowDirector` reference in `test/character-styles.test.mjs`**
+
+  **Resolved 2026-12-03:** The VM fixture now supplies the venue-program lookup used by `_syncRole()`; the isolated
+  test file is included in targeted validation.
 
   **Priority:** Low
   **Category:** Testing

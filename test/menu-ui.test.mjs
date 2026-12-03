@@ -105,6 +105,23 @@ test('the Access button follows the corner-button pattern (icon over one word) a
     assert.match(css, /\.audio-input-group \.audio-paste-button\s*\{/, 'the Paste button style must out-rank .audio-button');
 });
 
+test('dark select options, venue-specific splash controls and show-style help stay in sync', () => {
+    const html = read('index.html');
+    const css = read('css/styles.css');
+    const ui = read('js/ui-init.js');
+    assert.match(css, /:root\s*\{\s*color-scheme:\s*dark;/);
+    assert.match(css, /select option,\s*select optgroup\s*\{[^}]*color:\s*#f8f9ff;[^}]*background-color:\s*#10131d;/);
+    assert.match(css, /@media \(forced-colors: active\)[\s\S]*?color:\s*CanvasText;[\s\S]*?background-color:\s*Canvas;/);
+    assert.match(html, /id="gashouderPresetControl"[^>]*hidden[\s\S]*?id="gashouderPresetSelect"/);
+    assert.match(ui, /updateGashouderPresetVisibility\(\);[\s\S]*?venueSelect\.addEventListener\('change', updateGashouderPresetVisibility\)/);
+    assert.match(html, /id="showProgramControl"[\s\S]*?data-control="cycleShowProgram"[\s\S]*?Aesthetic holds/);
+    assert.match(ui, /showProgramControl\.hidden = !showProgramAvailable/);
+    assert.match(html, /id="firstRunWelcome"/);
+    assert.doesNotMatch(html, /legacy auto-cycler/);
+    assert.match(html, /admitted attendees across the event's rooms/);
+    assert.match(html, /Event avatar sharing is separate from room sharing/);
+});
+
 test('panel minimization and reopening keep glyph, accessible state and action labels consistent', () => {
     const { setPanelMinimized } = loadPanelHelpers();
     for (const label of ['Show and Lights', 'Music', 'Online']) {

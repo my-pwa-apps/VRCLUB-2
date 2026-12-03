@@ -38,7 +38,7 @@ const VJ_DESK = Object.freeze({
 });
 
 /** The buttons, in canvas pixels. Pure data: tests read it to check the layout and the wiring. */
-function vjDeskLayout() {
+function vjDeskLayout(showStyleAvailable = true) {
     const W = VJ_DESK.canvas.width, margin = 28, gap = 12, top = 136;
     const grid = (cols, rowHeights) => {
         const width = (W - margin * 2 - gap * (cols - 1)) / cols;
@@ -53,6 +53,7 @@ function vjDeskLayout() {
     const rowHeights = [112, 100, 100, 100];
     const show = grid(3, rowHeights);
     const showActions = grid(3, rowHeights);
+    const showTopActions = showStyleAvailable ? showActions : grid(2, rowHeights);
     const lights = grid(4, [82, 82, 82, 82, 82, 82]);
     const light = (id, label, control, col, row, colour, extra = {}) =>
         ({ id, panel: 'lights', kind: 'light', label, control, colour, rect: lights(col, row), ...extra });
@@ -87,8 +88,8 @@ function vjDeskLayout() {
     });
     return Object.freeze({
         show: Object.freeze([
-            { id: 'auto', panel: 'show', kind: 'auto', label: 'AUTO SHOW', rect: showActions(0, 0), colour: '#19c37d' },
-            { id: 'dj', panel: 'show', kind: 'dj', label: 'SEND DJ HOME', rect: showActions(1, 0), colour: '#7aa7ff' },
+            { id: 'auto', panel: 'show', kind: 'auto', label: 'AUTO SHOW', rect: showTopActions(0, 0), colour: '#19c37d' },
+            { id: 'dj', panel: 'show', kind: 'dj', label: 'SEND DJ HOME', rect: showTopActions(1, 0), colour: '#7aa7ff' },
             { id: 'program', panel: 'show', kind: 'light', control: 'cycleShowProgram', label: 'SHOW STYLE', rect: showActions(2, 0), colour: '#b48cff' },
             { id: 'presetSelect', panel: 'show', kind: 'presetSelect', label: 'CHOOSE PRESET', rect: show(0, 1, 3), colour: '#b48cff' },
             { id: 'presetPrevious', panel: 'show', kind: 'presetPrevious', label: 'PREVIOUS SLOT', rect: show(0, 2), colour: '#b48cff' },
@@ -320,7 +321,7 @@ const VJDesk = {
     createVJDesk({ top, frontZ }) {
         if (!this.scene || !BABYLON.MeshBuilder || !BABYLON.DynamicTexture) return;
         const { width: W, depth: D, tilt, turn, centreX, lift } = VJ_DESK;
-        const layout = vjDeskLayout();
+        const layout = vjDeskLayout(ShowDirector.programsForVenue(this.venueId).length >= 2);
         const housings = [];
         const createPanel = ({ id, width, depth, panelTilt, x, yaw, panelLift, frontOffset, canvas }) => {
             // A plane faces -z; tipping it back by (90 deg - tilt) about x lays it on the desk facing up and toward the
@@ -1781,6 +1782,7 @@ window.VJDesk = VJDesk;
 // The layout and geometry, for tests and tools (kept off VRClub.prototype, which only takes the methods above).
 window.VJDeskLayout = Object.freeze({
     buttons: vjDeskLayout(),
+    forVenue: venueId => vjDeskLayout(ShowDirector.programsForVenue(venueId).length >= 2),
     config: VJ_DESK,
     faderTrack: vjDeskFaderTrack,
     crossfaderTrack: vjDeskCrossfaderTrack,

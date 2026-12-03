@@ -13,6 +13,7 @@ function fixture(saved = {}) {
     const window = { dispatchEvent() {}, ClubMultiplayer: { AVATAR_LABELS: { f5: 'Original woman' } } };
     const context = vm.createContext({
         window, CustomEvent: class {}, log: { warn: (...args) => warnings.push(args) },
+        ShowDirector: { programsForVenue: venueId => venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic'] },
         performance,
         localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }
     });

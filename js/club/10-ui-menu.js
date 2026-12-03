@@ -474,7 +474,7 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'DANCERS', action: 'people', people: 'dancers' },
                 { label: 'BYSTANDERS', action: 'people', people: 'bystanders' },
                 { label: 'DJ', action: 'people', people: 'dj' },
-                ...(this.venueId === 'gashouder' ? [] : [{ label: 'CHOOSE DJ', action: 'page', target: 'dj' }]),
+                { label: 'CHOOSE DJ', action: 'page', target: 'dj' },
                 { label: 'EVERYONE', action: 'people', people: 'all' },
                 { label: 'CROWD DETAIL', action: 'characterStyle' },
                 { label: 'STANDARD FOR ME', action: 'lightweightCharacters' },
@@ -1163,7 +1163,7 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'autoShow') {
             if (!this.guardHostControl('lights')) return;
             this.resumeAutoShow();
-            this.showErrorMessage('NOCTURNE auto show resumed');
+            this.showErrorMessage(`${this.venueId === 'gashouder' ? 'Gashouder' : 'NOCTURNE'} auto show resumed`);
             this._refreshVRQuickMenu();
             return;
         }

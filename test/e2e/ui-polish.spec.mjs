@@ -4,6 +4,63 @@ import { ClubRoom } from '../../worker/src/relay.js';
 
 useQuestHarness();
 
+test('splash venue controls and native select options remain legible and fit 720p', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/?venue=nocturne');
+    const preset = page.locator('#gashouderPresetControl');
+    await expect(preset).toBeHidden();
+    await page.locator('#venueSelect').selectOption('gashouder');
+    await expect(preset).toBeVisible();
+    const measurements = await page.evaluate(() => {
+        const content = document.querySelector('.splash-content');
+        const selectedOption = document.querySelector('#venueSelect option:checked');
+        const otherOption = document.querySelector('#venueSelect option[value="nocturne"]');
+        const selectedStyle = getComputedStyle(selectedOption);
+        const otherStyle = getComputedStyle(otherOption);
+        const luminance = color => {
+            const [r, g, b] = color.match(/\d+/g).map(value => Number(value) / 255)
+                .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const contrast = (foreground, background) => {
+            const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+            return (values[0] + 0.05) / (values[1] + 0.05);
+        };
+        return {
+            scrolls: content.scrollHeight > content.clientHeight,
+            scheme: getComputedStyle(document.documentElement).colorScheme,
+            selectedContrast: contrast(selectedStyle.color, selectedStyle.backgroundColor),
+            otherContrast: contrast(otherStyle.color, otherStyle.backgroundColor),
+            selectedBackground: selectedStyle.backgroundColor,
+            otherBackground: otherStyle.backgroundColor
+        };
+    });
+    expect(measurements.scrolls).toBe(false);
+    expect(measurements.scheme).toBe('dark');
+    expect(measurements.selectedContrast).toBeGreaterThanOrEqual(4.5);
+    expect(measurements.otherContrast).toBeGreaterThanOrEqual(4.5);
+    expect(measurements.selectedBackground).toBe('rgb(38, 62, 97)');
+    expect(measurements.otherBackground).toBe('rgb(16, 19, 29)');
+    await page.locator('#venueSelect').selectOption('nocturne');
+    await expect(preset).toBeHidden();
+});
+
+test('Gashouder UI hides unavailable style copy and keeps DJ selection on both surfaces', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    await expect(page.locator('#enterClubBtn')).toBeVisible();
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await expect(page.locator('#firstRunWelcome')).toHaveText('Welcome to Gashouder');
+    await page.locator('#vjToggle').click();
+    await expect(page.locator('#showProgramControl')).toBeHidden();
+    await page.locator('#vjTabClub').click();
+    await expect(page.locator('#djStyle')).toBeVisible();
+    const vrHasDJSelection = await page.evaluate(() => window.vrClub._vrQuickMenuPageDefinitions('crowd')
+        .some(button => button.action === 'page' && button.target === 'dj'));
+    expect(vrHasDJSelection).toBe(true);
+    await expectHealthyRuntime(page);
+});
+
 test('online Go to options stay clear of social buttons, reactions and chat at every viewport', async ({ page, context }) => {
     const room = new ClubRoom({});
     await context.routeWebSocket(/layout\.example/, route => {

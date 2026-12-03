@@ -138,14 +138,16 @@
                 <option value="nocturne">NOCTURNE</option>
                 <option value="gashouder">Gashouder Amsterdam</option>
             </select>
-            <label class="splash-room-field" for="gashouderPresetSelect">Gashouder setup</label>
-            <select class="audio-input splash-venue-select" id="gashouderPresetSelect">
-                <option value="architectural">Architectural</option>
-                <option value="soundcheck">Soundcheck</option>
-                <option value="techno" selected>Techno Club</option>
-                <option value="awakenings">Awakenings Inspired</option>
-                <option value="custom">Custom</option>
-            </select>
+            <div id="gashouderPresetControl" class="splash-venue-control" hidden>
+                <label class="splash-room-field" for="gashouderPresetSelect">Gashouder setup</label>
+                <select class="audio-input splash-venue-select" id="gashouderPresetSelect">
+                    <option value="architectural">Architectural</option>
+                    <option value="soundcheck">Soundcheck</option>
+                    <option value="techno" selected>Techno Club</option>
+                    <option value="awakenings">Awakenings Inspired</option>
+                    <option value="custom">Custom</option>
+                </select>
+            </div>
 
             <div class="splash-room-invite" id="splashRoomInvite" hidden>
                 <div class="splash-room-title" id="splashRoomLabel">Joining room</div>
@@ -207,7 +209,7 @@
 
     <aside id="firstRunHint" class="first-run-hint" aria-label="Getting started" hidden>
         <button id="firstRunHintClose" type="button" aria-label="Dismiss getting started">×</button>
-        <strong>Welcome to NOCTURNE</strong>
+        <strong id="firstRunWelcome">Welcome to NOCTURNE</strong>
         <span>WASD to move · drag to look</span>
         <span>Add your own set in Music · use Go to for instant viewpoints</span>
     </aside>
@@ -424,7 +426,7 @@
             <div class="vj-section" data-vj-tab-panel="show" id="vjTabPanelShow" role="tabpanel" aria-labelledby="vjTabShow">
                 <div class="vj-section-title">Automatic show</div>
                 <p class="vj-help">When on, the lights change by themselves with the music. Pick a section to jump to it and keep it; what happens next is set under <em>After I change something</em>.</p>
-                <button class="vj-button vj-button-wide" type="button" aria-pressed="true" data-control="toggleShow" title="NOCTURNE — the composed, beat-locked light show. When on, cues advance on musical bars and phrases instead of a wall-clock timer. Turn off to hand the rig back to the legacy auto-cycler.">SHOW: ON</button>
+                <button class="vj-button vj-button-wide" type="button" aria-pressed="true" data-control="toggleShow" title="The composed, beat-locked show advances on musical bars and phrases. Turn it off to keep the current moving look; turn it on again to resume the show.">SHOW: ON</button>
                 <div class="vj-button-grid" id="vjSections" role="group" aria-label="Show sections">
                     <button class="vj-button" type="button" data-section="arrival" title="The opening: the room reveals itself.">ARRIVAL</button>
                     <button class="vj-button" type="button" data-section="pulse" title="A steady groove.">PULSE</button>
@@ -461,8 +463,10 @@
                 <select class="audio-input" id="vjHoldTiming" aria-describedby="vjHoldSummary"></select>
                 <p class="vj-help" id="vjHoldSummary" role="status"></p>
                 <button class="vj-button vj-button-wide" id="vjAutoShowBtn" type="button" title="Hand the lights back to the automatic show now.">AUTO SHOW NOW</button>
-                <button class="vj-button vj-button-wide" type="button" data-control="cycleShowProgram">SHOW STYLE: NOCTURNE</button>
-                <p class="vj-help">Aesthetic holds one colour across the rig, with long passages, beat-stepped rows and occasional layered peaks. NOCTURNE remains the default.</p>
+                <div id="showProgramControl">
+                    <button class="vj-button vj-button-wide" type="button" data-control="cycleShowProgram">SHOW STYLE: NOCTURNE</button>
+                    <p class="vj-help">Aesthetic holds one colour across the rig, with long passages, beat-stepped rows and occasional layered peaks. NOCTURNE remains the default.</p>
+                </div>
             </div>
 
             <!-- VJ Director: Live Macros (the buttons every VJ has on a console) -->
@@ -624,12 +628,12 @@
                     <button id="liveInputMonitor" class="audio-button" type="button" aria-pressed="false" disabled>Hear test audio: OFF</button>
                     <p class="network-help">Use headphones before switching this on to avoid feedback. It only changes what you hear, not what guests receive.</p>
                     <button id="liveInputPerformDJ" class="audio-button" type="button" aria-pressed="true">Perform as DJ in booth: ON</button>
-                    <p class="network-help">During input testing and broadcasting, your avatar is hidden from your own view but visible to guests in your room behind the decks. In a desktop host's room it replaces the resident DJ; other event rooms keep their own DJ. The avatar uses club animation, not Tribe controller tracking.</p>
+                    <p class="network-help">While performing in a room, your avatar is hidden from your view and appears behind the decks to room guests. During a live event, it can also appear to admitted attendees across the event's rooms. The avatar uses club animation, not Tribe controller tracking.</p>
                     <button id="liveInputUploadGlb" class="audio-button" type="button">Upload custom .GLB avatar</button>
                     <label class="audio-source-hint"><input id="liveInputShareAvatar" type="checkbox"> Share my performer avatar with this event</label>
                     <p class="network-help">Uploads your selected model for admitted event attendees, including overflow rooms. They can retain a copy. Off by default for each event; turning it off revokes further downloads. Room sharing is a separate choice.</p>
                     <p id="liveInputShareAvatarStatus" class="network-help" role="status"></p>
-                    <p class="network-help">Custom .glb files stay on this device unless you enable Share uploaded avatar in Show &amp; Lights &gt; Club. Room guests then receive your customized body and may keep a copy. Compatible rigs vary; a Tribe avatar export has not been verified.</p>
+                    <p class="network-help">Event avatar sharing is separate from room sharing in Show &amp; Lights &gt; Club. Event sharing is limited to admitted event attendees; room sharing is limited to room guests. Recipients may keep a copy. Compatible rigs vary; a Tribe avatar export has not been verified.</p>
                     <h3 class="vj-section-title">3. Share your live set</h3>
                     <label for="liveInputTitle">Name of your set</label>
                     <input id="liveInputTitle" class="audio-input" maxlength="80" value="My live DJ set">
