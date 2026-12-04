@@ -319,6 +319,7 @@ class LEDPatternMethods {
         const centerX = (cols - 1) / 2;
         const centerY = (rows - 1) / 2;
         const aspect = cols / rows;
+        const layoutScale = Math.min(1, 21 / cols);
 
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
         // Bass speeds up the ripple expansion slightly
@@ -332,8 +333,8 @@ class LEDPatternMethods {
 
         for (let p = 0; p < this.ledPanels.length; p++) {
             const panel = this.ledPanels[p];
-            const dx = panel.col - centerX;
-            const dy = (panel.row - centerY) * aspect;
+            const dx = (panel.col - centerX) * layoutScale;
+            const dy = (panel.row - centerY) * aspect * layoutScale;
             const dist = Math.sqrt(dx * dx + dy * dy);
 
             let r = 0, g = 0, b = 0;
@@ -637,27 +638,38 @@ class LEDPatternMethods {
         const t = time * 2;
         
         // Parametric equation for infinity symbol (Lemniscate)
-        const scale = Math.min(cols, rows) * 0.4;
+        const scaleX = cols > 28 ? cols * 0.42 : Math.min(cols, rows) * 0.4;
+        const scaleY = cols > 28 ? rows * 0.65 : scaleX;
+        const tube = cols > 28 ? 1.8 : 1.0;
         const cx = cols / 2;
         const cy = rows / 2;
+        const xs = this._infinityX || (this._infinityX = new Float32Array(20));
+        const ys = this._infinityY || (this._infinityY = new Float32Array(20));
+        for (let i = 0; i < 20; i++) {
+            const lt = t - i * 0.1;
+            const sinLt = Math.sin(lt);
+            const denom = 1 + sinLt * sinLt;
+            const cosLt = Math.cos(lt);
+            xs[i] = cx + (scaleX * cosLt) / denom;
+            ys[i] = cy + (scaleY * sinLt * cosLt) / denom;
+        }
         
         // We render the trail
-        this.ledPanels.forEach(panel => {
-            let minD = 100;
-            // Sample points along the curve
-            for(let i=0; i<20; i++) {
-                const offset = i * 0.1;
-                const lt = t - offset;
-                const x = (scale * Math.cos(lt)) / (1 + Math.sin(lt)*Math.sin(lt));
-                const y = (scale * Math.sin(lt) * Math.cos(lt)) / (1 + Math.sin(lt)*Math.sin(lt));
-                
-                const d = Math.sqrt(Math.pow(panel.col - (cx + x), 2) + Math.pow(panel.row - (cy + y), 2));
-                minD = Math.min(minD, d);
+        const panels = this.ledPanels;
+        for (let p = 0; p < panels.length; p++) {
+            const panel = panels[p];
+            const pc = panel.col, pr = panel.row;
+            let minDSq = 10000;
+            for (let i = 0; i < 20; i++) {
+                const dx = pc - xs[i];
+                const dy = pr - ys[i];
+                const dSq = dx * dx + dy * dy;
+                if (dSq < minDSq) minDSq = dSq;
             }
             
-            const brightness = Math.max(0, 1.0 - minD);
+            const brightness = minDSq < tube * tube ? 1.0 - Math.sqrt(minDSq) / tube : 0;
             this.updateLEDPanel(panel, color, brightness);
-        });
+        }
     }
 
     patternPlasma(_color, time, _audioData) {
@@ -795,14 +807,15 @@ class LEDPatternMethods {
         const rows = this.ledRows || 8;
         const centerX = cols / 2 - 0.5;
         const centerY = rows / 2 - 0.5;
+        const layoutScale = Math.min(1, 21 / cols);
         
         const pulse = Math.sin(time * 4) * 0.5 + 0.5; // Fast pulse
         const rotation = time * 0.5; // Slow rotation
         const numPoints = 5;
         
         this.ledPanels.forEach(panel => {
-            const dx = panel.col - centerX;
-            const dy = (panel.row - centerY) * 2; // Stretch Y
+            const dx = (panel.col - centerX) * layoutScale;
+            const dy = (panel.row - centerY) * 2 * (cols > 28 ? 10 / rows : 1); // Stretch Y
             
             // Convert to polar
             const angle = Math.atan2(dy, dx) + rotation;
@@ -906,19 +919,21 @@ class LEDPatternMethods {
         // Organic cell-like blobs that pulse and merge
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
+        const wideScale = Math.max(1, cols / 21);
+        const yScale = cols > 28 ? (10 / rows) * 2 * wideScale : 2;
         
         // Define 4 cell centers that move slowly
         if (!this._cellularCenters) {
             this._cellularCenters = Array.from({ length: 4 }, () => ({ x: 0, y: 0, pulse: 0 }));
         }
         const cells = this._cellularCenters;
-        cells[0].x = cols * 0.25 + Math.sin(time * 0.5) * 3;
+        cells[0].x = cols * 0.25 + Math.sin(time * 0.5) * 3 * wideScale;
         cells[0].y = rows * 0.3 + Math.cos(time * 0.7) * 2;
-        cells[1].x = cols * 0.75 + Math.sin(time * 0.6 + 1) * 3;
+        cells[1].x = cols * 0.75 + Math.sin(time * 0.6 + 1) * 3 * wideScale;
         cells[1].y = rows * 0.3 + Math.cos(time * 0.5 + 1) * 2;
-        cells[2].x = cols * 0.25 + Math.sin(time * 0.4 + 2) * 3;
+        cells[2].x = cols * 0.25 + Math.sin(time * 0.4 + 2) * 3 * wideScale;
         cells[2].y = rows * 0.7 + Math.cos(time * 0.8 + 2) * 2;
-        cells[3].x = cols * 0.75 + Math.sin(time * 0.7 + 3) * 3;
+        cells[3].x = cols * 0.75 + Math.sin(time * 0.7 + 3) * 3 * wideScale;
         cells[3].y = rows * 0.7 + Math.cos(time * 0.6 + 3) * 2;
         for (let i = 0; i < cells.length; i++) {
             cells[i].pulse = Math.sin(time * (3 + i * 0.5)) * 0.5 + 0.5;
@@ -931,8 +946,8 @@ class LEDPatternMethods {
             // Sum influence from all cells (metaball-like)
             for (let i = 0; i < cells.length; i++) {
                 const cell = cells[i];
-                const dist = Math.sqrt(Math.pow(panel.col - cell.x, 2) + Math.pow((panel.row - cell.y) * 2, 2));
-                const radius = 3 + cell.pulse * 3;
+                const dist = Math.sqrt(Math.pow(panel.col - cell.x, 2) + Math.pow((panel.row - cell.y) * yScale, 2));
+                const radius = (3 + cell.pulse * 3) * wideScale;
                 if (dist < radius) {
                     totalInfluence += (1.0 - dist / radius) * cell.pulse;
                 }

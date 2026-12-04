@@ -148,8 +148,11 @@ must preserve those authored fixture choices on hosts and followers.
 Groove loops give waves, chases, sheets, columns, mirror, lasers and the roof distinct
 eight-/twelve-/sixteen-bar passages; no repeated orbit look may dominate a loop.
 Sustained high energy alternates complete Pulse/Ascent phrases without a timed
-peak. Crossed crowns, split groups, progressive fills, four additional wall pictures
-and a monochrome passage reuse the existing rig. Selected ordinary cue hues cycle
+peak. Crossed crowns, split groups, progressive fills, per-group colour/motion dialogues,
+vertical/single-origin colour-locked sheets, coherent/starfield (`mirrorBallRaysActive: false`)
+mirror looks, wide-wall scaled LED pictures, triad harmonies and a stark white monochrome
+rig passage reuse the existing rig. `_sampleAirLedWall` follows Gashouder's curved 25.8 m
+backdrop arc. Selected ordinary cue hues cycle
 on entry and stay fixed through recomposition/resumption; followers and promotion
 retain the host's colour snapshot. Peak/Afterburn keep their authored colour.
 Soft/medium returns resume the interrupted cue's remaining bars, while strong
@@ -162,10 +165,11 @@ solo darkens the wall and quiet roof looks ignore synthetic kick punches.
 Ordinary and quiet cues retain visible architectural roof accompaniment after
 show-master/Safe Mode dimming; roof solos and confirmed peaks keep brighter headroom.
 The rendered roof pattern's mean pre-master RGB feeds the existing capped ambient
-bounce and air tint, including wall-dark solos; apply the master once. Keep the
+bounce, air tint, eye adaptation and overhead plume/haze particle lighting, including
+wall-dark solos; apply the master once. Keep the
 roof's existing fog behaviour and direct brightness.
-Smoke alternates light air, continuous output and stage/ring regions on the eight
-existing emitters, with smoke-off recovery passages. Region selection never
+Smoke alternates light air, continuous output, all-emitter 16-beat Ascent bursts and
+stage/ring regions on the eight existing emitters, with smoke-off recovery passages. Region selection never
 redistributes unused output; immersion boosts scale proportionally and personal
 reduction/tier budgets still win. Manual handoff restores the normal controls.
 The chase prepares stage smoke continuously before the sheet reveal; column fills

@@ -210,29 +210,39 @@ movement or strong return discards that continuation; followers adopt the host's
 resumed position through the existing snapshots.
 
 Groove phrases alternate moving-head waves, chases, sheets, column fills,
-crossed crowns, mirror-led looks, laser solos and architectural roof reveals.
+crossed crowns, two-tone group dialogues, mirror-led looks, laser solos and
+architectural roof reveals.
 Sustained high energy alternates complete Pulse and Ascent movements instead of
 repeating Pulse; this does not start a countdown, peak or DJ celebration.
-Split-group crowns and progressive six-group fills reuse the existing rig.
-Cellular, nested-square, colliding-wave and DNA wall pictures add spatial contrast,
-including a monochrome crown passage. Selected recurring cues change hue on entry
-through seven colour offsets, holding it through the cue, Safe Mode recomposition
+Split-group crowns, progressive six-group fills and per-group colour/aim dialogues
+reuse the existing 24-head rig, including a stark monochrome white crown passage
+and opposing perimeter downlights framing vertical colour-locked laser sheets.
+Breakdowns also include a single-projector vertical sheet sweep, while mirror-ball
+cues lock coherently to the cue hue and alternate full pinspot rays with clean
+rays-off starfield reflections across the brick shell.
+Concentric-ring, cellular, nested-square, pulse-star, radial-pulse, colliding-wave,
+DNA and infinity-loop wall pictures scale across the 72x16 curved backdrop, and
+curved-wall air sampling follows the 25.8 m arc so outer-wing smoke catches wall light.
+Selected recurring cues change hue on entry
+through seven colour offsets (including triad harmonies), holding it through the cue, Safe Mode recomposition
 and interrupted-cue resumption. Followers retain the host's existing colour snapshot,
 including on promotion. Peak and Afterburn retain their authored shared colour.
-Eight-bar exchanges sit beside twelve-bar column fills and sixteen-bar developments instead of a
+Eight-bar exchanges sit beside twelve-bar column/sheet developments and sixteen-bar passages instead of a
 uniform carousel. The roof reveal dims the wall completely and eases the existing
 ceiling grid independently; the roof remains a visible architectural accompaniment
 through ordinary and quiet passages, rather than disappearing between roof solos.
 Its cue levels account for the additional show-master and Safe Mode dimming, while
 solos and confirmed peaks retain brighter headroom. Quiet roof looks do not inherit
 synthetic kick punches. The wall remains lit through most of the groove.
-The rendered roof pattern's mean RGB also feeds the existing bounded ambient
-bounce and room-air tint, so a wall-dark canopy solo still colours its surroundings.
+The rendered roof pattern's mean RGB also feeds bounded ambient bounce, room-air
+tint, eye adaptation and overhead particle lighting, so lingering plumes and haze
+beneath a wall-dark canopy solo still catch overhead colour.
 This uses the actual roof pattern, trim and Safe Mode level, with the show master
 applied once, not another light or a nominal wall level. Roof material fog behaviour
 and direct brightness are unchanged.
 
-Smoke has lighter continuous passages, stage-only or ring-only output, and genuine
+Smoke has lighter continuous passages, stage-only or ring-only output, all-eight-emitter
+16-beat burst builds on Ascent, crisp low-smoke beam passages after clear-air resets, and genuine
 smoke-off recovery during canopy and quiet-wall solos. The eight existing emitters
 retain their per-machine and total budgets: selecting a region does not redistribute
 its unused output. Automatic fill boosts scale with the authored immersion amount;

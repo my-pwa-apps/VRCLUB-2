@@ -209,9 +209,12 @@ class VRClubAnimationCore extends VRClubEffects {
         if (this._adaptedExposure === null) this._adaptedExposure = base;
 
         const master = this.masterIntensity != null ? this.masterIntensity : 1;
+        const roofLit = this.venueId === 'gashouder'
+            ? Math.max(this._gashouderRoofR || 0, this._gashouderRoofG || 0, this._gashouderRoofB || 0) : 0;
         let brightness = 0.12;
         if (this.lightsActive) brightness += 0.32 * master;
         if (this.ledWallActive) brightness += 0.28 * master * Math.min(1, Math.max(0, this.ledWallLevel ?? 1));
+        if (roofLit > 0) brightness += Math.min(0.16, roofLit * 0.22) * master;
         if (this.lasersActive) brightness += 0.10 * master;
         if (this.laserSheetActive) brightness += 0.12 * master;
         if (this.mirrorBallActive) brightness += 0.08 * master;
@@ -1089,7 +1092,11 @@ class VRClubAnimationCore extends VRClubEffects {
     _sampleAirLedWall(pos, out) {
         const grid = this._airLedGrid;
         const gashouder = this.venueId === 'gashouder';
-        const wallZ = gashouder ? -25.6 : -20;
+        let wallZ = -20;
+        if (gashouder) {
+            const clampedX = Math.max(-22, Math.min(22, pos.x));
+            wallZ = -24.9 + 25.8 - Math.sqrt(Math.max(0, 25.8 * 25.8 - clampedX * clampedX));
+        }
         const maxDist = gashouder ? 26 : 18;
         const halfW = gashouder ? 22 : 12;
         const baseY = gashouder ? 0.6 : 0.5;
@@ -1459,6 +1466,24 @@ class VRClubAnimationCore extends VRClubEffects {
                 localLit += ledSample.lit;
             }
             if (dim > 0.01) {
+                if (this.venueId === 'gashouder') {
+                    const roofR = this._gashouderRoofR || 0;
+                    const roofG = this._gashouderRoofG || 0;
+                    const roofB = this._gashouderRoofB || 0;
+                    const roofLit = Math.max(roofR, roofG, roofB);
+                    if (roofLit > 0 && pos.y > 0.5) {
+                        const radNorm = Math.min(1, Math.sqrt(pos.x * pos.x + pos.z * pos.z) / 26.4);
+                        const roofY = 14.5 - 4.5 * radNorm;
+                        const dy = Math.max(0.8, roofY - pos.y);
+                        if (dy < 13.5) {
+                            const rw = Math.min(0.32, (0.42 * dim) / (1 + dy * 0.22 + dy * dy * 0.025));
+                            localR += roofR * rw;
+                            localG += roofG * rw;
+                            localB += roofB * rw;
+                            localLit += roofLit * rw;
+                        }
+                    }
+                }
                 if (this.mirrorBallActive && this.mirrorBallSpotlightColor && this.mirrorBallRaysActive !== false) {
                     const batch = this.mirrorReflectionBatch;
                     if (batch && batch.rayCount > 0 && batch.rayOrigins) {

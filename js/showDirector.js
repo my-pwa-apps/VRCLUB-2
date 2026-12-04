@@ -338,12 +338,21 @@ class ShowDirector {
                     roofLevel: 0.38, smokeRegion: 'stage',
                     fogIntensity: [1.1, 1.5], fogImmersion: [0.2, 0.45], gashouderCeilingMode: 4
                 },
+                gashouderVeil: {
+                    hue: 0.11, hueCycle: true, colorLock: true, intensity: 0.64, punch: 0.14,
+                    ledPattern: 14, ledLevel: 0.42, ledHarmony: 'match',
+                    lightsActive: true, spotlightPattern: 1, spotlightSpeed: 0.45,
+                    spotHead1Enabled: false, spotHead2Enabled: false, spotHead4Enabled: false, spotHead5Enabled: false,
+                    laserSheetActive: true, laserSheetOrigin: 'both', laserSheetMotion: 'vertical',
+                    laserSpeed: 0.65, roofLevel: [0.42, 0.60], smokeRegion: 'stage',
+                    fogIntensity: 1.25, fogImmersion: 0.25, fogBurstMode: 'continuous', gashouderCeilingMode: 3
+                },
                 gashouderLift: {
-                    hue: 0.06, hueCycle: true, intensity: [0.60, 0.76], punch: 0.23,
-                    ledPattern: 9, ledLevel: 0.60, ledHarmony: 'complement',
+                    hue: 0.06, hueCycle: true, palette: 'triad', intensity: [0.60, 0.76], punch: 0.23,
+                    ledPattern: 9, ledLevel: 0.60, ledHarmony: 'triad',
                     spotlightPattern: 6, spotSequence: 6, spotSequenceRate: 1, spotlightSpeed: [0.65, 1.0],
                     lasersActive: false, laserSpeed: [0.65, 1.0],
-                    roofLevel: [0.45, 0.65], smokeRegion: 'ring',
+                    roofLevel: [0.45, 0.65], smokeRegion: 'all', fogBurstMode: 'auto',
                     fogIntensity: [1.25, 1.65], fogImmersion: [0.25, 0.55], gashouderCeilingMode: 3
                 },
                 // Reserved for a one-bar strong return, never an ordinary movement cue.
@@ -358,13 +367,21 @@ class ShowDirector {
                     fogIntensity: 1.85, fogImmersion: 0.8, gashouderCeilingMode: 4
                 },
                 gashouderCathedral: {
-                    hue: 0.62, intensity: 0.60, punch: 0.14, palette: 'analogous',
-                    ledPattern: 12, ledLevel: 0.25, ledHarmony: 'analogous',
+                    hue: 0.62, colorLock: true, intensity: 0.60, punch: 0.14, palette: 'analogous',
+                    ledPattern: 12, ledLevel: 0.25, ledHarmony: 'match',
                     lightsActive: false, spotlightPattern: 2, spotlightSpeed: 0.75,
                     lasersActive: false, laserSpeed: 0.65,
                     mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.4,
                     roofLevel: 0.32, smokeRegion: 'ring',
                     fogIntensity: 1.05, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 1
+                },
+                gashouderStarfield: {
+                    hue: 0.54, hueCycle: true, colorLock: true, intensity: 0.58, punch: 0.12,
+                    ledPattern: 1, ledLevel: 0.30, ledHarmony: 'match',
+                    lightsActive: false, spotlightPattern: 1, spotlightSpeed: 0.45,
+                    mirrorBallActive: true, mirrorBallRaysActive: false, mirrorBallSpeed: 0.32,
+                    roofLevel: 0.42, smokeRegion: 'ring',
+                    fogIntensity: 0.85, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 0
                 },
                 gashouderChase: {
                     hue: 0.34, intensity: 0.62, punch: 0.18,
@@ -373,13 +390,25 @@ class ShowDirector {
                     spotlightSpeed: 0.7, roofLevel: 0.42, smokeRegion: 'stage',
                     fogBurstMode: 'continuous', gashouderCeilingMode: 1
                 },
+                gashouderDialogue: {
+                    hue: 0.58, hueCycle: true, palette: 'triad', intensity: 0.64, punch: 0.18,
+                    ledPattern: 7, ledLevel: 0.46, ledHarmony: 'triad',
+                    spotlightPattern: 5, spotSequence: 0, spotlightSpeed: 0.8,
+                    spotHead0Color: 8, spotHead3Color: 8, spotHead0Motion: 2, spotHead3Motion: 2,
+                    spotHead1Color: 6, spotHead4Color: 6, spotHead1Motion: 4, spotHead4Motion: 4,
+                    roofLevel: 0.46, smokeRegion: 'ring',
+                    fogIntensity: 1.05, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 2
+                },
                 gashouderCrown: {
-                    hue: 0.57, hueCycle: true, intensity: 0.64, punch: 0.16,
+                    hue: 0.57, intensity: 0.64, punch: 0.16,
                     ledPattern: 2, ledLevel: 0.48, ledMonochrome: true,
-                    spotlightPattern: 3, spotSequence: 3, spotSequenceRate: 2,
-                    spotlightSpeed: 0.6, roofLevel: 0.48, smokeRegion: 'ring',
-                    fogIntensity: 1.1, fogImmersion: 0, fogBurstMode: 'continuous',
-                    gashouderCeilingMode: 3
+                    spotlightPattern: 3, spotSequence: 0, spotlightSpeed: 0.6,
+                    spotHead0Color: 8, spotHead1Color: 8, spotHead2Color: 8,
+                    spotHead3Color: 8, spotHead4Color: 8, spotHead5Color: 8,
+                    spotHead0Motion: 2, spotHead2Motion: 2, spotHead4Motion: 2,
+                    roofLevel: 0.48, smokeRegion: 'ring',
+                    fogIntensity: 0.75, fogImmersion: 0, fogBurstMode: 'continuous',
+                    gashouderCeilingMode: 4
                 },
                 gashouderColumns: {
                     hue: 0.12, intensity: 0.64, punch: 0.18,
@@ -388,12 +417,19 @@ class ShowDirector {
                     spotlightSpeed: 0.55, roofLevel: 0.42, smokeRegion: 'all',
                     fogIntensity: 1.1, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 3
                 },
+                gashouderSplit: {
+                    hue: 0.88, hueCycle: true, palette: 'complementary', intensity: 0.66, punch: 0.20,
+                    ledPattern: 8, ledLevel: 0.48, ledHarmony: 'complement',
+                    spotlightPattern: 3, spotSequence: 3, spotSequenceRate: 2,
+                    spotlightSpeed: 0.72, roofLevel: 0.46, smokeRegion: 'all',
+                    fogIntensity: 1.2, fogImmersion: 0.15, fogBurstMode: 'continuous', gashouderCeilingMode: 2
+                },
                 gashouderLaser: {
-                    hue: 0.68, hueCycle: true, intensity: 0.60, punch: 0.16,
+                    hue: 0.68, hueCycle: true, palette: 'triad', intensity: 0.60, punch: 0.16,
                     lightsActive: false, lasersActive: true, laserSpeed: 0.65,
                     ledPattern: 13, ledLevel: 0.35, ledHarmony: 'follow',
                     roofLevel: 0.38, smokeRegion: 'ring',
-                    fogIntensity: 1.45, fogImmersion: 0.35, gashouderCeilingMode: 2
+                    fogIntensity: 0.95, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 2
                 },
                 gashouderCanopy: {
                     hue: 0.57, intensity: 0.62, punch: 0,
@@ -403,10 +439,10 @@ class ShowDirector {
                 },
                 // Warm architectural breather keeping the steel dome and stage sculpted
                 gashouderAfterglow: {
-                    hue: 0.09, intensity: 0.42, punch: 0.08,
-                    ledPattern: 16, ledLevel: 0.35, ledHarmony: 'analogous',
+                    hue: 0.09, colorLock: true, intensity: 0.42, punch: 0.08,
+                    ledPattern: 16, ledLevel: 0.35, ledHarmony: 'match',
                     spotlightPattern: 1, spotlightSpeed: 0.45,
-                    mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.35,
+                    mirrorBallActive: true, mirrorBallRaysActive: false, mirrorBallSpeed: 0.35,
                     lasersActive: false, roofLevel: 0.45,
                     fogIntensity: 0.7, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 0
                 },
@@ -417,8 +453,8 @@ class ShowDirector {
                     roofLevel: 0.38, gashouderCeilingMode: 0, fogBurstMode: 'continuous'
                 },
                 gashouderBreakMirror: {
-                    hue: 0.10, intensity: 0.30, punch: 0,
-                    lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: true,
+                    hue: 0.10, colorLock: true, intensity: 0.30, punch: 0,
+                    lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: false,
                     mirrorBallSpeed: 0.2, spotlightSpeed: 0.22,
                     ledPattern: 5, ledLevel: 0.20, ledWallSpeed: 0.3,
                     roofLevel: 0.32, fogIntensity: 0.7, fogImmersion: 0, fogBurstMode: 'continuous',
@@ -432,8 +468,8 @@ class ShowDirector {
                     fogBurstMode: 'continuous', gashouderCeilingMode: 0
                 },
                 gashouderBreakSheet: {
-                    hue: 0.48, intensity: 0.30, punch: 0, lightsActive: false,
-                    laserSheetActive: true, laserSheetOrigin: 'both', laserSheetMotion: 'lateral',
+                    hue: 0.48, colorLock: true, intensity: 0.30, punch: 0, lightsActive: false,
+                    laserSheetActive: true, laserSheetOrigin: 'ceilingLeft', laserSheetMotion: 'vertical',
                     laserSpeed: 0.25, spotlightSpeed: 0.22,
                     ledPattern: 16, ledLevel: 0.18, ledWallSpeed: 0.3,
                     roofLevel: 0.32, fogIntensity: 1, fogImmersion: 0, fogBurstMode: 'continuous',
@@ -475,14 +511,14 @@ class ShowDirector {
                 }
             }
             const phrases = {
-                arrival: [['gashouderReveal', 8], ['gashouderOrbit', 8], ['gashouderCanopy', 8], ['gashouderCathedral', 8]],
+                arrival: [['gashouderReveal', 8], ['gashouderOrbit', 8], ['gashouderCanopy', 8], ['gashouderStarfield', 8]],
                 pulse: [['gashouderOrbit', 8], ['gashouderChase', 8], ['gashouderSweep', 16],
-                    ['gashouderColumns', 12], ['gashouderCanopy', 16], ['gashouderCathedral', 8],
-                    ['gashouderLaser', 8], ['gashouderCrown', 8]],
-                ascent: [['gashouderLift', 16], ['gashouderColumns', 12], ['gashouderSweep', 8],
-                    ['gashouderCrown', 8], ['gashouderCanopy', 8]],
-                ignition: [['gashouderAfterburn', 16], ['gashouderLaser', 8], ['gashouderChase', 8], ['gashouderSweep', 8]],
-                afterglow: [['gashouderCathedral', 8], ['gashouderAfterglow', 16], ['gashouderCanopy', 8]]
+                    ['gashouderColumns', 12], ['gashouderCanopy', 16], ['gashouderCrown', 8],
+                    ['gashouderDialogue', 8], ['gashouderCathedral', 8], ['gashouderLaser', 8]],
+                ascent: [['gashouderLift', 16], ['gashouderSplit', 8], ['gashouderVeil', 12],
+                    ['gashouderStarfield', 8], ['gashouderCanopy', 8]],
+                ignition: [['gashouderAfterburn', 16], ['gashouderLaser', 8], ['gashouderDialogue', 8], ['gashouderVeil', 8]],
+                afterglow: [['gashouderStarfield', 8], ['gashouderAfterglow', 16], ['gashouderCanopy', 8]]
             };
             this._setPhrases(phrases);
             const breakLooks = ['gashouderBreak', 'gashouderBreakMirror', 'gashouderBreakWall', 'gashouderBreakSheet'];
@@ -1064,8 +1100,19 @@ class ShowDirector {
         const safe = club.photosensitiveSafeMode;
 
         if (typeof club.resetSpotRig === 'function') club.resetSpotRig();
+        else {
+            club.spotSequence = 0;
+            club.spotSequenceRate = 2;
+            for (let i = 0; i < 6; i++) {
+                club[`spotHead${i}Enabled`] = true;
+                club[`spotHead${i}Color`] = -1;
+                club[`spotHead${i}Motion`] = 0;
+            }
+        }
         // Specialized cue modes must not leak into the next look when omitted.
         club.laserSheetActive = !!look.laserSheetActive;
+        club.laserSheetOrigin = look.laserSheetOrigin || 'both';
+        club.laserSheetMotion = look.laserSheetMotion || 'vertical';
         club.strobePattern = look.strobePattern || 'all';
         club.strobeSync = look.strobeSync || 'free';
         club.fogBurstMode = look.fogBurstMode || 'continuous';
@@ -1541,7 +1588,7 @@ class ShowDirector {
             const look = this.looks[name];
             for (const key in look) {
                 if (ShowDirector.META_KEYS.has(key)) continue;
-                if (!(key in club)) unknown.add(`${name}.${key}`);
+                if (!(key in club) && !/^spotHead[0-5](Enabled|Color|Motion)$/.test(key)) unknown.add(`${name}.${key}`);
             }
             if (look.ledLevel !== undefined && !(look.ledLevel >= 0 && look.ledLevel <= 1)) unknown.add(`${name}.ledLevel=${look.ledLevel}`);
             if (look.ledHarmony !== undefined && !ShowDirector.LED_HARMONY_NAMES.has(look.ledHarmony)) {

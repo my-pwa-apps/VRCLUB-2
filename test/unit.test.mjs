@@ -3913,8 +3913,57 @@ test('Gashouder sustained high energy develops full Pulse and Ascent phrases wit
     assert.deepEqual([...movements].sort(), ['ascent', 'pulse']);
     assert.ok(entries >= 4, 'loud tracks must not remain in one movement');
     assert.ok(sequences.has(3) && sequences.has(6), 'split groups and progressive fills must reach the rig');
-    assert.ok([2, 10, 9, 13].every(pattern => patterns.has(pattern)), 'new wall pictures must actually run');
+    assert.ok([1, 2, 7, 8, 9, 10, 13, 14].every(pattern => patterns.has(pattern)), 'new wall pictures must actually run');
     assert.equal(h.show.musicTransition.serial, 0, 'movement variety cannot celebrate a fictitious return');
+});
+
+test('Gashouder composes per-group spot dialogues, vertical/single-side sheets, starfield mirrors and reset-safe overrides', () => {
+    const { club, show } = gashouderMusicHarness();
+    let configured = 0;
+    club.configureLaserSheetVariant = () => { configured++; };
+
+    show._applyCue({ look: 'gashouderDialogue', bars: 8 });
+    assert.equal(club.spotSequence, 0);
+    assert.equal(club.spotHead0Color, 8);
+    assert.equal(club.spotHead1Color, 6);
+    assert.equal(club.spotHead0Motion, 2);
+    assert.equal(club.spotHead1Motion, 4);
+    assert.equal(club.spotHead2Color, -1, 'unassigned groups follow the cycling show hue');
+    assert.equal(club.vjDirector.paletteMode, 'triad');
+
+    show._applyCue({ look: 'gashouderCrown', bars: 8 });
+    assert.equal(club.ledMonochrome, true);
+    for (let i = 0; i < 6; i++) assert.equal(club[`spotHead${i}Color`], 8, 'stark white rig passage sets all groups white');
+    assert.equal(club.spotHead0Motion, 2);
+    assert.equal(club.spotHead1Motion, 0, 'odd groups cross while even groups anchor vertically');
+
+    show._applyCue({ look: 'gashouderVeil', bars: 12 });
+    assert.equal(club.laserSheetActive, true);
+    assert.equal(club.laserSheetOrigin, 'both');
+    assert.equal(club.laserSheetMotion, 'vertical');
+    assert.equal(club.colorLockActive, true);
+    assert.equal(club.spotHead0Enabled && club.spotHead3Enabled, true);
+    assert.equal(club.spotHead1Enabled || club.spotHead2Enabled || club.spotHead4Enabled || club.spotHead5Enabled, false);
+
+    show._applyCue({ look: 'gashouderBreakSheet', bars: 8 });
+    assert.equal(club.laserSheetOrigin, 'ceilingLeft');
+    assert.equal(club.laserSheetMotion, 'vertical');
+    assert.equal(club.colorLockActive, true);
+    assert.ok(configured >= 2);
+
+    show._applyCue({ look: 'gashouderStarfield', bars: 8 });
+    assert.equal(club.mirrorBallActive, true);
+    assert.equal(club.mirrorBallRaysActive, false, 'starfield keeps orbiting surface dots without aerial shafts');
+    assert.equal(club.colorLockActive, true);
+    for (let i = 0; i < 6; i++) {
+        assert.equal(club[`spotHead${i}Enabled`], true, 'subsequent cues must reset per-group enables even without resetSpotRig');
+        assert.equal(club[`spotHead${i}Color`], -1);
+        assert.equal(club[`spotHead${i}Motion`], 0);
+    }
+
+    show._applyCue({ look: 'gashouderLift', bars: 16 });
+    assert.equal(club.fogBurstMode, 'auto');
+    assert.equal(show.gashouderLook.smokeRegion, 'all', 'Ascent opens with all eight emitters on the 16-beat burst grid');
 });
 
 test('Gashouder recurring hues stay fixed through recomposition, interrupted cues and follower promotion', () => {
@@ -6058,6 +6107,30 @@ test('nested-square accompaniment reaches the full Gashouder wall instead of a s
     assert.equal(columns.size, cols, 'expanding outlines must visit both edges of the wide wall');
     assert.ok(total / 1200 > 0.04, 'the accompaniment must retain measurable presence');
     assert.ok(maxStep < 0.025, 'wider shapes must not introduce abrupt full-field steps');
+
+    for (const [name, minCols] of [
+        ['patternConcentricRings', 72],
+        ['patternCellularPulse', 72],
+        ['patternPulseStar', 56],
+        ['patternInfinityLoop', 60]
+    ]) {
+        const hitCols = new Set();
+        const probe = Object.assign({}, LEDPatterns, {
+            ledCols: cols, ledRows: rows, cachedColors: { black: new BABYLON.Color3() },
+            ledPanels: Array.from({ length: cols * rows }, (_, i) => ({
+                col: i % cols, row: Math.floor(i / cols), colorBuffer: new BABYLON.Color3(),
+                material: { emissiveColor: new BABYLON.Color3() }
+            }))
+        });
+        for (let frame = 0; frame < 480; frame++) {
+            probe[name](new BABYLON.Color3(0.2, 0.7, 1), frame / 60, { hasAudio: true, bass: 0.4 });
+            for (const panel of probe.ledPanels) {
+                const c = panel.material.emissiveColor;
+                if (Math.max(c.r, c.g, c.b) > 0.02) hitCols.add(panel.col);
+            }
+        }
+        assert.ok(hitCols.size >= minCols, `${name} only reached ${hitCols.size}/${cols} columns on Gashouder wall`);
+    }
 });
 
 test('the breathing wall paints the show colour, so a harmony can reach it', () => {
@@ -9545,6 +9618,46 @@ test('Gashouder roof-only light reaches bounded room bounce and air without defe
     club.venueId = 'nocturne';
     settle();
     assert.ok(Math.abs(ambient.intensity - 0.015) < 1e-9, 'other venues ignore Gashouder roof state');
+
+    // Roof glow also reaches overhead plumes/haze, adapts desktop exposure, and curved LED arc lights wing smoke.
+    let writtenExposure = 0.6;
+    const airClub = {
+        venueId: 'gashouder',
+        isInVRMode: false,
+        scene: { getFrameId: () => 1, activeCamera: { globalPosition: { x: 0, y: 1.7, z: 8 } } },
+        engine: { getDeltaTime: () => 1000 / 60 },
+        vrSettings: { desktop: { exposure: 0.6 }, vr: { exposure: 0.7 } },
+        renderPipeline: { imageProcessing: { imageProcessingConfiguration: { _exposure: 0.6 } } },
+        _writeExposure(v) { writtenExposure = v; },
+        _adaptedExposure: null,
+        masterIntensity: 1,
+        _gashouderRoofR: 0, _gashouderRoofG: 0.48, _gashouderRoofB: 0.12,
+        _gatherAirBeams() { this._airBeamCount = 0; return []; }
+    };
+    for (let i = 0; i < 240; i++) proto.updateEyeAdaptation.call(airClub, { dtScale: 1, beat: 0 });
+    const canopyExposure = writtenExposure;
+    airClub._gashouderRoofG = airClub._gashouderRoofB = 0;
+    airClub._adaptedExposure = null;
+    for (let i = 0; i < 240; i++) proto.updateEyeAdaptation.call(airClub, { dtScale: 1, beat: 0 });
+    assert.ok(canopyExposure < writtenExposure, 'an active roof solo stops down exposure slightly compared with a dark room');
+
+    airClub._gashouderRoofG = 0.48;
+    const canopyPuff = { position: { x: 0, y: 9.5, z: 0 }, size: 1.4, color: { r: 0.035, g: 0.04, b: 0.055, a: 0.18 } };
+    proto._lightAirParticles.call(airClub, [canopyPuff], 'plume');
+    assert.ok(canopyPuff.color.g > canopyPuff.color.r * 3 && canopyPuff.color.a > 0.04,
+        'lingering plumes beneath the glowing Gashouder canopy catch overhead roof colour instead of turning black');
+    airClub.masterIntensity = 0;
+    canopyPuff.color = { r: 0.035, g: 0.04, b: 0.055, a: 0.18 };
+    proto._lightAirParticles.call(airClub, [canopyPuff], 'plume');
+    assert.ok(canopyPuff.color.a < 0.02, 'blackout still leaves unlit plumes dark');
+
+    const grid = new Float32Array(7 * 3 * 3);
+    for (let i = 0; i < 21; i++) { grid[i * 3] = 0.9; grid[i * 3 + 1] = 0.2; grid[i * 3 + 2] = 0.5; }
+    const wingOut = { r: 0, g: 0, b: 0, lit: 0 }, centerOut = { r: 0, g: 0, b: 0, lit: 0 };
+    proto._sampleAirLedWall.call({ venueId: 'gashouder', _airLedGrid: grid }, { x: 18, y: 2.5, z: -12 }, wingOut);
+    proto._sampleAirLedWall.call({ venueId: 'gashouder', _airLedGrid: grid }, { x: 0, y: 2.5, z: -12 }, centerOut);
+    assert.ok(wingOut.lit > centerOut.lit * 1.5,
+        'smoke near the curved outer LED wings sits closer to the arc than centre-floor smoke at the same z');
 });
 
 test('spinning lasers run at quarter speed, independently of frame rate, with the existing multiplier', () => {
