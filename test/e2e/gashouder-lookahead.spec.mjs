@@ -78,7 +78,7 @@ test('Immersion strobe peak renders and Safe Mode clears it', async ({ page }) =
             club._gashouderLedLastUpdate = -1000;
             club.updateGashouderLEDInstallation();
             club.scene.render();
-            return Math.max(...club._gashouderLedColors.filter((_, i) => i % 4 !== 3));
+            return Math.max(club._gashouderRoofR, club._gashouderRoofG, club._gashouderRoofB);
         };
         const roofOnly = { wall: club.ledWallActive, level: renderRoof() };
         const count = club.scene.meshes.length;

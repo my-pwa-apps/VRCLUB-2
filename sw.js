@@ -12,8 +12,8 @@
 // `caches.match()` compares the FULL URL including the query string, so an
 // unversioned precache entry could never satisfy a versioned request and the
 // whole precache was previously dead weight (every asset downloaded twice).
-const VERSION = 'vrclub-v20261114-15';
-const CACHE_TOKEN = '20261114-15';
+const VERSION = 'vrclub-v20261207-4';
+const CACHE_TOKEN = '20261207-4';
 const VENDOR_QUERY = `?v=${CACHE_TOKEN}`;
 const CACHE_NAME = `vrclub-cache-${VERSION}`;
 // Vendor URLs change with CACHE_TOKEN, not with every first-party bundle hash. Keep
@@ -34,6 +34,7 @@ const APP_SHELL_SOURCES = [
     './js/vjDirector.js',
     './js/showDirector.js',
     './js/ledPatterns.js',
+    './js/laserSheetShadows.js',
     './js/club/01-core.js',
     './js/club/02-lifecycle.js',
     './js/club/03-rendering.js',

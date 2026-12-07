@@ -265,11 +265,53 @@ class VRClubControls extends VRClubAnimationFinish {
         return typeof this._laserColor === 'function' ? this._laserColor() : null;
     }
 
+    /** Advance the stage-mounted laser canopy's colour: -1 follows LASER COLOUR, -2 = dual bank harmony, 0..N-1 = palette. */
+    cycleLaserCanopyColor() {
+        const count = this.spotColorList ? this.spotColorList.length : 9;
+        const current = this.laserCanopyColorIndex ?? -1;
+        this.laserCanopyColorIndex = current === -1 ? -2
+            : current === -2 ? 0
+                : current >= count - 1 ? -1 : current + 1;
+        if (this.laserCanopyColorIndex !== -1) this.colorLockActive = false;
+        return typeof this._laserCanopyColor === 'function' ? this._laserCanopyColor() : null;
+    }
+
+    laserCanopyColorValue() {
+        const idx = this.laserCanopyColorIndex ?? -1;
+        if (idx === -2) return 'TWO COLOURS: BANK HARMONY';
+        if (idx < 0) return 'FOLLOW LASER COLOUR';
+        const names = ['RED', 'BLUE', 'GREEN', 'MAGENTA', 'YELLOW', 'CYAN', 'ORANGE', 'PURPLE', 'WHITE'];
+        return names[idx] || `COLOUR ${idx + 1}`;
+    }
+
+    static CANOPY_PATTERN_NAMES = Object.freeze([
+        'FOLLOW SHOW',
+        'CATHEDRAL LATTICE',
+        'SILK WAVE',
+        'LOTUS CROWN',
+        'VORTEX TUNNEL',
+        'PRISM CASCADE',
+        'AURORA VEIL'
+    ]);
+
+    cycleLaserCanopyPattern() {
+        const current = this.laserCanopyPattern ?? -1;
+        this.laserCanopyPattern = current >= 5 ? -1 : current + 1;
+        return this.laserCanopyPatternValue();
+    }
+
+    laserCanopyPatternValue() {
+        const idx = this.laserCanopyPattern ?? -1;
+        return VRClubUI.CANOPY_PATTERN_NAMES[idx + 1] || 'FOLLOW SHOW';
+    }
+
     /** Apply one palette colour to every light and a single-colour LED-wall show. */
     matchAllLightColors(advance = true) {
         const colour = advance ? this.cycleSpotColor() : this.currentSpotColor;
         if (!colour) return null;
         this.colorLockActive = true;
+        this.gashouderRoofColorIndex = -1;
+        this.laserCanopyColorIndex = -1;
         this.ledMonochrome = false;
         this.ledMulti = false;
         // Breathing is the playlist's full-wall, handed-colour look. Holding this
@@ -338,11 +380,13 @@ class VRClubControls extends VRClubAnimationFinish {
         if (control === 'mirrorBallActive' && this.mirrorBallActive) {
             this.lasersActive = false;
             this.laserSheetActive = false;
+            this.laserCanopyActive = false;
             this.lightsActive = false;
             return 'Mirror ball takes the room \u2014 lasers, laser sheet and spots off';
         }
         if (control === 'laserSheetActive' && this.laserSheetActive) {
             this.lasersActive = false;
+            this.laserCanopyActive = false;
             this.mirrorBallActive = false;
             this.lightsActive = false;
             return 'Laser sheet takes the room \u2014 lasers, mirror ball and spots off';
@@ -350,8 +394,16 @@ class VRClubControls extends VRClubAnimationFinish {
         if (control === 'lasersActive' && this.lasersActive) {
             this.mirrorBallActive = false;
             this.laserSheetActive = false;
+            this.laserCanopyActive = false;
             this.lightsActive = true;
             return 'Ceiling lasers on \u2014 mirror ball and laser sheet off';
+        }
+        if (control === 'laserCanopyActive' && this.laserCanopyActive) {
+            this.lasersActive = false;
+            this.laserSheetActive = false;
+            this.mirrorBallActive = false;
+            this.smokeActive = true;
+            return 'Stage laser canopy on \u2014 ceiling lasers, laser sheet and mirror ball off';
         }
         return null;
     }
@@ -488,8 +540,9 @@ class VRClubControls extends VRClubAnimationFinish {
     /** The on/off light controls a person may flip by name (never `this[anything]`). */
     static get LIGHT_TOGGLES() {
         return this._lightToggles || (this._lightToggles = Object.freeze(new Set([
-            'lightsActive', 'lasersActive', 'laserSheetActive', 'mirrorBallActive', 'ledWallActive', 'ledMonochrome',
-            'strobesActive', 'smokeActive', 'spotStrobeActive', 'mirrorBallRaysActive', 'spotPrismActive'
+            'lightsActive', 'lasersActive', 'laserSheetActive', 'laserCanopyActive', 'mirrorBallActive',
+            'ledWallActive', 'ledMonochrome', 'strobesActive', 'smokeActive', 'spotStrobeActive',
+            'mirrorBallRaysActive', 'spotPrismActive'
         ])));
     }
 
@@ -503,6 +556,7 @@ class VRClubControls extends VRClubAnimationFinish {
 
     /** Hand the lights back to the automatic show. */
     resumeAutoShow() {
+        this.laserCanopyActive = false;
         this.vjManualMode = false;
         this.lastVJInteraction = 0;
         if (this.showDirector && typeof this.showDirector.releaseHold === 'function') this.showDirector.releaseHold();
@@ -651,6 +705,20 @@ class VRClubControls extends VRClubAnimationFinish {
         cycleSheetBrightness: { property: 'laserSheetBrightness', label: 'SHEET BRIGHTNESS', max: 3 }
     });
 
+    static ROOF_PATTERN_NAMES = Object.freeze(['FOLLOW SHOW', 'ARCHITECTURAL BREATH', 'CONCENTRIC RIPPLE',
+        'RADIAL PINWHEEL', 'AXIAL WAVE', 'MATRIX CHASE']);
+
+    roofControlValue(control) {
+        if (control === 'cycleRoofPattern') return VRClubUI.ROOF_PATTERN_NAMES[(this.gashouderRoofPattern ?? -1) + 1];
+        if (control === 'cycleRoofColor') {
+            const index = this.gashouderRoofColorIndex ?? -1;
+            return index === -2 ? 'TWO COLOURS: WALL + SPOT' : index < 0 ? 'FOLLOW SHOW'
+                : `COLOUR ${index + 1} OF ${this.spotColorList.length}`;
+        }
+        if (control === 'cycleRoofBrightness') return `${Math.round((this.gashouderRoofBrightness ?? 1) * 100)}%`;
+        return this.gashouderRoofActive !== false ? 'ON' : 'OFF';
+    }
+
     cycleShowProgram() {
         if (!this.guardHostControl('lights')) return false;
         const programs = ShowDirector.programsForVenue(this.venueId);
@@ -689,6 +757,27 @@ class VRClubControls extends VRClubAnimationFinish {
             return true;
         }
         if (!this.guardHostControl('lights')) return false;
+        if (['toggleRoof', 'cycleRoofBrightness', 'cycleRoofPattern', 'cycleRoofColor'].includes(control)) {
+            if (this.venueId !== 'gashouder') {
+                this.showErrorMessage('Roof lighting is available only in Gashouder.');
+                return false;
+            }
+            if (control === 'toggleRoof') this.gashouderRoofActive = this.gashouderRoofActive === false;
+            else if (control === 'cycleRoofPattern') this.gashouderRoofPattern = ((this.gashouderRoofPattern ?? -1) + 2) % 6 - 1;
+            else if (control === 'cycleRoofColor') {
+                const current = this.gashouderRoofColorIndex ?? -1;
+                this.gashouderRoofColorIndex = current === -1 ? -2
+                    : current === -2 ? 0
+                        : current >= this.spotColorList.length - 1 ? -1 : current + 1;
+                if (this.gashouderRoofColorIndex !== -1) this.colorLockActive = false;
+            }
+            else {
+                const levels = [0, 0.25, 0.5, 0.75, 1, 1.5, 2];
+                this.gashouderRoofBrightness = levels.find(value => value > (this.gashouderRoofBrightness ?? 1) + 0.01) ?? 0;
+            }
+            this.takeLightControl();
+            return true;
+        }
         if (Object.hasOwn(VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS, control)) {
             const brightness = VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS[control];
             const levels = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3];
@@ -709,6 +798,8 @@ class VRClubControls extends VRClubAnimationFinish {
             }
             case 'changeColor': this.cycleSpotColor(); break;
             case 'changeLaserColor': this.cycleLaserColor(); break;
+            case 'changeCanopyColor': this.cycleLaserCanopyColor(); break;
+            case 'cycleCanopyPattern': this.cycleLaserCanopyPattern(); break;
             case 'matchAllColors': this.matchAllLightColors(); break;
             case 'changeMirrorBallColor': this.cycleMirrorBallColor(); break;
             case 'cycleSpotMode': this.spotlightMode = (this.spotlightMode + 1) % VRClubUI.SPOT_MODE_NAMES.length; break;
@@ -808,6 +899,9 @@ class VRClubControls extends VRClubAnimationFinish {
             mirrorBallActive: false,
             mirrorBallRaysActive: true,
             laserSheetActive: false,
+            laserCanopyActive: false,
+            laserCanopyColorIndex: -1,
+            laserCanopyPattern: -1,
             smokeActive: false,
             fogIntensity: 1,
             fogBurstMode: 'auto',
@@ -815,6 +909,10 @@ class VRClubControls extends VRClubAnimationFinish {
             spotBrightness: 1,
             laserBrightness: 1,
             ledWallBrightness: 1,
+            gashouderRoofActive: true,
+            gashouderRoofBrightness: 1,
+            gashouderRoofPattern: -1,
+            gashouderRoofColorIndex: -1,
             laserSheetBrightness: 1,
             laserSheetSpeed: 1,
             spotStrobeActive: true,

@@ -3,6 +3,75 @@ import { enterClub, expectHealthyRuntime, useQuestHarness } from './support.mjs'
 
 useQuestHarness();
 
+test('Gashouder roof page accepts panel ray presses and updates the real roof independently of the wall', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready, null, { timeout: 180_000 });
+    const result = await page.evaluate(async () => {
+        const club = window.vrClub, B = window.BABYLON;
+        await club.modelLoadPromise;
+        club.engine.stopRenderLoop();
+        const panel = club._vjDesk.panels.find(item => item.id === 'lights');
+        const press = id => {
+            const button = panel.buttons.find(item => item.id === id);
+            panel.mesh.computeWorldMatrix(true);
+            const point = B.Vector3.TransformCoordinates(new B.Vector3(
+                ((button.rect.x + button.rect.w / 2) / panel.canvas.width - 0.5) * panel.width,
+                (0.5 - (button.rect.y + button.rect.h / 2) / panel.canvas.height) * panel.depth, 0),
+            panel.mesh.getWorldMatrix());
+            const direction = panel.mesh.getDirection(new B.Vector3(0, 0, 1));
+            const ray = new B.Ray(point.subtract(direction.scale(0.3)), direction, 0.6);
+            const pick = club.scene.pickWithRay(ray, mesh => mesh === panel.mesh);
+            const hit = club._vjDeskHit(pick);
+            if (hit?.button?.id !== id) throw new Error(`Roof desk ray missed ${id}`);
+            club.pressVJDesk(pick);
+            club.releaseVJDesk();
+        };
+        const sample = () => {
+            club._gashouderLedLastUpdate = -Infinity;
+            club.updateGashouderLEDInstallation();
+            return [club._gashouderRoofR, club._gashouderRoofG, club._gashouderRoofB];
+        };
+        press('sheetSettings');
+        press('roofSettings');
+        const navigated = club._vjDeskLightsPage;
+        press('roofPattern');
+        press('roofColour');
+        const twoColour = club.gashouderRoofColorIndex;
+        press('roofColour');
+        press('roofBrightness');
+        Object.assign(club, { ledWallActive: false, ledWallBrightness: 0,
+            masterIntensity: 1, kickPulse: 0, photosensitiveSafeMode: false });
+        club.spotRigBeat = () => 0;
+        const lit = sample();
+        const primary = club._gashouderLedPrimary.asArray();
+        const palette = club.spotColorList[0].asArray();
+        press('roofOn');
+        const off = sample();
+        press('roofOn');
+        const restored = sample();
+        club.masterIntensity = 0;
+        const blackout = sample();
+        const fx = club.multiplayer._captureFixtures();
+        club._drawVJDeskPanel(panel);
+        return { navigated, twoColour, lit, off, restored, blackout, primary, palette, fx,
+            gpu: !!club._gashouderRoofGPU, gpuGain: club._gashouderRoofGPU?.gain };
+    });
+    expect(result.navigated).toBe('roof');
+    expect(result.twoColour).toBe(-2);
+    expect(Math.max(...result.lit)).toBeGreaterThan(0.1);
+    expect(result.off).toEqual([0, 0, 0]);
+    expect(result.restored).toEqual(result.lit);
+    expect(result.blackout).toEqual([0, 0, 0]);
+    expect(result.primary).toEqual(result.palette);
+    expect(result.fx.gashouderRoofPattern).toBe(0);
+    expect(result.fx.gashouderRoofColorIndex).toBe(0);
+    expect(result.fx.gashouderRoofBrightness).toBe(1.5);
+    expect(result.gpu).toBe(true);
+    expect(result.gpuGain).toBe(0);
+    await expectHealthyRuntime(page);
+});
+
 test('fixture brightness is independent and Maximum plus bursts produces real room fog and machine output', async ({ page }) => {
     test.setTimeout(300_000);
     await enterClub(page);
@@ -256,6 +325,7 @@ test('the VJ desk: every button is where it is drawn, and presses hand the light
         for (const panelId of ['show', 'lights']) {
             for (const button of buttons[panelId]) {
                 if (panelId === 'lights') club._vjDeskLightsPage = button.page || 'fixtures';
+                if (!club._vjDeskButtonOnPage(button)) continue;
                 const pick = pickAt(panelId, button);
                 const hit = club._vjDeskHit(pick);
                 if (!hit || !hit.button || hit.button.id !== button.id) {
@@ -372,9 +442,11 @@ test('the VJ desk: every button is where it is drawn, and presses hand the light
         const pageOnReturn = club._vjDeskPlayerPage;
         const effectsOnReturn = { ...club._djEffectsState() };
         const mirrorRaysBefore = club.mirrorBallRaysActive;
+        press('sheetSettings');
         press('mirrorRays');
         const mirrorRaysAfter = club.mirrorBallRaysActive;
         press('mirrorRays');
+        press('sheetBack');
         const transport = club._vjDesk.panels.find(item => item.id === 'transport').mesh.getBoundingInfo().boundingBox;
         const show = club._vjDesk.panels.find(item => item.id === 'show').mesh.getBoundingInfo().boundingBox;
         const lights = club._vjDesk.panels.find(item => item.id === 'lights').mesh.getBoundingInfo().boundingBox;

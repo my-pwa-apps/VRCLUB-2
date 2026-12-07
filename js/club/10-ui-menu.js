@@ -3,7 +3,7 @@ const VR_MUSIC_ACTIONS = new Set(['seek', 'playPause', 'play', 'pause', 'stop', 
     'savedSet', 'setStep', 'musicSetup']);
 
 // Second line of the MUSIC SOUND button: what each mode does to the music stream.
-const VR_SOUND_MODE_VALUES = { realistic: 'REALISTIC \u2022 FULL ROOM', comfortable: 'COMFORTABLE \u2022 LESS DELAY', stream: 'AUDIO STREAM \u2022 NO DELAY' };
+const VR_SOUND_MODE_VALUES = { realistic: 'REALISTIC \u2022 FULL ROOM', comfortable: 'COMFORTABLE \u2022 LESS DELAY', stream: 'AUDIO STREAM \u2022 NO ROOM' };
 
 class VRClubMenu extends window.VRClubControls {
 
@@ -246,6 +246,12 @@ class VRClubMenu extends window.VRClubControls {
         }
         if (button.action === 'cycle' && button.control === 'changeLaserColor') {
             return ['RED', 'GREEN', 'BLUE'][this.currentColorIndex || 0];
+        }
+        if (button.action === 'cycle' && button.control === 'changeCanopyColor') {
+            return typeof this.laserCanopyColorValue === 'function' ? this.laserCanopyColorValue() : 'FOLLOW LASER COLOUR';
+        }
+        if (button.action === 'cycle' && button.control === 'cycleCanopyPattern') {
+            return typeof this.laserCanopyPatternValue === 'function' ? this.laserCanopyPatternValue() : 'FOLLOW SHOW';
         }
         if (button.action === 'cycle' && button.control === 'matchAllColors') {
             return this.colorLockActive ? 'MATCHED' : 'TAP TO MATCH';
@@ -516,6 +522,9 @@ class VRClubMenu extends window.VRClubControls {
                     : []),
                 { label: 'DROP NOW', action: 'showPeak' },
                 { label: 'BLACKOUT', action: 'showBlackout' },
+                { label: 'LASER CANOPY', control: 'laserCanopyActive' },
+                { label: 'CANOPY COLOUR', control: 'changeCanopyColor', action: 'cycle' },
+                { label: 'CANOPY PATTERN', control: 'cycleCanopyPattern', action: 'cycle' },
                 { label: 'GO TO VJ BOOTH', control: 'djBooth', action: 'travel' },
                 common.back,
                 common.close

@@ -5,6 +5,462 @@ import { renderFrames, snapshotResourceBudget } from './xr-measure.mjs';
 
 useQuestHarness({ music: true });
 
+test('projector depth shadows follow opaque casters in the fan and smoke', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    const result = await page.evaluate(async () => {
+        const B = window.BABYLON;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 256;
+        const engine = new B.Engine(canvas);
+        const scene = new B.Scene(engine);
+        scene.clearColor = new B.Color4(0, 0, 0, 1);
+        const camera = new B.FreeCamera('viewer', new B.Vector3(0, 8, 0), scene);
+        camera.setTarget(new B.Vector3(0, 0, 0));
+        scene.activeCamera = camera;
+        const left = new B.TransformNode('left', scene), right = new B.TransformNode('right', scene);
+        left.position.set(0, 0, -4);
+        right.position.set(2, 0, -4);
+        const sheet = { housing: left, ox: 0, oy: 0, oz: -4,
+            fx: 0, fy: 0, fz: 1, nx: 0, ny: 1, nz: 0, rx: 1, ry: 0, rz: 0 };
+        const secondSheet = { ...sheet, housing: right, ox: 2 };
+        const sheets = [sheet];
+        const club = { scene, engine, _laserSheetMounts: { ceilingLeft: { housing: left }, ceilingRight: { housing: right } },
+            _airSheetCount: 1, _gatherAirSheets: () => sheets, npcAvatars: [] };
+        const shadows = new window.LaserSheetShadows(club);
+        const notices = [];
+        club._laserSheetShadows = shadows;
+        club.showErrorMessage = message => notices.push(message);
+        const material = new B.StandardMaterial('casterMaterial', scene);
+        shadows.attachCaster(material);
+        const caster = B.MeshBuilder.CreateBox('caster', { size: 1 }, scene);
+        caster.position.z = -1;
+        caster.material = material;
+        club.npcAvatars.push({ root: caster, meshes: [caster] });
+        const fanMat = new B.StandardMaterial('fanMaterial', scene);
+        fanMat.disableLighting = true;
+        fanMat.emissiveColor.set(0, 1, 0);
+        shadows.attachFan(fanMat);
+        const fan = B.MeshBuilder.CreateGround('fan', { width: 7, height: 7 }, scene);
+        fan.material = fanMat;
+        const sample = async () => {
+            shadows.update();
+            scene.render();
+            await new Promise(resolve => setTimeout(resolve, 200));
+            const entry = shadows.targets[0];
+            const pixels = await entry.target.readPixels();
+            entry.pixels = pixels;
+            entry.snapshot = { ...sheet };
+            entry.receivedAt = performance.now();
+            const image = await engine.readPixels(0, 0, 256, 256);
+            const point = new B.Vector3(0, 0, 1);
+            const projected = B.Vector3.Project(point, B.Matrix.Identity(), scene.getTransformMatrix(),
+                camera.viewport.toGlobal(256, 256));
+            const pixelIndex = (Math.floor(projected.y) * 256 + Math.floor(projected.x)) * 4;
+            const probe = { gashouderLighting: {}, _laserSheetLength: 64, _laserSheetShadows: shadows };
+            const smoke = window.VRClubAnimationCore.prototype._sampleAirSheets.call(probe, point, 0.1, false, 1, null, [sheet], 1);
+            return { blocked: shadows.visibility({ x: 0, y: 0, z: 1 }, sheet),
+                open: shadows.visibility({ x: 2, y: 0, z: 1 }, sheet), smoke, fan: image[pixelIndex + 1] };
+        };
+        await scene.whenReadyAsync();
+        const before = await sample();
+        caster.position.x = 1.2;
+        const after = await sample();
+        caster.position.set(0, 0.6, -1);
+        await sample();
+        const heightTop = shadows.visibility({ x: 0, y: 1, z: 1 }, sheet);
+        const heightBottom = shadows.visibility({ x: 0, y: -1, z: 1 }, sheet);
+        caster.position.set(0, 0, -1);
+        sheets.push(secondSheet);
+        club._airSheetCount = 2;
+        await sample();
+        const second = shadows.targets[1];
+        second.pixels = await second.target.readPixels();
+        second.snapshot = { ...secondSheet };
+        second.receivedAt = performance.now();
+        const both = [shadows.visibility({ x: 0, y: 0, z: 1 }, sheet),
+            shadows.visibility({ x: 0, y: 0, z: 1 }, secondSheet)];
+        sheets.shift();
+        club._airSheetCount = 1;
+        shadows.update();
+        const single = scene.customRenderTargets.length;
+        club._airSheetCount = 0;
+        shadows.update();
+        const disabled = scene.customRenderTargets.length;
+        const logError = console.error;
+        console.error = () => {};
+        let readbackFailure;
+        try {
+            const entry = { active: true, pending: false, lastRead: -Infinity, generation: 0,
+                sheet, pixels: new Uint8Array(4), snapshot: {}, target: {
+                    readPixels() { throw new Error('Forced readback failure'); }
+                } };
+            shadows.read(entry);
+            readbackFailure = { pending: entry.pending, pixels: entry.pixels, snapshot: entry.snapshot,
+                reported: shadows.failedReadback, notice: notices.pop() };
+            fanMat.onError(null, 'Forced shader failure');
+            shadows.update();
+        } finally {
+            console.error = logError;
+        }
+        scene.render();
+        await scene.whenReadyAsync();
+        const fallback = { owner: club._laserSheetShadows, disposed: shadows.disposed,
+            caster: material._laserSheetShadowCaster.disabled, fan: fanMat._laserSheetShadowReceiver.disabled,
+            notices, ready: fanMat.isReady(fan) };
+        scene.dispose();
+        engine.dispose();
+        return { before, after, heightTop, heightBottom, both, single, disabled, readbackFailure, fallback };
+    });
+    expect(result.before.blocked).toBe(0);
+    expect(result.before.open).toBe(1);
+    expect(result.after.blocked).toBe(1);
+    expect(result.after.open).toBe(0);
+    expect(result.heightTop).toBe(0);
+    expect(result.heightBottom).toBe(1);
+    expect(result.both).toEqual([0, 1]);
+    expect(result.single).toBe(1);
+    expect(result.disabled).toBe(0);
+    expect(result.readbackFailure).toEqual({ pending: false, pixels: null, snapshot: null, reported: true,
+        notice: 'Laser-sheet smoke shadows are unavailable on this device.' });
+    expect(result.fallback).toEqual({ owner: null, disposed: true, caster: true, fan: true,
+        notices: ['Laser-sheet shadows are unavailable; standard laser lighting restored.'], ready: true });
+    expect(result.before.smoke).toBe(0);
+    expect(result.after.smoke).toBeGreaterThan(0.1);
+    expect(result.after.fan).toBeGreaterThan(result.before.fan + 20);
+});
+
+for (const url of ['js/models/avatars/club-crowd-f1.glb', 'js/models/characters/nia.glb']) {
+test(`projector depth captures animated CPU and GPU dancer silhouettes: ${url}`, async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    const result = await page.evaluate(async url => {
+        const B = window.BABYLON;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 128;
+        const engine = new B.Engine(canvas);
+        const scene = new B.Scene(engine);
+        scene.activeCamera = new B.FreeCamera('viewer', new B.Vector3(0, 1, -6), scene);
+        scene.activeCamera.setTarget(new B.Vector3(0, 1, 0));
+        const container = await B.SceneLoader.LoadAssetContainerAsync('', url, scene);
+        container.characterSourceId = 'test';
+        container.animationGroups.forEach(group => group.stop());
+        const entry = container.instantiateModelsToScene(name => `dancerTest_${name}`, false, { doNotInstantiate: true });
+        const group = entry.animationGroups.find(item => item.name === 'dancerTest_Groove_Bounce');
+        entry.animationGroups.forEach(item => item.stop());
+        const npc = { name: 'dancerTest', characterSourceId: 'test', root: entry.rootNodes[0],
+            meshes: entry.rootNodes.flatMap(root => root.getChildMeshes()), animations: [group] };
+        npc.root.computeWorldMatrix(true);
+        const bounds = npc.root.getHierarchyBoundingVectors(true);
+        const left = new B.TransformNode('projector', scene), right = new B.TransformNode('otherProjector', scene);
+        left.position.set((bounds.min.x + bounds.max.x) / 2, (bounds.min.y + bounds.max.y) / 2, bounds.min.z - 4);
+        const sheet = { housing: left, ox: left.position.x, oy: left.position.y, oz: left.position.z,
+            fx: 0, fy: 0, fz: 1, nx: 0, ny: 1, nz: 0, rx: 1, ry: 0, rz: 0 };
+        const factory = new window.MaterialFactory(scene, 3);
+        const club = { scene, engine, materialFactory: factory, _crowdSourceContainers: [container],
+            _laserSheetMounts: { ceilingLeft: { housing: left }, ceilingRight: { housing: right } },
+            _airSheetCount: 1, _gatherAirSheets: () => [sheet], npcAvatars: [npc] };
+        const shadows = new window.LaserSheetShadows(club);
+        club._attachLaserSheetSurface = material => shadows.attachCaster(material);
+        npc.meshes.forEach(mesh => shadows.attachCaster(mesh.material));
+        const gpu = new window.GashouderGPUCrowd(club);
+        club._gashouderGPUCrowd = gpu;
+        try {
+            group.start(true);
+            group.pause();
+            scene.animationsEnabled = false;
+            await gpu.prepare(npc);
+            const renderDepth = async () => {
+                for (let i = 0; i < 10; i++) {
+                    scene.render();
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                }
+                return Array.from(await shadows.targets[0].target.readPixels());
+            };
+            const cpu = [];
+            for (const phase of [0.25, 0.70]) {
+                group.goToFrame(group.from + phase * (group.to - group.from));
+                npc.meshes.forEach(mesh => mesh.skeleton?.prepare(true));
+                cpu.push(await renderDepth());
+            }
+            gpu.acquire(npc, gpu.records.get('test'));
+            gpu.time = 0;
+            const state = npc._gpuCrowd;
+            state.blend = 1;
+            const baked = [];
+            for (const phase of [0.25, 0.70]) {
+                state.phase = phase;
+                state.anchorDirty = state.previousDirty = true;
+                gpu.flush();
+                baked.push(await renderDepth());
+            }
+            const compare = (a, b) => {
+                let union = 0, intersection = 0, changed = 0, occupied = 0;
+                for (let i = 0; i < a.length; i += 4) {
+                    const x = a[i] < 254, y = b[i] < 254;
+                    if (x || y) union++;
+                    if (x && y) intersection++;
+                    if (x !== y) changed++;
+                    if (x) occupied++;
+                }
+                return { occupied, union, intersection, changed };
+            };
+            return { first: compare(cpu[0], baked[0]), second: compare(cpu[1], baked[1]), motion: compare(cpu[0], cpu[1]) };
+        } finally {
+            gpu.dispose();
+            shadows.dispose();
+            factory.dispose();
+            scene.dispose();
+            engine.dispose();
+        }
+    }, url);
+    expect(result.first.occupied).toBeGreaterThan(100);
+    expect(result.second.occupied).toBeGreaterThan(100);
+    expect(result.first.intersection / result.first.union).toBeGreaterThan(0.8);
+    expect(result.second.intersection / result.second.union).toBeGreaterThan(0.8);
+    expect(result.motion.changed).toBeGreaterThan(50);
+});
+}
+
+test('laser sheets illuminate dancer materials only along the moving fan', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await page.waitForFunction(() => window.vrClub?.npcAvatars?.some(npc => npc.name.startsWith('dancer')), null, { timeout: 180_000 });
+    const result = await page.evaluate(async () => {
+        const club = window.vrClub;
+        const dancer = club.npcAvatars.find(npc => npc.name.startsWith('dancer'));
+        const dancerHasPlugin = dancer.meshes.filter(mesh => mesh.material).every(mesh => !!mesh.material._laserSheetSurface);
+        const engine = club.engine;
+        const scene = new BABYLON.Scene(engine);
+        scene.clearColor = new BABYLON.Color4(0, 0, 0, 1);
+        const camera = new BABYLON.FreeCamera('testCamera', new BABYLON.Vector3(0, 1, -5), scene);
+        camera.setTarget(new BABYLON.Vector3(0, 1, 0));
+        scene.activeCamera = camera;
+        const sheet = { ox: 0, oy: 1, oz: -4, fx: 0, fy: 0, fz: 1,
+            nx: 0, ny: 1, nz: 0, rx: 1, ry: 0, rz: 0 };
+        const secondSheet = { ...sheet };
+        const sheets = [sheet, secondSheet];
+        const probe = Object.create(club);
+        Object.assign(probe, {
+            scene, gashouderLighting: {}, masterIntensity: 1, laserSheetBrightness: 1,
+            _laserSheetLength: 64, _airSheetCount: 1, _gatherAirSheets: () => sheets,
+            _laserColor: () => ({ r: 0, g: 1, b: 0 })
+        });
+        const material = new BABYLON.PBRMaterial('probe', scene);
+        material.albedoColor = new BABYLON.Color3(1, 1, 1);
+        material.metallic = 0;
+        material.emissiveColor = new BABYLON.Color3(0.1, 0.1, 0.1);
+        material.backFaceCulling = false;
+        const plane = BABYLON.MeshBuilder.CreatePlane('dancerSurfaceProbe', { size: 2 }, scene);
+        plane.position.y = 1;
+        plane.material = material;
+        probe._attachLaserSheetSurface(material);
+        await scene.whenReadyAsync();
+        const render = async () => {
+            scene.render();
+            return engine.readPixels(0, 0, engine.getRenderWidth(), engine.getRenderHeight());
+        };
+        probe.laserSheetBrightness = 0;
+        const off = await render();
+        probe.laserSheetBrightness = 1;
+        const on = await render();
+        sheet.oy = 2.5;
+        const moved = await render();
+        probe._airSheetCount = 2;
+        const follower = await render();
+        probe.masterIntensity = 0;
+        const blackout = await render();
+        probe.masterIntensity = 1;
+        const width = engine.getRenderWidth(), height = engine.getRenderHeight();
+        let changed = 0, green = 0, other = 0, peakY = 0, peak = 0, movedChanged = 0, followerChanged = 0, blackChanged = 0;
+        for (let y = 0; y < height; y++) {
+            let row = 0;
+            for (let x = 0; x < width; x++) {
+                const i = (y * width + x) * 4;
+                const g = Math.max(0, on[i + 1] - off[i + 1]);
+                row += g;
+                green += g;
+                other += Math.max(0, on[i] - off[i]) + Math.max(0, on[i + 2] - off[i + 2]);
+                if (g > 4) changed++;
+                if (Math.abs(moved[i + 1] - off[i + 1]) > 4) movedChanged++;
+                if (follower[i + 1] - off[i + 1] > 4) followerChanged++;
+                if (Math.abs(blackout[i + 1] - off[i + 1]) > 4) blackChanged++;
+            }
+            if (row > peak) { peak = row; peakY = y; }
+        }
+        const standard = new BABYLON.StandardMaterial('standardProbe', scene);
+        standard.diffuseColor = new BABYLON.Color3(1, 1, 1);
+        standard.emissiveColor = new BABYLON.Color3(0.1, 0.1, 0.1);
+        standard.backFaceCulling = false;
+        plane.material = standard;
+        probe._attachLaserSheetSurface(standard);
+        await scene.whenReadyAsync();
+        sheet.oy = 1;
+        probe.laserSheetBrightness = 0;
+        const standardOff = await render();
+        probe.laserSheetBrightness = 1;
+        const standardOn = await render();
+        let standardChanged = 0;
+        for (let i = 1; i < standardOn.length; i += 4) {
+            if (standardOn[i] - standardOff[i] > 4) standardChanged++;
+        }
+        scene.dispose();
+        return { changed, green, other, peakY, height, movedChanged, followerChanged, blackChanged, dancerHasPlugin, standardChanged };
+    });
+    expect(result.dancerHasPlugin).toBe(true);
+    expect(result.changed).toBeGreaterThan(100);
+    expect(result.green).toBeGreaterThan(result.other * 3);
+    expect(Math.abs(result.peakY - result.height / 2)).toBeLessThan(30);
+    expect(result.movedChanged).toBe(0);
+    expect(result.followerChanged).toBeGreaterThan(100);
+    expect(result.blackChanged).toBe(0);
+    expect(result.standardChanged).toBeGreaterThan(100);
+    await expectHealthyRuntime(page);
+});
+
+test('stage laser trusses fit their mounts and leave space behind the DJ', async ({ page }) => {
+    expect((await page.request.get('/textures/ceiling/diff.jpg')).status()).toBe(404);
+    expect((await page.request.get('/textures/brushedCeiling/diff.jpg')).ok()).toBe(true);
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    const result = await page.evaluate(async () => {
+        const club = window.vrClub;
+        await club.modelLoadPromise;
+        await club.scene.whenReadyAsync();
+        const hw = club._laserCanopyStageHardware;
+        const stage = window.GASHOUDER_VENUE.stage;
+        const canopy = club._createLaserCanopy();
+        return {
+            fallback: hw.fallbackTrusses.isEnabled(),
+            count: hw.trussInstances.length,
+            shared: hw.trussInstances.slice(1).every(mesh => mesh.sourceMesh === hw.trussInstances[0]),
+            textureSizes: hw.trussInstances[0].material.getActiveTextures().map(texture => texture.getSize().width),
+            trusses: hw.trussInstances.map((mesh, i) => {
+                mesh.computeWorldMatrix(true);
+                const box = mesh.getBoundingInfo().boundingBox;
+                const mount = hw.mounts[i];
+                const origin = canopy.banks[i].originPos;
+                return {
+                    left: box.minimumWorld.x, right: box.maximumWorld.x,
+                    bottom: box.minimumWorld.y, top: box.maximumWorld.y,
+                    back: box.minimumWorld.z, front: box.maximumWorld.z,
+                    mount, origin: { x: origin.x, y: origin.y, z: origin.z }
+                };
+            }),
+            sheets: Object.values(club._laserSheetMounts).map(({ housing, aperture }) => {
+                housing.computeWorldMatrix(true);
+                aperture.computeWorldMatrix(true);
+                const source = BABYLON.Vector3.TransformCoordinates(
+                    new BABYLON.Vector3(0, 0, 0.25), housing.getWorldMatrix());
+                const slit = aperture.getAbsolutePosition();
+                return {
+                    x: housing.position.x, y: housing.position.y, z: housing.position.z,
+                    apertureGap: BABYLON.Vector3.Distance(source, slit)
+                };
+            }),
+            stage, djZ: club._djDesk().near - 0.18
+        };
+    });
+    expect(result.fallback).toBe(false);
+    expect(result.count).toBe(5);
+    expect(result.shared).toBe(true);
+    expect(result.textureSizes).toEqual([512, 512, 512]);
+    for (const truss of result.trusses) {
+        expect((truss.left + truss.right) / 2).toBeCloseTo(truss.mount.x, 3);
+        expect(truss.bottom).toBeCloseTo(truss.mount.deckY + 0.028, 3);
+        expect(truss.top).toBeCloseTo(truss.mount.deckY + 0.028 + truss.mount.totemH, 3);
+        expect(truss.back).toBeGreaterThan(result.stage.z - result.stage.depth / 2);
+        expect(truss.front).toBeLessThan(result.stage.z + result.stage.depth / 2);
+        expect(truss.origin.x).toBeCloseTo(truss.mount.x, 3);
+        expect(truss.origin.y).toBeCloseTo(truss.mount.apertureY, 3);
+        expect(truss.origin.z).toBeCloseTo(truss.mount.apertureZ + 0.03, 3);
+    }
+    for (let i = 0; i < result.sheets.length; i++) {
+        const stand = result.trusses[i === 0 ? 0 : 4].mount;
+        const sheet = result.sheets[i];
+        expect(sheet.x).toBeCloseTo(stand.x + Math.sign(stand.x) * 0.56, 4);
+        expect(sheet.y).toBeCloseTo(stand.deckY + stand.totemH + 0.20, 4);
+        expect(sheet.z).toBeCloseTo(stand.z + 0.40, 4);
+        expect(sheet.apertureGap).toBeCloseTo(0.04, 4);
+    }
+    expect(result.djZ - result.trusses[2].front).toBeGreaterThan(2);
+});
+
+test('stage-mounted laser sheets retain both and single-projector modes in XR', async ({ page }) => {
+    await page.goto('/?venue=gashouder&preset=techno');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await page.evaluate(() => window.vrClub.modelLoadPromise);
+    await enterVR(page);
+    const modes = await page.evaluate(() => {
+        const club = window.vrClub;
+        club.takeLightControl();
+        club.laserSheetActive = true;
+        club.masterIntensity = 1;
+        return ['both', 'ceilingLeft', 'ceilingRight'].map((origin, i) => {
+            club.laserSheetOrigin = origin;
+            club.configureLaserSheetVariant();
+            club.updateLaserSheet({ time: 20 + i / 60, dt: 1 / 60, audio: {} });
+            const lead = club.laserSheetSource.position;
+            const pitch = club.laserSheetSource.rotation.x;
+            club._laserSheetScanTime = undefined;
+            club._laserSheetLastPoseTime = undefined;
+            const heights = [];
+            for (let frame = 0; frame < 1200; frame++) {
+                club._poseLaserSheet(frame / 10);
+                const source = club.laserSheetSource;
+                source.computeWorldMatrix(true);
+                const normal = BABYLON.Vector3.TransformNormal(
+                    new BABYLON.Vector3(0, 1, 0), source.getWorldMatrix());
+                const position = source.getAbsolutePosition();
+                heights.push(position.y - (normal.x * -position.x + normal.z * (-9 - position.z)) / normal.y);
+            }
+            club._airSheetFrame = -1;
+            club._laserSheetShadows.update();
+            return {
+                origin,
+                x: lead.x, y: lead.y, z: lead.z,
+                visible: club.laserSheet.isVisible,
+                follower: club._laserSheetFanB.sheet.isVisible,
+                shadowTargets: club._laserSheetShadows.targets.map(entry => entry.active),
+                casters: club._laserSheetShadows.targets.reduce((n, entry) =>
+                    n + (entry.active ? entry.target.renderList.length : 0), 0),
+                pitch, minHeight: Math.min(...heights), maxHeight: Math.max(...heights)
+            };
+        });
+    });
+    expect(modes.map(mode => mode.visible)).toEqual([true, true, true]);
+    expect(modes.map(mode => mode.follower)).toEqual([true, false, false]);
+    expect(modes.map(mode => mode.shadowTargets)).toEqual([[true, true], [true, false], [false, true]]);
+    expect(modes.every(mode => mode.casters > 0)).toBe(true);
+    expect(modes[0].x).toBeCloseTo(-8.36, 3);
+    expect(modes[1].x).toBeCloseTo(-8.36, 3);
+    expect(modes[2].x).toBeCloseTo(8.36, 3);
+    for (const mode of modes) {
+        expect(mode.y).toBeCloseTo(4.075, 3);
+        expect(mode.z).toBeCloseTo(-22.95, 3);
+        expect(mode.pitch).toBeGreaterThan(0);
+        expect(mode.minHeight).toBeLessThan(1);
+        expect(mode.maxHeight).toBeGreaterThan(2);
+    }
+    const disabled = await page.evaluate(() => {
+        const club = window.vrClub;
+        const results = [];
+        for (const [active, brightness, master] of [[true, 0, 1], [true, 1, 0], [false, 1, 1]]) {
+            club.laserSheetActive = active;
+            club.laserSheetBrightness = brightness;
+            club.masterIntensity = master;
+            club._airSheetFrame = -1;
+            club._laserSheetShadows.update();
+            results.push(club._laserSheetShadows.targets.filter(entry => entry.active).length);
+        }
+        return results;
+    });
+    expect(disabled).toEqual([0, 0, 0]);
+    await exitVR(page);
+    await expectHealthyRuntime(page);
+});
+
 test('Gashouder accelerated preview timestamps a break and return through real Web Audio', async ({ page }) => {
     const rate = 8000, samples = 120 * rate, wav = Buffer.alloc(44 + samples, 128);
     wav.write('RIFF', 0); wav.writeUInt32LE(36 + samples, 4); wav.write('WAVEfmt ', 8);
@@ -686,6 +1142,339 @@ test('Gashouder repairs appear in the rendered scene and headset session', async
     await compareRings();
 });
 
+test('GPU laser ribbons match CPU optics and reflected views with smaller beam uploads', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    const result = await page.evaluate(async () => {
+        const B = window.BABYLON, size = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const engine = new B.Engine(canvas, false, { preserveDrawingBuffer: true });
+        const scene = new B.Scene(engine);
+        scene.clearColor = new B.Color4(0, 0, 0, 1);
+        scene.imageProcessingConfiguration.isEnabled = false;
+        const camera = new B.FreeCamera('laserParityCamera', new B.Vector3(3, 3, -12), scene);
+        camera.setTarget(new B.Vector3(0, 4, 2));
+        const factory = new window.MaterialFactory(scene, 3);
+        const messages = [], stats = [], comparisons = [];
+        const color = new B.Color3(0.14, 0.1, 1);
+        const make = cpu => {
+            const club = Object.assign(Object.create(window.VRClub.prototype), {
+                scene, materialFactory: factory, gashouderLighting: {}, masterIntensity: 0.7,
+                lasersActive: true, vjManualMode: true, currentColorIndex: 0, colorSwitchTime: 0,
+                laserSpeed: 1, fogIntensity: 1.5, kickPulse: 0.2, _smokeLevel: 0.8,
+                cachedColors: { black: new B.Color3() }, vecPool: { laserDir: new B.Vector3() },
+                _laserColor: () => color,
+                showErrorMessage: message => messages.push(message),
+                _intersectRoomInterior(_x, _y, _z, _dx, _dy, _dz, hit) { hit.t = 24; },
+                _aimLaserBeam(_laser, beam, _i, out) {
+                    if (beam.slot === 0) return out.set(0, -1, 0);
+                    return out.set(Math.sin(beam.slot * 1.3) * 0.7, -0.5, Math.cos(beam.slot * 1.3) * 0.7).normalize();
+                },
+                lasers: [{ rotation: 0, tiltPhase: 0, originPos: new B.Vector3(0, 8, 2),
+                    beams: Array.from({ length: 40 }, (_, slot) => ({ slot, mediumDensity: (slot % 4) * 0.7 })) }]
+            });
+            if (cpu) club._configureLaserBeamGPU = () => {};
+            club.laserBeamBatch = club._createLaserBeamBatch(40, 3);
+            const batch = club.laserBeamBatch, statsEntry = { gpu: !cpu, bytes: 0, calls: 0 };
+            const updateVertices = batch.mesh.updateVerticesData.bind(batch.mesh);
+            batch.mesh.updateVerticesData = (kind, data, ...args) => {
+                statsEntry.bytes += data.byteLength; statsEntry.calls++;
+                return updateVertices(kind, data, ...args);
+            };
+            const updateInstances = batch.mesh.thinInstanceBufferUpdated.bind(batch.mesh);
+            batch.mesh.thinInstanceBufferUpdated = kind => {
+                if (kind === 'gashouderLaserOrigin') statsEntry.bytes += batch.gpu.origins.byteLength;
+                if (kind === 'gashouderLaserDirection') statsEntry.bytes += batch.gpu.directions.byteLength;
+                statsEntry.calls++;
+                return updateInstances(kind);
+            };
+            stats.push(statsEntry);
+            return club;
+        };
+        const gpu = make(false), cpu = make(true);
+        let gpuVisible, cpuVisible;
+        const update = () => {
+            for (const club of [gpu, cpu]) {
+                club._laserGeometryReady = false;
+                club.updateLasers({ time: 4, dt: 0, dtScale: 1 });
+            }
+            gpuVisible = gpu.laserBeamBatch.mesh.isEnabled();
+            cpuVisible = cpu.laserBeamBatch.mesh.isEnabled();
+        };
+        const capture = async useGPU => {
+            gpu.laserBeamBatch.mesh.setEnabled(useGPU && gpuVisible);
+            cpu.laserBeamBatch.mesh.setEnabled(!useGPU && cpuVisible);
+            scene.render();
+            return engine.readPixels(0, 0, size, size);
+        };
+        const compare = (a, b, label) => {
+            let difference = 0, signal = 0, maximum = 0, lit = 0;
+            for (let i = 0; i < a.length; i += 4) {
+                if (Math.max(a[i], a[i + 1], a[i + 2]) > 5) lit++;
+                for (let c = 0; c < 3; c++) {
+                    const delta = Math.abs(a[i + c] - b[i + c]);
+                    maximum = Math.max(maximum, delta);
+                    difference += delta; signal += b[i + c];
+                }
+            }
+            comparisons.push({ label, maximum, relative: difference / Math.max(1, signal), lit });
+        };
+        try {
+            update();
+            await Promise.all([gpu, cpu].map(club =>
+                club.laserBeamBatch.material.forceCompilationAsync(club.laserBeamBatch.mesh, { useInstances: club === gpu })));
+            for (const position of [[3, 3, -12], [-4, 8, -2], [0, 3, 2]]) {
+                camera.position.set(...position);
+                camera.setTarget(new B.Vector3(0, 8, 2.01));
+                camera.getViewMatrix(true);
+                update();
+                compare(await capture(true), await capture(false), `camera ${position}`);
+            }
+            camera.position.set(3, 3, -12); camera.setTarget(new B.Vector3(0, 4, 2));
+            for (const state of [
+                { masterIntensity: 0 }, { masterIntensity: 0.7, laserBrightness: 2 },
+                { photosensitiveSafeMode: true }, { lasersActive: false },
+                { lasersActive: true, photosensitiveSafeMode: false, laserBrightness: 1, _smokeLevel: 0 }
+            ]) {
+                Object.assign(gpu, state); Object.assign(cpu, state);
+                update();
+                compare(await capture(true), await capture(false), JSON.stringify(state));
+            }
+            const blocker = B.MeshBuilder.CreateBox('laserOpaqueBlocker', { width: 6, height: 10, depth: 0.2 }, scene);
+            blocker.position.set(0, 6, -1);
+            blocker.renderingGroupId = 2;
+            blocker.material = factory.createStandardMaterial('laserOpaqueBlockerMat', {
+                diffuseColor: [0, 0, 0], emissiveColor: [0, 0, 0], disableLighting: true
+            });
+            await blocker.material.forceCompilationAsync(blocker);
+            compare(await capture(true), await capture(false), 'opaque blocker');
+            blocker.dispose();
+            const mirror = new B.MirrorTexture('laserParityMirror', size, scene, false);
+            mirror.mirrorPlane = new B.Plane(0, -1, 0, 0);
+            mirror.renderList = [gpu.laserBeamBatch.mesh, cpu.laserBeamBatch.mesh];
+            scene.customRenderTargets.push(mirror);
+            camera.position.set(3, 3, -12); camera.setTarget(new B.Vector3(0, 0, 2));
+            camera.getViewMatrix(true);
+            const reflected = new B.Vector3(3, -3, -12);
+            const cpuView = cpu._laserView;
+            cpu._laserView = () => ({ ...cpuView.call(cpu), cam: reflected });
+            update();
+            await capture(true);
+            const reflectedGPU = await mirror.readPixels();
+            await capture(false);
+            compare(reflectedGPU, await mirror.readPixels(), 'mirror');
+            cpu._laserView = cpuView;
+            scene.customRenderTargets.length = 0;
+            mirror.dispose();
+            const attributes = gpu.laserBeamBatch.mesh.subMeshes[0].effect.getAttributesNames();
+            const vertices = gpu.laserBeamBatch.mesh.getTotalVertices();
+            for (const entry of stats) { entry.bytes = 0; entry.calls = 0; }
+            const timings = [];
+            for (const club of [cpu, gpu]) {
+                for (let i = 0; i < 100; i++) club.updateLasers({ time: 4, dt: 1 / 60, dtScale: 1 });
+                const start = performance.now();
+                for (let i = 0; i < 2000; i++) club.updateLasers({ time: 4, dt: 1 / 60, dtScale: 1 });
+                timings.push({ gpu: club === gpu, ms: (performance.now() - start) / 2000 });
+            }
+            const bytesPerUpdate = stats.map(entry => ({ gpu: entry.gpu, bytes: entry.bytes / 2100, calls: entry.calls / 2100 }));
+            const airDirections = gpu.lasers[0].beams.every((beam, i) =>
+                Math.abs(beam._airDirX - cpu.lasers[0].beams[i]._airDirX) < 1e-8 && beam.length === 24);
+            gpu.laserBeamBatch.material.onError(null, 'test laser compilation failure');
+            update();
+            const fallback = !gpu.laserBeamBatch.gpu && gpu.laserBeamBatch.mesh.getTotalVertices() === 480;
+            compare(await capture(true), await capture(false), 'fallback');
+            return { attributes, vertices, comparisons, bytesPerUpdate, timings, airDirections, fallback, messages };
+        } finally { factory.dispose(); scene.dispose(); engine.dispose(); }
+    });
+    console.log('LASER_GPU_PARITY', JSON.stringify(result));
+    expect(result.attributes).toContain('gashouderLaserOrigin');
+    expect(result.vertices).toBe(12);
+    expect(result.airDirections).toBe(true);
+    expect(result.bytesPerUpdate).toEqual([
+        { gpu: true, bytes: 1280, calls: 2 }, { gpu: false, bytes: 13440, calls: 2 }
+    ]);
+    for (const comparison of result.comparisons) {
+        expect(comparison.maximum, comparison.label).toBeLessThanOrEqual(2);
+        expect(comparison.relative, comparison.label).toBeLessThan(0.005);
+        if (comparison.label.startsWith('camera') || comparison.label === 'mirror') {
+            expect(comparison.lit, comparison.label).toBeGreaterThan(100);
+        }
+        if (comparison.label === '{"masterIntensity":0}' || comparison.label === '{"lasersActive":false}') expect(comparison.lit).toBe(0);
+    }
+    const clear = result.comparisons.find(comparison => comparison.label.includes('"_smokeLevel":0'));
+    const blocked = result.comparisons.find(comparison => comparison.label === 'opaque blocker');
+    expect(blocked.lit).toBeGreaterThan(100);
+    expect(blocked.lit).toBeLessThan(clear.lit * 0.9);
+    expect(result.fallback).toBe(true);
+    expect(result.messages).toEqual(['GPU lasers unavailable. Standard laser lighting restored.']);
+    expect(browserFailures.get(page)).toEqual([]);
+});
+
+test('GPU roof patterns match CPU colours, exact room radiance and mirror views without colour uploads', async ({ page }) => {
+    await page.goto('/?venue=gashouder');
+    const result = await page.evaluate(async () => {
+        const B = window.BABYLON;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 768;
+        const engine = new B.Engine(canvas, false, { preserveDrawingBuffer: true });
+        const scene = new B.Scene(engine);
+        scene.clearColor = new B.Color4(0, 0, 0, 1);
+        scene.imageProcessingConfiguration.isEnabled = false;
+        const camera = new B.FreeCamera('roofParityCamera', new B.Vector3(0, 1, -0.01), scene);
+        camera.setTarget(new B.Vector3(0, 14, 0));
+        camera.mode = B.Camera.ORTHOGRAPHIC_CAMERA;
+        camera.orthoLeft = camera.orthoBottom = -28;
+        camera.orthoRight = camera.orthoTop = 28;
+        let beat = 0;
+        const make = cpu => {
+            const club = Object.assign({}, window.GashouderVenue, {
+                scene, masterIntensity: 0.6, ledWallLevel: 0.5, ledWallBrightness: 0.7,
+                gashouderRoofBrightness: 0.35,
+                ledShowColor: new B.Color3(0.7, 0.2, 0.1), currentSpotColor: new B.Color3(0.1, 0.4, 0.8),
+                vjDirector: { masterHue: 0.1 }, kickPulse: 0.2, spotRigBeat: () => beat,
+                materialFactory: {
+                    createStandardMaterial(name, config) {
+                        const material = new B.StandardMaterial(name, scene);
+                        material.emissiveColor.set(1, 1, 1);
+                        material.disableLighting = config.disableLighting;
+                        return material;
+                    }
+                }
+            });
+            if (cpu) club._attachGashouderRoofGPU = () => {};
+            club.createGashouderLEDInstallation();
+            return club;
+        };
+        const gpu = make(false), cpu = make(true);
+        let gpuUploads = 0, cpuUploads = 0, worstMean = 0;
+        for (const [club, isGPU] of [[gpu, true], [cpu, false]]) {
+            const original = club._gashouderLedMesh.thinInstanceBufferUpdated.bind(club._gashouderLedMesh);
+            club._gashouderLedMesh.thinInstanceBufferUpdated = kind => {
+                if (kind === 'color') { if (isGPU) gpuUploads++; else cpuUploads++; }
+                original(kind);
+            };
+        }
+        const capture = async useGPU => {
+            gpu._gashouderLedMesh.setEnabled(useGPU);
+            cpu._gashouderLedMesh.setEnabled(!useGPU);
+            scene.render();
+            return engine.readPixels(0, 0, 768, 768);
+        };
+        const comparisons = [];
+        const compare = (a, b, label) => {
+            let maximum = 0, total = 0, lit = 0;
+            for (let i = 0; i < a.length; i += 4) {
+                for (let c = 0; c < 3; c++) {
+                    const delta = Math.abs(a[i + c] - b[i + c]);
+                    maximum = Math.max(maximum, delta);
+                    total += delta;
+                }
+                if (Math.max(a[i], a[i + 1], a[i + 2]) > 5) lit++;
+            }
+            comparisons.push({ label, maximum, total, lit });
+        };
+        const update = () => {
+            for (const club of [gpu, cpu]) {
+                club._gashouderLedLastUpdate = -Infinity;
+                club.updateGashouderLEDInstallation();
+            }
+            for (const key of ['_gashouderRoofR', '_gashouderRoofG', '_gashouderRoofB']) {
+                worstMean = Math.max(worstMean, Math.abs(gpu[key] - cpu[key]));
+            }
+        };
+        try {
+            const deadline = performance.now() + 30_000;
+            while (!scene.isReady()) {
+                scene.render();
+                if (performance.now() > deadline) throw new Error('Roof parity scene did not become ready.');
+                await new Promise(resolve => setTimeout(resolve, 16));
+            }
+            for (let mode = 0; mode < 5; mode++) {
+                for (const sample of [0, 3.99, 4.01, 127.35, 864003.7]) {
+                    beat = sample;
+                    gpu.gashouderCeilingMode = cpu.gashouderCeilingMode = mode;
+                    update();
+                    compare(await capture(true), await capture(false), `mode ${mode}, beat ${beat}`);
+                }
+            }
+            for (const state of [
+                { photosensitiveSafeMode: true, ledMonochrome: true },
+                { photosensitiveSafeMode: false, ledMonochrome: false, masterIntensity: 0 },
+                { masterIntensity: 0.6, ledWallActive: false },
+                { showDirector: { gashouderLook: { roofMode: 2, roofLevel: [0.2, 0.7], punch: 0 },
+                    cuePosition: 6, _cue: { bars: 8 } } },
+                { gashouderRoofPattern: 3, gashouderRoofColorIndex: 0, spotColorList: [new B.Color3(0.1, 0.7, 0.2)] },
+                { gashouderRoofActive: false },
+                { gashouderRoofActive: true, gashouderRoofPattern: -1, gashouderRoofColorIndex: -1 }
+            ]) {
+                Object.assign(gpu, state); Object.assign(cpu, state);
+                update();
+                compare(await capture(true), await capture(false), JSON.stringify(state));
+            }
+            const mirror = new B.MirrorTexture('roofParityMirror', 768, scene, false);
+            mirror.mirrorPlane = new B.Plane(0, -1, 0, 0);
+            mirror.renderList = [gpu._gashouderLedMesh, cpu._gashouderLedMesh];
+            scene.customRenderTargets.push(mirror);
+            camera.position.set(1, 2, 0.01);
+            camera.setTarget(new B.Vector3(1, 0, 0));
+            const mirrorCapture = async useGPU => {
+                await capture(useGPU);
+                return mirror.readPixels();
+            };
+            compare(await mirrorCapture(true), await mirrorCapture(false), 'reflected roof');
+            scene.customRenderTargets.length = 0;
+            mirror.dispose();
+            camera.position.set(0, 1, -0.01);
+            camera.setTarget(new B.Vector3(0, 14, 0));
+            const samples = gpu._gashouderRoofGroups.map(groups => groups.length / 2);
+            const timings = [];
+            for (let mode = 0; mode < 5; mode++) {
+                for (const club of [cpu, gpu]) {
+                    club.showDirector = null;
+                    club.ledWallActive = true;
+                    club.gashouderCeilingMode = mode;
+                    for (let i = 0; i < 500; i++) { beat += 0.01; club._gashouderLedLastUpdate = -Infinity; club.updateGashouderLEDInstallation(); }
+                    const start = performance.now();
+                    for (let i = 0; i < 3000; i++) { beat += 0.01; club._gashouderLedLastUpdate = -Infinity; club.updateGashouderLEDInstallation(); }
+                    timings.push({ mode, gpu: club === gpu, ms: (performance.now() - start) / 3000 });
+                }
+            }
+            const active = Boolean(gpu._gashouderRoofGPU);
+            const attributes = gpu._gashouderLedMesh.subMeshes[0].effect.getAttributesNames();
+            const messages = [];
+            gpu.showErrorMessage = message => messages.push(message);
+            gpu._gashouderLedMaterial.onError(null, 'test compilation failure');
+            update();
+            const fallback = !gpu._gashouderRoofGPU && gpu._gashouderLedMesh.material === gpu._gashouderLedMaterial;
+            compare(await capture(true), await capture(false), 'restored CPU fallback');
+            return { active, attributes, comparisons, worstMean, samples, timings, gpuUploads, cpuUploads, fallback, messages };
+        } finally {
+            scene.dispose();
+            engine.dispose();
+        }
+    });
+    console.log('ROOF_GPU_PARITY', JSON.stringify(result));
+    expect(result.active).toBe(true);
+    expect(result.attributes).toContain('gashouderRoofPosition');
+    expect(result.worstMean).toBeLessThan(1e-8);
+    expect(result.samples[0]).toBe(8);
+    expect(result.samples[1]).toBe(8);
+    expect(result.samples[4]).toBe(12);
+    for (const comparison of result.comparisons) {
+        expect(comparison.maximum, comparison.label).toBeLessThanOrEqual(2);
+        expect(comparison.total, comparison.label).toBeLessThan(1500);
+        if (comparison.label.startsWith('mode') || comparison.label === 'reflected roof') {
+            expect(comparison.lit, comparison.label).toBeGreaterThan(300);
+        }
+    }
+    // The injected shader error deliberately restores one CPU upload at the end.
+    expect(result.gpuUploads).toBe(1);
+    expect(result.cpuUploads).toBeGreaterThan(100);
+    expect(result.fallback).toBe(true);
+    expect(result.messages).toEqual(['GPU roof unavailable. Standard roof lighting restored.']);
+    expect(browserFailures.get(page)).toEqual([]);
+});
+
 test('Gashouder atmosphere choreography renders a roof solo and scopes existing smoke on desktop and in VR', async ({ page }) => {
     await page.goto('/?venue=gashouder');
     await page.locator('#enterClubBtn').click();
@@ -715,7 +1504,7 @@ test('Gashouder atmosphere choreography renders a roof solo and scopes existing 
                 return c.engine.readPixels(0, 0, c.engine.getRenderWidth(), c.engine.getRenderHeight());
             };
             const lit = await capture();
-            const roofPeak = Math.max(...c._gashouderLedColors.filter((_, i) => i % 4 !== 3));
+            const roofPeak = Math.max(c._gashouderRoofR, c._gashouderRoofG, c._gashouderRoofB);
             const smokeOff = c.fogMachines.every(machine => machine.emitter.emitRate === 0);
             const wallOff = !c.ledWallActive;
             c.masterIntensity = 0;
@@ -726,7 +1515,7 @@ test('Gashouder atmosphere choreography renders a roof solo and scopes existing 
                 if (delta > 8) changed++;
                 lightGain += Math.max(0, delta);
             }
-            const roofBlack = c._gashouderLedColors.every((value, i) => i % 4 === 3 || value === 0);
+            const roofBlack = c._gashouderRoofR === 0 && c._gashouderRoofG === 0 && c._gashouderRoofB === 0;
             s._applyCue({ look: 'gashouderChase', bars: 8 });
             s._applyContinuous(c.vjDirector, { hasAudio: false });
             c.updateFogMachines({ time: 8, dt: 1 / 60 });
@@ -799,6 +1588,46 @@ test('Gashouder atmosphere choreography renders a roof solo and scopes existing 
     expect(vr.stage.slice(6).every(rate => rate > 0)).toBe(true);
     expect(vr.safe).toBe(true);
     expect(vr.strobes || vr.shutter).toBe(false);
+    await page.evaluate(() => {
+        const c = window.vrClub;
+        c.takeLightControl();
+        c.lasersActive = true;
+        c.masterIntensity = 1;
+        c._laserGeometryReady = false;
+        window.laserEyeBindings = [];
+        window.laserEyeObserver = c.laserBeamBatch.material.onBindObservable.add(mesh => {
+            const effect = mesh.subMeshes[0].effect, engine = c.engine;
+            const uniform = engine._gl.getUniform(effect.getPipelineContext().program, effect.getUniform('gashouderLaserView'));
+            const camera = c.scene.activeCamera;
+            const expected = c.scene._forcedViewPosition || camera.globalPosition;
+            window.laserEyeBindings.push({
+                camera: camera.name, position: uniform && Array.from(uniform).slice(0, 3),
+                expected: [expected.x, expected.y, expected.z]
+            });
+        });
+    });
+    await renderFrames(page, 8);
+    const lasers = await page.evaluate(() => {
+        const c = window.vrClub, batch = c.laserBeamBatch;
+        batch.material.onBindObservable.remove(window.laserEyeObserver);
+        const result = {
+            gpu: !!batch.gpu, enabled: batch.mesh.isEnabled(), bindings: window.laserEyeBindings,
+            beams: c.lasers.reduce((n, laser) => n + laser.beams.length, 0),
+            clipped: c.lasers.every(laser => laser.beams.every(beam => beam.length > 0 && Number.isFinite(beam._airDirX)))
+        };
+        delete window.laserEyeBindings;
+        delete window.laserEyeObserver;
+        return result;
+    });
+    expect(lasers.gpu && lasers.enabled && lasers.clipped).toBe(true);
+    expect(lasers.beams).toBe(40);
+    expect(lasers.bindings.length).toBeGreaterThan(0);
+    expect(new Set(lasers.bindings.map(binding => binding.camera)).size).toBe(2);
+    for (const binding of lasers.bindings) {
+        expect(binding.position).not.toBeNull();
+        binding.position.forEach((value, i) => expect(value).toBeCloseTo(binding.expected[i], 4));
+    }
+    console.log('LASER_GPU_XR_EYES', JSON.stringify([...new Map(lasers.bindings.map(binding => [binding.camera, binding])).values()]));
     await exitVR(page);
     await expectHealthyRuntime(page);
 });
@@ -996,8 +1825,40 @@ test('GPU crowd fits the desktop velocity prepass attribute budget on both casts
                     scene.render();
                     await new Promise(resolve => setTimeout(resolve, 16));
                 }
+                scene.animationsEnabled = false;
+                gpu.time = 0;
+                const state = npc._gpuCrowd;
+                state.phase = 0.23; state.blend = 1;
+                state.anchorDirty = state.previousDirty = true;
+                group.speedRatio = 1.17;
+                gpu.flush();
+                const anchors = record.batches.map(batch => batch.frames.slice());
+                const clockComparisons = [];
+                for (const elapsed of [0.13, 0.47, 1.9, 31.9]) {
+                    gpu.time = elapsed;
+                    scene.render();
+                    const animated = await engine.readPixels(0, 0, 128, 128);
+                    const phase = (0.23 + elapsed * group.speedRatio / state.clip.duration) % 1;
+                    for (const batch of record.batches) {
+                        window.GashouderGPUCrowd.writeAnchor(batch.frames, 0, state.clip, phase, 0, elapsed);
+                        batch.mesh.thinInstanceBufferUpdated('bakedVertexAnimationSettingsInstanced');
+                    }
+                    scene.render();
+                    const reference = await engine.readPixels(0, 0, 128, 128);
+                    let difference = 0, signal = 0;
+                    for (let i = 0; i < reference.length; i += 4) for (let c = 0; c < 3; c++) {
+                        difference += Math.abs(animated[i + c] - reference[i + c]);
+                        signal += reference[i + c];
+                    }
+                    clockComparisons.push({ elapsed, relative: difference / Math.max(1, signal), signal });
+                    for (let i = 0; i < record.batches.length; i++) {
+                        const batch = record.batches[i];
+                        batch.frames.set(anchors[i]);
+                        batch.mesh.thinInstanceBufferUpdated('bakedVertexAnimationSettingsInstanced');
+                    }
+                }
                 results.push({
-                    url, error: gpu.error, limit: engine.getCaps().maxVertexAttribs,
+                    url, error: gpu.error, limit: engine.getCaps().maxVertexAttribs, clockComparisons,
                     effects: record.batches.flatMap(batch => batch.mesh.subMeshes.map(subMesh => ({
                         attributes: subMesh.effect.getAttributesNames(),
                         compilationError: subMesh.effect.getCompilationError(),
@@ -1014,6 +1875,7 @@ test('GPU crowd fits the desktop velocity prepass attribute budget on both casts
         }
         return results;
     });
+    console.log('GPU_CROWD_CLOCK_PARITY', JSON.stringify(results.map(({ url, clockComparisons }) => ({ url, clockComparisons }))));
     for (const result of results) {
         expect(result.error, result.url).toBe('');
         expect(result.effects.some(effect => effect.attributes.includes('previousWorld0')), result.url).toBe(true);
@@ -1021,6 +1883,10 @@ test('GPU crowd fits the desktop velocity prepass attribute budget on both casts
             expect(effect.attributes.length, result.url).toBeLessThanOrEqual(result.limit);
             expect(effect.compilationError, result.url).toBe('');
             expect(effect.gpuSkinning, result.url).toBe(true);
+        }
+        for (const comparison of result.clockComparisons) {
+            expect(comparison.signal, result.url).toBeGreaterThan(1000);
+            expect(comparison.relative, `${result.url}, clock ${comparison.elapsed}`).toBeLessThan(0.005);
         }
     }
     expect(browserFailures.get(page)).toEqual([]);
@@ -1066,6 +1932,7 @@ test(`GPU background dancers (${style}) batch real draws while preserving nearby
             phaseCount: new Set(dancers.filter(npc => npc._gpuCrowd).map(npc => npc._gpuCrowd.phase.toFixed(3))).size,
             colliders: dancers.every(npc => npc.collider?.isEnabled()),
             dj: !!dj && !dj._gpuCrowd && dj.root.isEnabled(),
+            sheetSurface: matrices.every(batch => !!batch.material._laserSheetSurface),
             sharedTextures: [...(gpu?.records.values() || [])].every(record => record.batches.every(batch => {
                 const source = dancers.find(npc => npc.characterSourceId === record.key);
                 const original = source?.meshes[batch.originalIndex];
@@ -1106,6 +1973,7 @@ test(`GPU background dancers (${style}) batch real draws while preserving nearby
     expect(after.emittedDraws).toBeLessThan(before.emittedDraws);
     expect(after.colliders).toBe(true);
     expect(after.dj).toBe(true);
+    expect(after.sheetSurface).toBe(true);
     expect(after.sharedTextures).toBe(true);
     expect(after.bytes).toBeLessThanOrEqual(48 * 1024 * 1024);
     for (const sourceId of style === 'diverse' ? ['f1', 'm2', 'm7'] : [null]) {
@@ -1143,9 +2011,9 @@ test(`GPU background dancers (${style}) batch real draws while preserving nearby
                 batch.mesh.isVisible = true;
                 batch.mesh.thinInstanceCount = 1;
                 batch.matrices.set(npc.meshes[batch.originalIndex].computeWorldMatrix(true).m, 0);
-                window.GashouderGPUCrowd.writeFrame(batch.frames, 0, state.clip, state.phase);
-                batch.frames[3] = 1;
-                for (const kind of ['matrix', 'bakedVertexAnimationSettingsInstanced']) batch.mesh.thinInstanceBufferUpdated(kind);
+                window.GashouderGPUCrowd.writeAnchor(batch.frames, 0, state.clip, state.phase, 0, gpu.time);
+                batch.previous[3] = gpu.time - 1;
+                for (const kind of ['matrix', 'bakedVertexAnimationSettingsInstanced', 'gashouderPrevious']) batch.mesh.thinInstanceBufferUpdated(kind);
             }
             await Promise.all(state.record.batches.map(batch => batch.mesh.material.forceCompilationAsync(batch.mesh, { useInstances: true })));
             const capture = async () => {
@@ -1416,7 +2284,7 @@ test('Gashouder batches moving heads, rigging, bass bins and extends laser sheet
     expect(desktop.instancedFogLeds).toBe(true);
     expect(desktop.instancedPinspots).toBe(true);
     expect(desktop.sheetLength).toBe(64);
-    expect(desktop.sheetPitch).toBeCloseTo(0.24, 3);
+    expect(desktop.sheetPitch).toBeCloseTo(0.12, 3);
     expect(desktop.sheetMaxZ).toBeGreaterThan(22);
 
     await enterVR(page);

@@ -96,6 +96,33 @@ function loadVenueMethods() {
     return window;
 }
 
+test('stage truss loading reports failures and discards results after disposal', async () => {
+    const { VRClubAnimationFixtures } = loadVenueMethods();
+    const load = VRClubAnimationFixtures.prototype._loadLaserCanopyTrusses;
+    const hw = {};
+    const notices = [];
+    const failed = {
+        modelLoader: { loadAssetContainer: async () => { throw new Error('unavailable'); } },
+        _laserCanopyStageHardware: hw,
+        showToast: message => notices.push(message)
+    };
+    await load.call(failed, hw);
+    assert.match(notices[0], /original stands/);
+    assert.equal(failed._laserCanopyStageHardware, hw);
+
+    let resolve;
+    let disposed = false;
+    const pending = {
+        modelLoader: { loadAssetContainer: () => new Promise(done => { resolve = done; }) },
+        _laserCanopyStageHardware: hw
+    };
+    const loading = load.call(pending, hw);
+    pending._laserCanopyStageHardware = null;
+    resolve({ dispose() { disposed = true; } });
+    await loading;
+    assert.equal(disposed, true);
+});
+
 test('Gashouder spot batches skip unchanged uploads without dropping live changes or reactivated slots', () => {
     const { VRClubAnimationFixtures } = loadVenueMethods();
     const uploads = [];
@@ -374,8 +401,8 @@ test('integrated ceiling LED architecture tracks radial roof bays and concentric
         club.ledWallActive = false;
         club._gashouderLedLastUpdate = -1000;
         club.updateGashouderLEDInstallation();
-        const darkValues = Array.from(club._gashouderLedColors).filter((_, idx) => idx % 4 !== 3);
-        assert.ok(darkValues.every(v => v === 0), 'turning off LEDs blacks out the ceiling grid');
+        const independentValues = Array.from(club._gashouderLedColors).filter((_, idx) => idx % 4 !== 3);
+        assert.ok(independentValues.some(v => v > 0.2), 'turning off the wall leaves the roof independent');
 
         club.showDirector = { immersionLook: { roofLevel: 0.67, roofMode: 0 } };
         club.spotRigBeat = () => 0;
@@ -409,7 +436,41 @@ test('integrated ceiling LED architecture tracks radial roof bays and concentric
             'blackout clears the reflected roof cache too');
         club.masterIntensity = 1;
         club.showDirector.immersionLook = undefined;
-        assert.equal(maxRoof(), 0, 'manual handoff restores the wall-coupled roof');
+        assert.ok(maxRoof() > 0, 'manual handoff retains independent roof lighting');
+        club.gashouderRoofActive = false;
+        assert.equal(maxRoof(), 0, 'roof switch blacks out the grid');
+        club.gashouderRoofActive = true;
+        club.photosensitiveSafeMode = false;
+        const neutral = maxRoof();
+        club.gashouderRoofBrightness = 0.5;
+        assert.ok(Math.abs(maxRoof() / neutral - 0.5) < 1e-6);
+        club.ledWallBrightness = 0;
+        assert.ok(Math.abs(maxRoof() / neutral - 0.5) < 1e-6, 'wall brightness cannot dim the roof');
+        club.gashouderRoofBrightness = 2;
+        club.photosensitiveSafeMode = true;
+        const safeBoost = maxRoof();
+        club.gashouderRoofBrightness = 1;
+        assert.equal(maxRoof(), safeBoost, 'Safe Mode caps roof boosts without changing the saved trim');
+        club.spotColorList = [new BABYLON.Color3(1, 0, 0)];
+        club.ledShowColor = new BABYLON.Color3(1, 0, 0);
+        club.currentSpotColor = new BABYLON.Color3(0, 0, 1);
+        club.colorLockActive = false;
+        club.gashouderRoofColorIndex = -2;
+        maxRoof();
+        assert.deepEqual(club._gashouderLedPrimary.asArray(), [1, 0, 0]);
+        assert.deepEqual(club._gashouderLedSecondary.asArray(), [0, 0, 1],
+            'the explicit two-colour mode uses the wall and spot colours simultaneously');
+        club.gashouderRoofColorIndex = 0;
+        maxRoof();
+        assert.ok(club._gashouderRoofR > 0);
+        assert.equal(club._gashouderRoofG + club._gashouderRoofB, 0, 'independent colour also reaches bounce');
+        club.gashouderRoofColorIndex = -1;
+        club.colorLockActive = true;
+        club.currentSpotColor = new BABYLON.Color3(0, 1, 0);
+        maxRoof();
+        assert.ok(club._gashouderRoofG > 0);
+        assert.equal(club._gashouderRoofR + club._gashouderRoofB, 0, 'MATCH ALL uses one colour over the entire roof');
+        club.colorLockActive = false;
 
         club.showDirector = { gashouderLook: { roofLevel: [0.45, 0.72], roofMode: 1, punch: 0 },
             cuePosition: 0, _cue: { bars: 16 } };
@@ -422,6 +483,13 @@ test('integrated ceiling LED architecture tracks radial roof bays and concentric
         assert.equal(maxRoof(), middle, 'quiet roof cues ignore synthetic beat punches');
         club.showDirector.cuePosition = 16;
         assert.ok(maxRoof() > middle, 'the final canopy level remains independent of wall level');
+        club.gashouderRoofPattern = 4;
+        maxRoof();
+        const manualPattern = Array.from(club._gashouderLedColors);
+        club.showDirector.gashouderLook.roofMode = 0;
+        maxRoof();
+        assert.deepEqual(Array.from(club._gashouderLedColors), manualPattern, 'manual pattern overrides cue mode');
+        club.gashouderRoofPattern = -1;
         club.masterIntensity = 0;
         assert.equal(maxRoof(), 0);
 
@@ -476,11 +544,6 @@ test('techno builds the configured circular + stage-bridge event rig and monumen
     assert.ok(venue.gashouderLighting.fogMachinePositions.every(pos => pos.y > 9),
         'all Gashouder smoke machines are mounted overhead on the trusses, not on the floor');
     assert.equal(venue.hasLaserSheet, true);
-    assert.equal(venue.gashouderLighting.laserSheetPositions.length, 2);
-    for (const mount of venue.gashouderLighting.laserSheetPositions) {
-        assert.ok(Number.isFinite(mount.yaw));
-        assert.equal(mount.y, window.GASHOUDER_VENUE.rig.stageMountY);
-    }
 });
 
 test('Gashouder fixtures occupy separate truss nodes and laser housings hang below the chords', () => {
@@ -516,8 +579,7 @@ test('Gashouder fixtures occupy separate truss nodes and laser housings hang bel
     const stageStrobes = venue.gashouderLighting.strobePositions.filter(pos => pos.aimZ === -2);
     const stageLasers = venue.gashouderLighting.laserPositions.filter(pos => pos.trussY === rig.stageBridgeY);
     const stageFog = venue.gashouderLighting.fogMachinePositions.filter(pos => pos.y === rig.stageMountY - 0.08);
-    const sheetMounts = venue.gashouderLighting.laserSheetPositions;
-    const bridgeNodes = [...stageFixtures, ...stageStrobes, ...stageLasers, ...stageFog, ...sheetMounts].map(bridgeX);
+    const bridgeNodes = [...stageFixtures, ...stageStrobes, ...stageLasers, ...stageFog].map(bridgeX);
     assert.equal(new Set(bridgeNodes).size, bridgeNodes.length, 'bridge fixture categories do not share mounting nodes');
 
     const engine = new BABYLON.NullEngine();
@@ -857,7 +919,10 @@ test('the architectural shell, roof panels, stage, and event truss build with Ba
                 return materials.get(name);
             }
         },
-        concreteTextures: { steelDeck: { type: 'deck' }, steelPanel: { type: 'panel' } },
+        concreteTextures: {
+            walls: { type: 'walls' }, ceiling: { type: 'ceiling' },
+            steelDeck: { type: 'deck' }, steelPanel: { type: 'panel' }
+        },
         textureLoader: {
             applyTexturesToMaterial(material, textures) {
                 appliedTextures.push([material.name, textures.type]);
@@ -875,6 +940,10 @@ test('the architectural shell, roof panels, stage, and event truss build with Ba
         const wall = scene.getMeshByName('gashouderBrickShell');
         assert.ok(wall?.checkCollisions);
         assert.ok(scene.getMeshByName('gashouderRoofPanels')?.getTotalVertices() > 0);
+        assert.ok(appliedTextures.some(([name, type]) => name === 'ceiling' && type === 'ceiling'),
+            'the conical Gashouder ceiling must reuse the loaded brushed-concrete PBR maps');
+        assert.ok(appliedTextures.some(([name, type]) => name === 'brick' && type === 'walls'),
+            'the Gashouder shell must retain its textured brick surface');
         assert.ok(scene.getMeshByName('gashouderRadialRoofTrusses'));
         assert.ok(scene.getMeshByName('gashouderCircularRoofRings'));
         const rings = scene.getMeshByName('gashouderCircularRoofRings');
@@ -918,6 +987,7 @@ test('the architectural shell, roof panels, stage, and event truss build with Ba
         }
         assert.ok(scene.getMeshByName('gashouderMainStage')?.checkCollisions);
         assert.deepEqual(appliedTextures, [
+            ['brick', 'walls'], ['ceiling', 'ceiling'],
             ['gashouderStageDeckMat', 'deck'], ['gashouderStagePanelMat', 'panel']
         ]);
         assert.equal(scene.getMeshByName('gashouderMainStage').material.name, 'gashouderStageDeckMat');
@@ -1490,10 +1560,6 @@ test('Gashouder extends laser-sheet reach across the hall and batches moving-hea
                 angle: i * Math.PI / 12,
                 group: i % 6
             })),
-            laserSheetPositions: [
-                { x: -10, y: 9.5, z: -15.2, yaw: Math.atan2(10, 15.2) },
-                { x: 10, y: 9.5, z: -15.2, yaw: Math.atan2(-10, 15.2) }
-            ],
             laserPositions: Array.from({ length: 8 }, (_, i) => ({
                 x: Math.sin(i * Math.PI / 4) * 15.5, z: Math.cos(i * Math.PI / 4) * 15.5, trussY: 10.6, type: 'multi'
             })),
@@ -1507,8 +1573,25 @@ test('Gashouder extends laser-sheet reach across the hall and batches moving-hea
         club.createLaserSheet();
         club.createMirrorBall();
 
+        const hw = club._laserCanopyStageHardware;
+        assert.ok(hw?.totemsMesh && hw?.housingsMesh && hw?.emitters?.length === 5,
+            '5 stage laser totems, projector bodies and exit windows sit on top of the Gashouder stage');
+        assert.ok(club.laserCoreBatch && club._laserFlares?.length === 8,
+            'existing ceiling lasers carry dual-layer white-hot core ribbons and 8 aperture starburst flares');
         assert.equal(club._laserSheetLength, 64, 'Gashouder laser sheet spans across the 53.8 m hall');
-        assert.equal(club._laserSheetBasePitch, 0.24, 'Gashouder laser sheet uses a shallower arena pitch');
+        assert.equal(club._laserSheetBasePitch, 0.12, 'Gashouder laser sheets sweep downward from the stage');
+        for (const [index, sheet] of club.gashouderLighting.laserSheetPositions.entries()) {
+            const stand = hw.mounts[index === 0 ? 0 : 4];
+            assert.equal(sheet.x, stand.x + Math.sign(stand.x) * 0.56);
+            assert.equal(sheet.y, stand.deckY + stand.totemH + 0.20);
+            assert.equal(sheet.z, stand.z + 0.40);
+            assert.equal(club._laserSheetMounts[index === 0 ? 'ceilingLeft' : 'ceilingRight'].housing.position.x, sheet.x);
+            const wall = window.GASHOUDER_VENUE.rig.ledWall;
+            const outerX = Math.abs(sheet.x) + 0.33;
+            const wallZ = wall.centerZ + wall.curveRadius - Math.sqrt(wall.curveRadius ** 2 - outerX ** 2);
+            assert.ok(sheet.z - 0.31 > wallZ,
+                'the full projector stays in front of the curved LED wall throughout its sweep');
+        }
         const fanB = club._laserSheetFanB;
         assert.equal(fanB.sheet.isAnInstance, true, 'the follower sheet shares the source draw');
         assert.equal(fanB.haze.isAnInstance, true, 'the follower haze shares the source draw');
@@ -1534,6 +1617,19 @@ test('Gashouder extends laser-sheet reach across the hall and batches moving-hea
         assert.equal(club.laserSheet.isVisible, true);
         assert.equal(fanB.sheet.isVisible, true, 'both projectors draw while the source stays visible');
         assert.notEqual(fanB.sheet.parent, club.laserSheet.parent);
+        const airSheets = club._gatherAirSheets();
+        assert.equal(club._airSheetCount, 2);
+        for (let i = 0; i < 2; i++) {
+            const sheet = club.gashouderLighting.laserSheetPositions[i];
+            assert.equal(airSheets[i].ox, sheet.x);
+            assert.equal(airSheets[i].oy, sheet.y);
+            assert.equal(airSheets[i].oz, sheet.z);
+            const air = airSheets[i];
+            const point = new BABYLON.Vector3(
+                air.ox + air.fx * 30, air.oy + air.fy * 30, air.oz + air.fz * 30);
+            assert.ok(club._sampleAirSheets(point, 1, false, 1, null, [air], 1) > 0,
+                'the moved sheet illuminates smoke on its actual plane');
+        }
         club.laserSheetOrigin = 'ceilingLeft';
         club.configureLaserSheetVariant();
         club.updateLaserSheet({ time: 1.1, dt: 1 / 60, audio: {} });
@@ -1564,7 +1660,9 @@ test('Gashouder extends laser-sheet reach across the hall and batches moving-hea
             assert.equal(spot.poolMat.opacityTexture, club._poolGradientTexture);
             assert.equal(spot.poolGlowMat.opacityTexture, club._poolGradientTexture);
             assert.equal(spot.poolMat.disableDepthWrite, true);
-            assert.equal(spot.poolGlowMat.disableDepthWrite, false, 'restore the original halo depth behavior');
+            assert.equal(spot.poolGlowMat.disableDepthWrite, true, 'additive pool halos must not enter the depth buffer');
+            assert.equal(spot.poolMat.fogEnabled, false);
+            assert.equal(spot.poolGlowMat.fogEnabled, false);
             assert.equal(spot.lightPool.renderingGroupId, 0);
             assert.equal(spot.lightPoolGlow.renderingGroupId, 1);
         }
@@ -1901,6 +1999,18 @@ test('Gashouder quadrant culling, ceiling LED bounds, LED generation caching and
         frameId = 12;
         window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub);
         assert.equal(panelReads, 2304, 'a new LED wall tick refreshes the spatial air grid');
+        panelColor.r = panelColor.g = panelColor.b = 0;
+        airClub._ledWallGeneration = 3;
+        assert.equal(window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub), false,
+            'a new LED generation in the same frame replaces stale wall illumination');
+        panelColor.r = 0.4; panelColor.g = 0.6; panelColor.b = 0.8;
+        airClub._ledWallGeneration = 4;
+        assert.equal(window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub), true);
+        airClub.ledWallBrightness = 0;
+        assert.equal(window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub), false,
+            'zero brightness invalidates wall illumination even before another LED tick');
+        airClub.ledWallBrightness = 1;
+        assert.equal(window.VRClubAnimationCore.prototype._gatherAirLedWall.call(airClub), true);
 
         window.VRClubAnimationFixtures.prototype._flushLedWall.call(airClub);
         window.VRClubAnimationFixtures.prototype._flushLedWall.call(airClub);
@@ -2017,3 +2127,166 @@ test('Gashouder quadrant culling, ceiling LED bounds, LED generation caching and
         engine.dispose();
     }
 });
+
+test('laser canopy bidirectionally couples with 3D smoke plumes, ruled scatter veils, Mie forward scatter and smoke-off clear air', () => {
+    const window = loadVenueMethods();
+    const engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    const origOffscreen = globalThis.OffscreenCanvas;
+    const origUpdate = BABYLON.DynamicTexture.prototype.update;
+    globalThis.OffscreenCanvas = class {
+        constructor(width, height) { this.width = width; this.height = height; }
+        getContext() {
+            return {
+                createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+                putImageData() {}
+            };
+        }
+    };
+    BABYLON.DynamicTexture.prototype.update = function () {};
+    const cam = new BABYLON.FreeCamera('canopySmokeCam', new BABYLON.Vector3(0, 2.0, 5.0), scene);
+    cam.setTarget(new BABYLON.Vector3(0, 4.3, -18.5));
+    cam.getViewMatrix(true);
+
+    try {
+        let frameId = 1;
+        scene.getFrameId = () => frameId;
+        const makeNoiseTex = name => {
+            const tex = new BABYLON.RawTexture(new Uint8Array(64 * 4).fill(200), 8, 8, BABYLON.Constants.TEXTUREFORMAT_RGBA, scene);
+            tex.name = name;
+            tex.getAlphaFromRGB = true;
+            return tex;
+        };
+        const club = Object.assign(Object.create(window.VRClubAnimationFixtures.prototype),
+            window.GashouderVenue, {
+                venueId: 'gashouder',
+                gashouderLighting: { mountY: 10.3 },
+                scene,
+                engine,
+                camera: cam,
+                tierSettings: { laserSheetNoiseSize: 64 },
+                materialFactory: {
+                    createPBRMaterial: name => new BABYLON.StandardMaterial(name, scene),
+                    createStandardMaterial: name => new BABYLON.StandardMaterial(name, scene),
+                    getPreset: name => scene.getMaterialByName(name) || new BABYLON.StandardMaterial(name, scene)
+                },
+                _steelMaterial: name => new BABYLON.StandardMaterial(name, scene),
+                _applyWorldUVs() {},
+                glowLayer: { addExcludedMesh() {}, addIncludedOnlyMesh() {} },
+                vecPool: { laserDir: new BABYLON.Vector3() },
+                cachedColors: { black: new BABYLON.Color3(0, 0, 0) },
+                spotColorList: [
+                    new BABYLON.Color3(1, 0, 0),
+                    new BABYLON.Color3(0, 0, 1),
+                    new BABYLON.Color3(0.08, 1.0, 0.34)
+                ],
+                currentSpotColor: new BABYLON.Color3(0.08, 1.0, 0.34),
+                ledShowColor: new BABYLON.Color3(0.04, 0.82, 1.0),
+                masterIntensity: 1,
+                laserBrightness: 1,
+                laserSpeed: 1,
+                laserCanopyActive: true,
+                laserCanopyColorIndex: -2,
+                laserCanopyPattern: 1,
+                smokeActive: true,
+                fogIntensity: 1.4,
+                _smokeLevel: 1.0,
+                _smokeImmersion: 0.6,
+                _createLaserSheetNoiseTexture: makeNoiseTex,
+                _ensureLaserFlareTexture: () => makeNoiseTex('flareTex'),
+                _intersectRoomInterior(_ox, _oy, _oz, _dx, _dy, _dz, hit) { hit.t = 34; }
+            });
+        // NullEngine uses CPU path cleanly; exercise full veil, beam, and 3D particle coupling
+        BABYLON.MeshBuilder.CreateBox('gashouderMainStage', { width: 18, height: 0.25, depth: 9 }, scene);
+        club.updateLaserCanopy({ time: 2.0, dt: 1 / 60, dtScale: 1 });
+        const canopy = club._laserCanopy;
+        assert.ok(canopy && canopy.veil && canopy.altVeil, 'creates primary and secondary ruled smoke-scatter veils');
+        assert.equal(canopy.veil.mesh.isEnabled(), true, 'volumetric smoke veil enables when smoke is active');
+        assert.equal(canopy.altVeil.mesh.isEnabled(), true, 'secondary bank-harmony veil enables when smoke is active');
+        const smokeOnVeilAlpha = canopy.veil.material.alpha;
+        assert.ok(smokeOnVeilAlpha > 0.12 && smokeOnVeilAlpha <= 0.38, `calibrated smoky veil alpha (${smokeOnVeilAlpha})`);
+
+        // Gather air beams: all 55 canopy rays must register on desktop
+        const airBeams = club._gatherAirBeams();
+        assert.equal(club._airBeamCount, 55, 'all 55 canopy beams participate in 3D smoke-particle illumination on desktop');
+        assert.ok(airBeams.slice(0, 55).every(b => b.canopyBeam === true));
+
+        // Place a fog plume puff directly on centre bank 2's middle beam and another on harmony bank 1's middle beam
+        const b2 = canopy.banks[2], ray2 = b2.beams[5];
+        const b1 = canopy.banks[1], ray1 = b1.beams[5];
+        const puffPri = {
+            position: new BABYLON.Vector3(
+                b2.originPos.x + ray2._airDirX * 10,
+                b2.originPos.y + ray2._airDirY * 10,
+                b2.originPos.z + ray2._airDirZ * 10
+            ),
+            size: 1.5,
+            color: { r: 0.035, g: 0.04, b: 0.055, a: 0.18 }
+        };
+        const puffAlt = {
+            position: new BABYLON.Vector3(
+                b1.originPos.x + ray1._airDirX * 10,
+                b1.originPos.y + ray1._airDirY * 10,
+                b1.originPos.z + ray1._airDirZ * 10
+            ),
+            size: 1.5,
+            color: { r: 0.035, g: 0.04, b: 0.055, a: 0.18 }
+        };
+        const farUnlitBeam = canopy.banks[0].beams[0];
+        farUnlitBeam.mediumDensity = 0;
+        ray2.mediumDensity = 0;
+
+        for (let step = 0; step < 24; step++) {
+            frameId++;
+            puffPri.color = { r: 0.035, g: 0.04, b: 0.055, a: 0.18 };
+            puffAlt.color = { r: 0.035, g: 0.04, b: 0.055, a: 0.18 };
+            club._lightAirParticles([puffPri, puffAlt], 'plume');
+        }
+        assert.ok(puffPri.color.g > puffPri.color.b * 1.8 && puffPri.color.a > 0.25,
+            'plume sliced by primary bank 2 glows hue-true emerald');
+        assert.ok(puffAlt.color.b > puffAlt.color.r * 4 && puffAlt.color.a > 0.25,
+            'plume sliced by harmony bank 1 glows hue-true cyan');
+        assert.ok(puffPri.color.g <= 1.40 && puffAlt.color.b <= 1.40,
+            'pre-ACES plume channel ceiling prevents overlapping puffs clipping to white');
+        assert.ok(ray2.mediumDensity > farUnlitBeam.mediumDensity * 3,
+            'real 3D fog plumes create localized mediumDensity spikes on crossed canopy beams');
+
+        // Forward Mie scatter check: looking toward the stage (+Z ray toward camera) is brighter than looking from behind
+        const forwardLit = puffPri._airLightState.beam.lit;
+        cam.position.set(0, 4.5, -26); // Behind stage totems looking +Z
+        cam.getViewMatrix(true);
+        puffPri._airLightState = null;
+        for (let step = 0; step < 24; step++) {
+            frameId++;
+            puffPri.color = { r: 0.035, g: 0.04, b: 0.055, a: 0.18 };
+            club._lightAirParticles([puffPri], 'plume');
+        }
+        const backLit = puffPri._airLightState.beam.lit;
+        assert.ok(forwardLit > backLit * 1.6,
+            `coherent laser forward Mie scatter toward dancefloor (${forwardLit}) exceeds stage back-scatter (${backLit})`);
+
+        // Turning SMOKE OFF disables the volumetric scatter veil and drops beam scatter to a faint clear-air trace
+        club.smokeActive = false;
+        club._smokeLevel = 0;
+        club._smokeImmersion = 0;
+        club.updateLaserCanopy({ time: 3.0, dt: 1 / 60, dtScale: 1 });
+        assert.equal(canopy.veil.mesh.isEnabled(), false, 'clear air (smoke off) disables the volumetric scatter veil');
+        assert.equal(canopy.altVeil.mesh.isEnabled(), false, 'clear air disables the secondary scatter veil');
+
+        // Blackout & disposal
+        club._smokeLevel = 1;
+        club.smokeActive = true;
+        club.masterIntensity = 0;
+        club.updateLaserCanopy({ time: 3.5, dt: 1 / 60, dtScale: 1 });
+        assert.equal(canopy.batch.mesh.isEnabled(), false);
+        assert.equal(canopy.veil.mesh.isEnabled(), false);
+        club._disposeLaserCanopy();
+        assert.equal(club._laserCanopy, null);
+    } finally {
+        globalThis.OffscreenCanvas = origOffscreen;
+        BABYLON.DynamicTexture.prototype.update = origUpdate;
+        scene.dispose();
+        engine.dispose();
+    }
+});
+

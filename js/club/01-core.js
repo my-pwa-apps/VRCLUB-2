@@ -646,6 +646,13 @@ class VRClubCore {
         this.laserSheetBrightness = 1;
         this.fogImmersion = 0;
         this.gashouderCeilingMode = -1; // -1 = follow LED wall pattern; 0..4 = architectural ceiling choreography
+        this.gashouderRoofActive = true;
+        this.gashouderRoofBrightness = 1;
+        this.gashouderRoofPattern = -1;
+        this.gashouderRoofColorIndex = -1;
+        this.laserCanopyActive = false; // Stage-mounted multi-fan laser canopy
+        this.laserCanopyColorIndex = -1; // -1 = follow laser colour; -2 = dual bank harmony; 0..8 = palette colour
+        this.laserCanopyPattern = -1; // -1 = follow show; 0..5 = explicit canopy choreography
         this.colorLockActive = false; // ShowDirector can align every active color system
         
         // Spotlight pattern and speed controls

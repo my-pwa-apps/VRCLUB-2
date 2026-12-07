@@ -4,6 +4,104 @@ import { renderFrames } from './xr-measure.mjs';
 
 useQuestHarness({ music: true });
 
+test('final music peak protection prevents reproduced clipping without changing quiet stereo or analysis', async ({ page }) => {
+    await page.goto('/');
+    const results = await page.evaluate(async () => {
+        const results = [];
+        for (const venueId of ['nocturne', 'gashouder']) {
+            for (const scenario of ['realistic', 'comfortable', 'stream', 'stream-fx']) {
+                const hotFx = scenario === 'stream-fx';
+                const mode = hotFx ? 'stream' : scenario;
+                const rate = 48000, seconds = 4;
+                const ctx = new window.OfflineAudioContext(4, rate * seconds, rate);
+                const buffer = ctx.createBuffer(2, rate * seconds, rate);
+                for (let channel = 0; channel < 2; channel++) {
+                    const data = buffer.getChannelData(channel);
+                    for (let i = 0; i < data.length; i++) {
+                        const t = i / rate;
+                        const level = t < 1 ? (channel ? 0.04 : 0.1) : t < 2 ? 0.98 : t < 3 ? 4 : 0;
+                        // Abrupt loud bursts exercise the limiter's first transient as well as sustained peaks.
+                        data[i] = level * Math.sin(2 * Math.PI * 1000 * t);
+                    }
+                }
+                const source = ctx.createBufferSource();
+                source.buffer = buffer;
+                ctx.createMediaElementSource = () => source;
+                // Use the real graph builders with an offline source, not a media element or a running scene.
+                ctx.resume = () => Promise.resolve();
+                Object.defineProperty(ctx, 'state', { get: () => 'running' });
+                const original = window.AudioContext;
+                const dimensions = window.GASHOUDER_VENUE.dimensions;
+                const radius = dimensions.innerRadius;
+                let club;
+                try {
+                    window.AudioContext = function () { return ctx; };
+                    club = Object.assign(Object.create(window.VRClub.prototype), {
+                        venueId, _soundMode: mode, crowdAmbienceLevel: 0, audioElement: {},
+                        roomInterior: venueId === 'gashouder'
+                            ? { x: { min: -radius, max: radius }, y: { min: 0, max: dimensions.centreHeight }, z: { min: -radius, max: radius } }
+                            : window.ROOM_INTERIOR,
+                        _startCrowdAmbience() {},
+                        _listenerUp: () => ({ x: 0, y: 1, z: 0 }),
+                        scene: { activeCamera: {
+                            globalPosition: { x: 0, y: venueId === 'gashouder' ? 3.5 : 1.7, z: -20 },
+                            getForwardRay: () => ({ direction: { x: 0, y: 0, z: 1 } })
+                        } }
+                    });
+                    club._connectAudioSourceOnce();
+                    if (hotFx) {
+                        Object.assign(club._djEffects, { echo: 1, flanger: 1, reverb: 1, phaser: 1, sweep: 1 });
+                        club._writeDJEffects(0);
+                    }
+                    club.updateSpatialAudioListener();
+                } finally {
+                    window.AudioContext = original;
+                }
+                const output = ctx.createChannelMerger(4);
+                output.connect(ctx.destination);
+                const tap = (node, offset) => {
+                    const splitter = ctx.createChannelSplitter(2);
+                    node.connect(splitter);
+                    for (let channel = 0; channel < 2; channel++) splitter.connect(output, channel, channel + offset);
+                };
+                club.audioOutputGain.disconnect();
+                tap(club.audioOutputGain, 0);
+                tap(club.audioMasterGain, 2);
+                source.start();
+                const rendered = await ctx.startRendering();
+                const level = (channel, start, end) => {
+                    const data = rendered.getChannelData(channel);
+                    let peak = 0, sum = 0;
+                    for (let i = start * rate; i < end * rate; i++) {
+                        peak = Math.max(peak, Math.abs(data[i]));
+                        sum += data[i] * data[i];
+                    }
+                    return { peak, rms: Math.sqrt(sum / ((end - start) * rate)) };
+                };
+                results.push({
+                    venueId, mode, hotFx,
+                    protectedPeak: Math.max(level(0, 0, seconds).peak, level(1, 0, seconds).peak),
+                    rawPeak: Math.max(level(2, 0, seconds).peak, level(3, 0, seconds).peak),
+                    quiet: [0, 1, 2, 3].map(channel => level(channel, 0.5, 0.9).rms),
+                    analysis: club.audioAnalyser.fftSize
+                });
+            }
+        }
+        return results;
+    });
+    console.log('AUDIO_PEAK_PROTECTION', JSON.stringify(results));
+    for (const result of results) {
+        expect(result.protectedPeak, `${result.venueId}/${result.mode}`).toBeLessThan(0.98);
+        expect(result.rawPeak, 'the fixture must reproduce unprotected clipping').toBeGreaterThan(1);
+        expect(result.analysis).toBe(256);
+        if (result.mode === 'stream' && !result.hotFx) {
+            expect(result.quiet[0] / result.quiet[2]).toBeGreaterThan(0.95);
+            expect(result.quiet[0] / result.quiet[2]).toBeLessThan(1.02);
+            expect(result.quiet[0] / result.quiet[1]).toBeCloseTo(2.5, 1);
+        }
+    }
+});
+
 /** Five minutes of mono white noise: longer than the allowed scene startup, steady and broadband. */
 function noiseWav(seconds = 300, sampleRate = 22050) {
     const samples = seconds * sampleRate;

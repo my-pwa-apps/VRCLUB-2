@@ -179,6 +179,9 @@ class VRClubAvatars extends window.VRClubAudio {
         if (container.character || container.characterSourceId) {
             window.AvatarDetails.applyNPC(meshes, container.character, this.materialFactory, name, container.characterSourceId);
         }
+        if (this.gashouderLighting) {
+            for (const mesh of meshes) this._attachLaserSheetSurface(mesh.material);
+        }
         if (typeof AvatarRig !== 'undefined' && AvatarRig.enableFrustumCulling) {
             AvatarRig.enableFrustumCulling(root, meshes);
         }
@@ -1340,6 +1343,15 @@ class VRClubAvatars extends window.VRClubAudio {
         if (rig._standsDown) {
             rig._standsDown = false;
             rig._placed = false;
+            rig.meshes.forEach(mesh => mesh.setEnabled(true));
+        }
+        if (!this.isInVRMode && (this.camera?.rotation?.x || 0) < -0.08) {
+            rig.meshes.forEach(mesh => mesh.setEnabled(false));
+            rig._desktopPitchHidden = true;
+            return;
+        }
+        if (rig._desktopPitchHidden) {
+            rig._desktopPitchHidden = false;
             rig.meshes.forEach(mesh => mesh.setEnabled(true));
         }
         const cam = this._playerCamera();

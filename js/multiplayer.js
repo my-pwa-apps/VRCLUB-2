@@ -95,16 +95,29 @@ class ClubMultiplayer {
         ]).flat())
     });
 
+    static ROOF_DEFAULTS = Object.freeze({
+        gashouderRoofActive: true, gashouderRoofBrightness: 1,
+        gashouderRoofPattern: -1, gashouderRoofColorIndex: -1
+    });
+
+    static CANOPY_DEFAULTS = Object.freeze({
+        laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1
+    });
+
     static MANUAL_FIXTURES = Object.freeze({
         ...ClubMultiplayer.SPOT_RIG_FIXTURES,
         lightsActive: 'b', lasersActive: 'b', ledWallActive: 'b', ledMonochrome: 'b', strobesActive: 'b',
-        mirrorBallActive: 'b', mirrorBallRaysActive: 'b', laserSheetActive: 'b', smokeActive: 'b', spotStrobeActive: 'b',
+        mirrorBallActive: 'b', mirrorBallRaysActive: 'b', laserSheetActive: 'b',
+        laserCanopyActive: 'b', laserCanopyColorIndex: [-2, 8], laserCanopyPattern: [-1, 5],
+        smokeActive: 'b', spotStrobeActive: 'b',
         spotlightMode: [0, 7], spotlightPattern: [0, 7], ledPattern: [0, 63], spotColorIndex: [0, 63],
         spotlightSpeed: [0, 10], laserSpeed: [0, 10], mirrorBallSpeed: [0, 10],
         laserSheetSpeed: [0.25, 2],         laserSheetBrightness: [0, 3],
         spotBrightness: [0, 2],
         laserBrightness: [0, 2],
         ledWallBrightness: [0, 2], fogImmersion: [0, 1],
+        gashouderRoofActive: 'b', gashouderRoofBrightness: [0, 2],
+        gashouderRoofPattern: [-1, 4], gashouderRoofColorIndex: [-2, 8],
         ledWallSpeed: [0, 10], strobeSpeed: [0, 10], vjMaster: [0, 1], strobePatternIndex: [0, 31],
         currentColorIndex: [0, 2], colorLockActive: 'b',
         ledMulti: 'b', ledWallLevel: [0, 1], kickDepth: [0, 1], fogIntensity: [0, 2],
@@ -1456,6 +1469,8 @@ class ClubMultiplayer {
         if (following) {
             this._savedShowProgram = club.showDirector?.program || ShowDirector.programsForVenue(club.venueId)[0];
             this._savedSheetSettings = {
+                ...Object.fromEntries(Object.entries(ClubMultiplayer.ROOF_DEFAULTS).map(([key, value]) => [key, club[key] ?? value])),
+                ...Object.fromEntries(Object.entries(ClubMultiplayer.CANOPY_DEFAULTS).map(([key, value]) => [key, club[key] ?? value])),
                 laserSheetSpeed: club.laserSheetSpeed ?? 1, laserSheetBrightness: club.laserSheetBrightness ?? 1,
                 spotBrightness: club.spotBrightness ?? 1, laserBrightness: club.laserBrightness ?? 1,
                 ledWallBrightness: club.ledWallBrightness ?? 1
@@ -1519,7 +1534,7 @@ class ClubMultiplayer {
                     : /^(spot|mirror)(Red|Green|Blue)$/.test(key)
                         ? (key.startsWith('spot') ? club.currentSpotColor : club.mirrorBallSpotlightColor)?.[
                             key.endsWith('Red') ? 'r' : key.endsWith('Green') ? 'g' : 'b']
-                    : club[key];
+                    : club[key] ?? ClubMultiplayer.ROOF_DEFAULTS[key] ?? ClubMultiplayer.CANOPY_DEFAULTS[key];
             if (key === 'strobePatternIndex' && !(value >= 0)) continue;
             if (spec === 'b' ? typeof value === 'boolean' : typeof spec[0] === 'string'
                 ? spec.includes(value) : (typeof value === 'number' && Number.isFinite(value))) out[key] = value;
@@ -1568,6 +1583,9 @@ class ClubMultiplayer {
         frame.fx.spotBrightness = club.spotBrightness ?? 1;
         frame.fx.laserBrightness = club.laserBrightness ?? 1;
         frame.fx.ledWallBrightness = club.ledWallBrightness ?? 1;
+        for (const [key, value] of Object.entries(ClubMultiplayer.ROOF_DEFAULTS)) frame.fx[key] = club[key] ?? value;
+        frame.fx.laserCanopyColorIndex = club.laserCanopyColorIndex ?? -1;
+        frame.fx.laserCanopyPattern = club.laserCanopyPattern ?? -1;
         if (driving && Number.isFinite(vj.showMasterIntensity)) frame.fx.vjMaster = vj.showMasterIntensity;
         frame.fx.spotPrismActive = !!club.spotPrismActive;
         const independent = Array.from({ length: 6 }, (_, i) => club[`spotHead${i}Motion`] === 1).some(Boolean);
@@ -1649,6 +1667,12 @@ class ClubMultiplayer {
         }
 
         if (vj.applyRemoteColour) vj.applyRemoteColour(frame);
+        for (const [key, value] of Object.entries(ClubMultiplayer.ROOF_DEFAULTS)) {
+            if (!Object.hasOwn(frame.fx || {}, key)) club[key] = value;
+        }
+        if (!Object.hasOwn(frame.fx || {}, 'laserCanopyColorIndex')) club.laserCanopyColorIndex = -1;
+        if (!Object.hasOwn(frame.fx || {}, 'laserCanopyPattern')) club.laserCanopyPattern = -1;
+        if (!Object.hasOwn(frame.fx || {}, 'laserCanopyActive')) club.laserCanopyActive = false;
         if (!Object.prototype.hasOwnProperty.call(frame.fx || {}, 'spotSequence') && typeof club.resetSpotRig === 'function') club.resetSpotRig();
         if (!Object.prototype.hasOwnProperty.call(frame.fx || {}, 'spotPrismActive')) club.spotPrismActive = false;
         if (frame.m === 'show') {
@@ -1686,7 +1710,7 @@ class ClubMultiplayer {
             club._spotMotionPhase = fx.spotMotionPhase;
         }
         for (const key of Object.keys(ClubMultiplayer.MANUAL_FIXTURES)) {
-            if (rigOnly && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
+            if (rigOnly && !Object.hasOwn(ClubMultiplayer.ROOF_DEFAULTS, key) && !['laserCanopyColorIndex', 'laserCanopyPattern'].includes(key) && !(key === 'laserCanopyActive' && fx.laserCanopyActive === false) && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
             if (!Object.prototype.hasOwnProperty.call(fx, key)) continue;
             const spec = ClubMultiplayer.MANUAL_FIXTURES[key];
             let value = fx[key];

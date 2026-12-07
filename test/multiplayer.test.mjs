@@ -1061,6 +1061,39 @@ test('automatic show master follows the host, survives promotion, and restores a
     assert.equal(club.vjDirector.showMasterIntensity, 0.4, 'leaving restores the pre-following level');
 });
 
+test('roof settings survive relay sanitization in every show mode, promotion and local restoration', async () => {
+    const { sanitizeShow } = await import('../worker/src/relay.js');
+    const { mp, club } = spotController();
+    const local = { gashouderRoofActive: true, gashouderRoofBrightness: 0.5,
+        gashouderRoofPattern: 0, gashouderRoofColorIndex: 1 };
+    const shared = { gashouderRoofActive: false, gashouderRoofBrightness: 2,
+        gashouderRoofPattern: 4, gashouderRoofColorIndex: 8 };
+    Object.assign(club, local);
+    mp.connect({ serverUrl: 'wss://relay.example', room: 'r' });
+    const socket = FakeSocket.instances.at(-1);
+    socket.receive({ type: 'welcome', id: 'me', hostId: 'p1', peers: [{ id: 'p1', name: 'Host' }] });
+    for (const m of ['manual', 'off', 'show']) {
+        socket.receive({ type: 'show', ...sanitizeShow({ m, mv: 'pulse', cue: 1, fx: shared }) });
+        for (const [key, value] of Object.entries(shared)) assert.equal(club[key], value, `${m}: ${key}`);
+    }
+    mp.disconnect();
+    for (const [key, value] of Object.entries(local)) assert.equal(club[key], value);
+    mp.connect({ serverUrl: 'wss://relay.example', room: 'r' });
+    const next = FakeSocket.instances.at(-1);
+    next.receive({ type: 'welcome', id: 'me', hostId: 'p1', peers: [{ id: 'p1', name: 'Host' }] });
+    next.receive({ type: 'show', m: 'show', mv: 'pulse', cue: 1, fx: shared });
+    next.receive({ type: 'host', id: 'me' });
+    const frame = sanitizeShow(mp._buildShowFrame());
+    for (const [key, value] of Object.entries(shared)) assert.equal(frame.fx[key], value);
+    next.receive({ type: 'host', id: 'p1' });
+    next.receive({ type: 'show', m: 'manual', fx: {} });
+    assert.equal(club.gashouderRoofActive, true);
+    assert.equal(club.gashouderRoofBrightness, 1);
+    assert.equal(club.gashouderRoofPattern, -1);
+    assert.equal(club.gashouderRoofColorIndex, -1);
+    mp.disconnect();
+});
+
 test('spot rig: promotion preserves the visible sequence phase and settings; old hosts and malformed values cannot leave stale overrides', () => {
     const { mp, club } = spotController();
     mp.connect({ serverUrl: 'wss://relay.example', room: 'r' });
@@ -1276,9 +1309,10 @@ test('under manual control the host publishes its console and never the director
     const frame = socket.last('show');
     assert.equal(frame.m, 'manual');
     assert.ok(!('mv' in frame));
-    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
+    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
         showProgram: 'nocturne', laserSheetSpeed: 1, laserSheetBrightness: 1,
-        spotBrightness: 1, laserBrightness: 1, ledWallBrightness: 1 });
+        spotBrightness: 1, laserBrightness: 1, ledWallBrightness: 1,
+        gashouderRoofActive: true, gashouderRoofBrightness: 1, gashouderRoofPattern: -1, gashouderRoofColorIndex: -1 });
 });
 
 test('a lone host sends nothing, and a newcomer is brought in at once', () => {

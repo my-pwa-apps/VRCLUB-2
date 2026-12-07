@@ -60,6 +60,75 @@ an external stream, not a bundled recording. Existing untouched two-source Gasho
 gain the new source without changing the selected set. Gashouder mounts the full interactive
 3-panel VJ desk, DJ set player, and 8-knob 3D DJ FX surface on the `1.8 m` stage.
 
+### Roof lighting controls
+
+On the physical VJ desk (mouse or VR ray), open **LIGHTS → BRIGHTNESS / SHEET →
+ROOF LIGHTING**. The roof has its own on/off switch, 0–200% brightness,
+five patterns (Architectural Breath, Concentric Ripple, Radial Pinwheel, Axial
+Wave and Matrix Chase), and a colour stepper using either **TWO COLOURS: WALL +
+SPOT** or one of the nine spot-palette colours. Pattern and colour each include
+**FOLLOW SHOW** to restore the authored choice.
+**MATCH ALL COLOURS** also clears the independent roof colour choice.
+Manual roof lighting no longer depends on the LED wall being on or its brightness.
+Automatic cues retain their roof-level ramps; the roof switch, brightness trim
+and selected pattern/colour overrides also apply during the show.
+Edits use the normal lighting authority and return/keep/shuffle policy. Settings
+are shared with room followers and included in lighting presets; complete older
+presets migrate to roof on, 100%, with pattern and colour following the show.
+Blackout still wins, and Safe Mode dims the roof and caps brightness boosts.
+No new lights, geometry or render passes are added. Physical-headset appearance
+and cost remain unmeasured.
+
+### Stage laser canopy & dual-layer show lasers
+
+`LASER CANOPY` (`laserCanopyActive`), `CANOPY COLOUR` (`changeCanopyColor`,
+`laserCanopyColorIndex` `-2..8`), and `CANOPY PATTERN` (`cycleCanopyPattern`,
+`laserCanopyPattern` `-1..5`) sit directly on the main **LIGHTS** panel of the
+physical VJ desk, in **Show & Lights → Lights** on desktop, and in the VR quick menu
+under **SHOW**. Five CC0 aluminium box-truss laser totems (`stageLaserTruss0` and
+four instances, with `stageLaserTotems` plates/yokes, `stageLaserHousings` and
+instanced `stageLaserWindow` galvo apertures) stand on top of
+the stage deck behind and flanking the DJ (`z = -23.35`, `x = [-7.8, -3.9, 0, +3.9, +7.8]`,
+`y ≈ 4.0–4.34 m`), projecting 55 shallow, crisscrossing beams (`11` per bank across
+primary `laserCanopy_beams`, secondary bank-harmony `laserCanopyAlt_beams`, shared
+white-hot core `laserCanopy_core`, and colour-matched anamorphic starburst flares).
+The trusses share one downloaded geometry and material; their heights are fitted to
+the projector mounts. If loading fails the original procedural trusses remain, with
+a notice. Physical-headset appearance and cost are unmeasured.
+
+Six beat-locked architectural canopy patterns morph smoothly via exponential pose easing:
+`CATHEDRAL LATTICE` (`0`), `SILK WAVE` (`1`), `LOTUS CROWN` (`2`), `VORTEX TUNNEL` (`3`),
+`PRISM CASCADE` (`4`), and `AURORA VEIL` (`5`), plus `FOLLOW SHOW` (`-1`).
+`CANOPY COLOUR` cycles **FOLLOW LASER COLOUR** (`-1`), **TWO COLOURS: BANK HARMONY**
+(`-2`, alternating primary and partner hues across the five stage banks), and all nine
+palette colours; **MATCH ALL COLOURS** aligns the canopy with the rest of the rig.
+`ShowDirector` integrates composed canopy passages across Gashouder (`gashouderSilk`,
+`gashouderGarden`, `gashouderLotus`, `gashouderVortex`), Aesthetic (`aestheticCanopy`),
+and NOCTURNE (`canopySilk`, `canopyLotus`, `canopyVortex`). All settings sync across
+rooms via `ClubMultiplayer` and save/recall in `LightingPresets` (with older preset
+files migrating cleanly).
+
+Volumetric smoke interaction is bidirectional:
+- **3D world-space beam turbulence & aperture Tyndall cones:** Each canopy ribbon batch
+  (`GashouderCanopyRibbon` / `GashouderCanopyCoreRibbon`, with a segmented CPU fallback)
+  samples two counter-advected 3D world-space slices of 4-octave fractal club smoke
+  plus live per-ray `mediumDensity` from real fog-machine plumes and an aperture
+  back-scatter cone in the first ~4 m out of each galvo window. Turning `SMOKE` off
+  reduces the coherent beams to a faint residual trace (~14%) and disables the scatter veil.
+- **Ruled volumetric scatter veil (`laserCanopy_veil` / `laserCanopyAlt_veil`):** Two
+  single-draw dynamic ruled-surface fans bridge adjacent rays across banks `0/2/4` and
+  `1/3`, scrolling 4-octave fractal smoke clouds outward with grazing-angle Fresnel
+  caustics on curved folds and per-beam plume swell.
+- **3D plume, haze & aerosol speckle illumination:** All 55 canopy beams feed the 6 m
+  spatial air-beam index (with a rotating 3-frame stride in XR), illuminating rolling
+  `fogEmitter` plumes and `haze` in primary/harmony diode colours via coherent forward
+  Mie scattering (`g = 0.64`) with hue-true pre-ACES ceilings, while airborne `dustMotes`
+  twinkle with monochromatic laser speckle scintillation.
+
+The overhead/bridge ceiling lasers (`createLasers` / `updateLasers`) share the same
+dual-layer HDR optics (`laser_beams` diode halo + `laser_beams_core` white-hot core
+ribbon + instanced `laserApertureFlare` starbursts).
+
 ## Architectural basis
 
 The build uses the venue's published approximate 54 m diameter, 10 m outer ring,
@@ -255,6 +324,16 @@ Cue-owned roof/smoke metadata derives from the host's existing cue snapshots, ne
 a guest's local choice, and manual lighting restores the ordinary
 all-machine/wall-coupled controls.
 No light, mesh, render pass or particle capacity is added.
+Fog-machine plumes now lose their downward nozzle momentum near walking surfaces and
+roll above the floor instead of crossing the opaque depth plane. Low-lying smoke keeps
+a softened room-bounce contribution, and additive spot cones/pools no longer inherit
+scene-fog tinting. Moving-head floor pools are kept below the HDR exposure range of
+their airborne beams so ACES tone mapping cannot turn a red/crimson beam into a
+purple pool.
+
+The Gashouder conical roof binds the existing brushed-ceiling PBR maps, and the 200
+dancer layout plus room guests share an expanded one-draw contact-shadow buffer.
+Desktop upward views hide the local first-person torso before it enters the camera.
 
 Ordinary groove/ascent phrases do not run the strobe bank, moving-head
 shutters or flashing Warehouse picture. Explicit manual macros remain available.
@@ -274,9 +353,29 @@ desktop and emulated VR without increasing scene resource counts.
 Arbitrary music accuracy, perceived appearance and physical-headset cost remain
 unmeasured.
 
-The Gashouder stage laser sheets extend 64 m at a shallower 0.24 rad base pitch with
-gentler distance attenuation so the fans sweep deep across the 53.8 m hall and light
-distant haze motes. Moving-head lenses, cones and multi-beam prisms share three
+The two Gashouder laser-sheet projectors sit on side brackets attached to the outer
+canopy stands, beside the independent canopy projectors. Their 64 m fans sweep down
+through dancer height and back above the crowd, lighting haze along the same paths.
+Opaque dancers occlude the fans. A material shader also adds a narrow, coloured
+band where each fan intersects NPC surfaces, including GPU crowd batches.
+Each active projector also renders a 512-pixel depth map of the visible NPC
+geometry, using the same skinned or interpolated GPU animation as the main view.
+It shadows the fan and its haze layer per pixel. Smoke and dust use the same
+depth maps at particle centres, with readback at most eight times per second per
+projector. Babylon's WebGL readback is synchronous despite returning a promise.
+Their soft sprites and sampled updates make this an
+approximation, not continuous volumetric transport. Other scene geometry does
+not cast these shadows, and the surface band is not shadowed. Two extra
+projector passes and GPU readback can be expensive, especially with 200 dancers;
+their appearance, comfort and cost remain unmeasured on a physical headset.
+The projector targets exclude the desktop prepass and camera post-processing,
+temporarily clear `scene.prePassRenderer` and `scene.needsPreviousWorldMatrices`
+during readiness/render passes so shared caster materials cannot overwrite the
+main camera's object-based motion-blur history, and strip themselves from XR
+eye-camera `customRenderTargets` so VR neither duplicates nor disposes them.
+WebGL 2 is required; failures are reported and restore the unshadowed fan.
+Moving-head lenses,
+cones and multi-beam prisms share three
 thin-instanced batches (`spotlightLensBatch`, `spotBeamBatch`, `spotPrismBatch`).
 Their first populated frame refreshes the shader's colour attributes so desktop
 startup uses the same per-head tint and dimming as VR. Populated batches skip
@@ -287,8 +386,8 @@ High-poly circular roof and event trusses (`gashouderRadialRoofTrusses` and
 each eye frustum-culls unseen rear/side sectors without adding draw calls on
 low-poly shell meshes, and the ceiling LED grid uses its static thin-instance
 bounds rather than forcing unconditional selection.
-The sheet projectors slowly pan and tilt together: +/-0.075 rad of pitch and
-+/-0.12 rad of yaw on overlapping roughly 40-54 second sweeps at normal speed.
+The sheet projectors slowly pan and tilt together: +/-0.10 rad of pitch around
+0.12 rad downward and +/-0.12 rad of yaw on overlapping slow sweeps.
 Both motion choices retain movement on both axes; NOCTURNE's tuning is unchanged.
 The Gashouder light pools and halos retain their original individual meshes and
 materials, depth-write behaviour and brightness. Beam-driven particle lighting uses a conservative spatial
@@ -335,6 +434,14 @@ The DJ, remote guests, collisions, shadows and shared show are unchanged.
 `CrowdDance` still chooses each person's thirteen moves, timing, response and speed.
 Animations are baked incrementally on demand into half-float bone textures at their
 authored 20 Hz, interpolated every rendered frame, with 0.2 s move crossfades.
+The vertex shader advances each actor's independent phase and crossfade between
+CPU-authored clip/speed/phase anchors. CPU phases still integrate the exact scene
+delta and remain authoritative for choreography and near-body handoff. Speed
+corrections, snaps, clip changes and batch reordering upload fresh anchors; steady
+playback does not upload frame attributes every frame, even when roots turn.
+A 32-second clock rebase bounds shader precision without restarting animations.
+Continuously changing choreography speeds can still require an upload each frame.
+This keeps the existing two animation attributes and Ultra's motion-blur budget.
 The atlas budget is 48 MiB, released on disable, style replacement or disposal;
 unused ready sources retire as the camera/count changes. Preparation and errors
 are shown in the panel. Unsupported devices or incompatible geometry keep ordinary bodies and
@@ -345,7 +452,50 @@ The expensive 200-dancer browser regression is opt-in:
 `$env:VRCLUB_CROWD_STRESS='1'; npx playwright test gashouder-qa -g "experimental Gashouder dancer"`.
 
 The roof shell and event truss use merged static meshes; the animated strip display
-uses thin instances. These are implementation optimizations, not measured headset
+uses thin instances. On WebGL 2 with instancing, its five colour patterns now run in
+the existing material's vertex shader. Static instance metadata and three small
+uniforms replace ongoing 272-segment colour-buffer uploads; there is no new mesh,
+light, texture or render pass. The original CPU renderer remains the fallback on
+unsupported devices or shader failure; a failure reports the restoration explicitly.
+Beat timing, update cadence, fog, brightness trims, monochrome, Safe Mode and blackout
+are unchanged. This is automatic and separate from the opt-in GPU crowd experiment.
+
+Room bounce, air tint, eye adaptation and particle lighting still receive the exact
+pre-master roof mean, without GPU readback. Identical samples are grouped with their
+full multiplicity: the five modes evaluate 8, 8, 272, 137 and 12 CPU samples instead
+of 272 each. The retained `_gashouderLedColors` array belongs to the CPU fallback,
+not a live readback of GPU output. The real-WebGL regression compares all five
+patterns (including long-running clocks), safety/dimmer states and a planar mirror:
+the measured maximum difference was one 8-bit channel value, with identical CPU
+radiance. It also checks zero ongoing colour uploads, failure recovery and the
+full desktop/emulated-XR atmosphere path. Same-session synthetic update timings
+improved, but exclude normal frame pacing and do not establish headset speedup.
+
+Gashouder's ceiling-laser ribbons also expand in a vertex shader on WebGL 2 with
+instancing. One static three-segment ribbon and forty compact beam records replace
+CPU-built positions/colours. Aiming, analytic surface intersections, beam lengths,
+smoke-sampling directions, medium-density feedback and geometry-update cadence stay
+on the CPU. Width, forward scatter and attenuation retain the original formulas;
+billboarding uses the actual render-pass eye, including both XR eyes and mirrors.
+The existing profile texture, additive/depth behavior, diode colour, safety/master
+gates and beam count are unchanged. NOCTURNE and unsupported engines retain CPU
+ribbons; a shader failure reports and restores them explicitly.
+
+The real-WebGL comparison measured at most one 8-bit channel value of difference,
+including beam-axis views, dimming, Safe Mode and mirror output. Dynamic beam data
+fell from 13,440 to 1,280 bytes per forty-beam update (about 90% fewer bytes; still
+two uploads). A same-session synthetic loop measured approximately 0.086 ms/update
+for CPU ribbons and 0.015 ms for compact GPU records; this is not GPU timing or a
+headset frame-rate result. Tests also cover opaque occlusion, CPU restoration,
+unchanged smoke directions, both emulated XR eye uniforms and the crowd shader's
+clock/Ultra attribute budget on both casts.
+
+Surface pools retain their individual material/depth behavior. LED-wall pixels
+still feed CPU air lighting, particle lighting feeds beam density, and crowd
+speeds remain continuously phase-corrected. Those calculations have not been
+blindly moved to shaders or replaced with approximations.
+
+These are implementation optimizations, not measured headset
 performance claims. Software-renderer performance sweeps are useful only for relative
 regressions; they do not establish a Quest 3/3S crowd ceiling.
 The floor keeps its warehouse environment on all tiers; the separate fallback
@@ -369,10 +519,14 @@ Gashouder VR omits the secondary spotlight halo pass (relying on pipeline bloom 
 the 24 primary pools), bounds LED wall/ceiling XR uploads, applies peripheral fixed
 foveation, and uses 3D beam/sheet AABB early-outs plus a 4-frame rotating air-lighting
 sample across its eight overhead fog plumes while replaying eased light states on
-intervening frames. GPU background-dancer batches use bounded growing instance
-buffers, dirty-checked matrix/previous-frame uploads, detached carrier-skeleton no-ops, and
-conservative per-batch frustum culling. Current animation frames and crossfade reuse
-Babylon's VAT instance attribute; one additional attribute holds previous frames,
+intervening frames. When a light source or individual projector switches off,
+all particles are resampled on that frame so its cached illumination disappears
+without clearing other sources; moving beams retain their smooth release. That
+shutdown frame can cost more CPU and has not been measured on a physical headset.
+GPU background-dancer batches use bounded growing instance
+buffers, dirty-checked matrix/animation-anchor uploads, detached carrier-skeleton no-ops, and
+conservative per-batch frustum culling. Current clip/phase/speed anchors reuse
+Babylon's VAT instance attribute; one additional attribute holds the prior pose and blend start,
 keeping Ultra's motion-blur variants within the GPU's attribute budget.
 Reducing the dancer count disposes excess
 Gashouder dancer instances and releases their per-instance animation state so they

@@ -38,6 +38,8 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             // Legacy update method; final brightness is applied in _applyLedLevel().
             this.updateLEDWall(time, audioData);
         } else if (this.ledPanels && this.ledPanels.length > 0 && !this.ledWallActive) {
+            this._ledFade = 0;
+            this._ledFadeT = undefined;
             if (this._ledFlushedBlack && !activeChanged) return;
             // LED Wall is OFF — drive every panel to true black, not just paused.
             // Written through each panel's own buffer rather than a shared cached
@@ -187,12 +189,26 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         }
 
         const batch = this.laserBeamBatch;
+        const coreBatch = this.laserCoreBatch;
         if (!this.lasers || !batch) return;
+        if (batch.gpu?.error) this._restoreLaserBeamCPU(batch, batch.gpu.error);
+        if (coreBatch?.gpu?.error) this._restoreLaserBeamCPU(coreBatch, coreBatch.gpu.error);
         const color = this._laserColor();
+        let coreColor = null;
+        if (coreBatch && color) {
+            coreColor = this._laserCoreColorBuf || (this._laserCoreColorBuf = new BABYLON.Color3(1, 1, 1));
+            coreColor.set(0.68 + 0.32 * color.r, 0.68 + 0.32 * color.g, 0.68 + 0.32 * color.b);
+        }
 
         if (!this.lasersActive || master <= 0.001) {
             this._laserGeometryReady = false;
             if (batch.mesh.isEnabled()) batch.mesh.setEnabled(false);
+            if (coreBatch?.mesh?.isEnabled()) coreBatch.mesh.setEnabled(false);
+            if (this._laserFlares) {
+                for (const flare of this._laserFlares) {
+                    if (flare.isEnabled()) flare.setEnabled(false);
+                }
+            }
             for (const laser of this.lasers) {
                 if (laser.emitterMat) laser.emitterMat.emissiveColor = this.cachedColors.black;
             }
@@ -210,6 +226,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const scatter = 0.35 + 0.65 * haze;
         const venueLaserGain = this.gashouderLighting ? 1.3 : 1;
         const base = 0.6 * scatter * venueLaserGain * master * (1 + kick * 0.5) * (this.isInVRMode ? 1.15 : 1);
+        const coreBase = 0.56 * base;
 
         const angularSpeed = this.laserSpeed || 1.0;
         for (const laser of this.lasers) {
@@ -225,6 +242,13 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             this._laserGeometryClock = (this._laserGeometryClock || 0) + dt;
             if (this._laserGeometryClock < 1 / updateHz) {
                 batch.material.emissiveColor.copyFrom(color);
+                if (coreBatch && coreColor) coreBatch.material.emissiveColor.copyFrom(coreColor);
+                if (this._laserFlareMat && color) {
+                    const fBuf = this._laserFlareColorBuf || (this._laserFlareColorBuf = new BABYLON.Color3());
+                    const fGain = Math.min(this.photosensitiveSafeMode ? 0.72 : 1.3, (0.68 + kick * 0.32) * master);
+                    fBuf.set((0.36 + 0.64 * color.r) * fGain, (0.36 + 0.64 * color.g) * fGain, (0.36 + 0.64 * color.b) * fGain);
+                    this._laserFlareMat.emissiveColor.copyFrom(fBuf);
+                }
                 for (const laser of this.lasers) {
                     if (laser.emitterMat) {
                         if (!laser._emitterEmissiveBuf) laser._emitterEmissiveBuf = new BABYLON.Color3(0, 0, 0);
@@ -256,10 +280,17 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 this._intersectRoomInterior(o.x, o.y, o.z, dir.x, dir.y, dir.z, hit);
                 beam.length = hit.t;
                 const index = Number.isInteger(beam.slot) ? beam.slot : slot;
-                this._writeLaserBeamQuad(batch, index, o, dir, hit, camPos, pixelAngle, base, beam.mediumDensity || 0);
+                const medium = beam.mediumDensity || 0;
+                this._writeLaserBeamQuad(batch, index, o, dir, hit, camPos, pixelAngle, base, medium);
+                if (coreBatch) {
+                    this._writeLaserBeamQuad(coreBatch, index, o, dir, hit, camPos, pixelAngle * 0.42, coreBase, medium * 0.65);
+                }
                 slot++;
             }
 
+            if (this._laserFlares?.[i] && !this._laserFlares[i].isEnabled()) {
+                this._laserFlares[i].setEnabled(true);
+            }
             if (laser.emitterMat) {
                 if (!laser._emitterEmissiveBuf) laser._emitterEmissiveBuf = new BABYLON.Color3(0, 0, 0);
                 color.scaleToRef(3 * master, laser._emitterEmissiveBuf);
@@ -267,11 +298,446 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             }
         }
 
-        batch.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, batch.positions);
-        batch.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, batch.colors);
+        if (batch.gpu) {
+            batch.gpu.base = base;
+            batch.gpu.pixelAngle = pixelAngle;
+            batch.mesh.thinInstanceBufferUpdated('gashouderLaserOrigin');
+            batch.mesh.thinInstanceBufferUpdated('gashouderLaserDirection');
+        } else {
+            batch.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, batch.positions);
+            batch.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, batch.colors);
+        }
         batch.material.emissiveColor.copyFrom(color);
+
+        if (coreBatch && coreColor) {
+            if (coreBatch.gpu) {
+                coreBatch.gpu.base = coreBase;
+                coreBatch.gpu.pixelAngle = pixelAngle * 0.42;
+                coreBatch.mesh.thinInstanceBufferUpdated('gashouderLaserOrigin');
+                coreBatch.mesh.thinInstanceBufferUpdated('gashouderLaserDirection');
+            } else {
+                coreBatch.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, coreBatch.positions);
+                coreBatch.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, coreBatch.colors);
+            }
+            coreBatch.material.emissiveColor.copyFrom(coreColor);
+            if (!coreBatch.mesh.isEnabled()) coreBatch.mesh.setEnabled(true);
+        }
+
+        if (this._laserFlareMat && color) {
+            const fBuf = this._laserFlareColorBuf || (this._laserFlareColorBuf = new BABYLON.Color3());
+            const fGain = Math.min(this.photosensitiveSafeMode ? 0.72 : 1.3, (0.68 + kick * 0.32) * master);
+            fBuf.set((0.36 + 0.64 * color.r) * fGain, (0.36 + 0.64 * color.g) * fGain, (0.36 + 0.64 * color.b) * fGain);
+            this._laserFlareMat.emissiveColor.copyFrom(fBuf);
+        }
+
         this._laserGeometryReady = true;
         if (!batch.mesh.isEnabled()) batch.mesh.setEnabled(true);
+    }
+
+    /**
+     * Stage-mounted totem laser banks firing shallow crisscrossing multi-beam fans
+     * + white-hot core ribbons + dynamic aperture starbursts overhead across the crowd.
+     *
+     * Six authored architectural patterns (0..5), clocked to the room's beat grid with
+     * smooth exponential pose easing so pattern switches morph organically through haze:
+     *   0 CATHEDRAL LATTICE  interlaced counter-sweeping diamond ceiling vault
+     *   1 SILK WAVE          travelling sinusoidal ribbon undulating across all 5 banks
+     *   2 LOTUS CROWN        8-bar radial blossom opening from gothic spires to a 150° crown
+     *   3 VORTEX TUNNEL      counter-rotating twisted cylinder around the arena axis
+     *   4 PRISM CASCADE      staggered bank-by-bank musical fan swell on the beat grid
+     *   5 AURORA VEIL        ultra-wide sculpted gossamer ceiling with micro-ripples
+     */
+    updateLaserCanopy(ctx) {
+        const master = (this.masterIntensity == null ? 1 : Math.min(1, Math.max(0, this.masterIntensity))) *
+            (Number.isFinite(this.laserBrightness) ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.laserBrightness)) : 1);
+        const stageHw = this._laserCanopyStageHardware;
+        if (!this.laserCanopyActive || master <= 0.001) {
+            if (stageHw?.emitterMat) stageHw.emitterMat.emissiveColor.set(0, 0, 0);
+            const existing = this._laserCanopy;
+            if (existing) {
+                if (existing.batch.mesh.isEnabled()) existing.batch.mesh.setEnabled(false);
+                if (existing.altBatch?.mesh?.isEnabled()) existing.altBatch.mesh.setEnabled(false);
+                if (existing.coreBatch.mesh.isEnabled()) existing.coreBatch.mesh.setEnabled(false);
+                if (existing.veil?.mesh?.isEnabled()) existing.veil.mesh.setEnabled(false);
+                if (existing.altVeil?.mesh?.isEnabled()) existing.altVeil.mesh.setEnabled(false);
+                for (const flare of existing.flares) {
+                    if (flare.isEnabled()) flare.setEnabled(false);
+                }
+            }
+            return;
+        }
+        if (typeof this._createLaserCanopy !== 'function') return;
+        const canopy = this._createLaserCanopy();
+        for (const b of [canopy.batch, canopy.altBatch, canopy.coreBatch]) {
+            if (b?.gpu?.error) this._restoreLaserBeamCPU(b, b.gpu.error);
+        }
+
+        const baseColor = typeof this._laserCanopyColor === 'function' ? this._laserCanopyColor() : null;
+        const altColor = typeof this._laserCanopySecondaryColor === 'function' ? this._laserCanopySecondaryColor() : baseColor;
+        if (baseColor) {
+            canopy.haloColor.copyFrom(baseColor);
+            canopy.flareColor.set(0.38 + 0.62 * baseColor.r, 0.38 + 0.62 * baseColor.g, 0.38 + 0.62 * baseColor.b);
+        }
+        if (altColor) {
+            canopy.altHaloColor.copyFrom(altColor);
+            canopy.altFlareColor.set(0.38 + 0.62 * altColor.r, 0.38 + 0.62 * altColor.g, 0.38 + 0.62 * altColor.b);
+        }
+        if (baseColor && altColor) {
+            const mr = (baseColor.r + altColor.r) * 0.5;
+            const mg = (baseColor.g + altColor.g) * 0.5;
+            const mb = (baseColor.b + altColor.b) * 0.5;
+            canopy.coreColor.set(0.70 + 0.30 * mr, 0.70 + 0.30 * mg, 0.70 + 0.30 * mb);
+        }
+
+        const dt = ctx.dt ?? (ctx.dtScale || 1) / 60;
+        const speed = Math.min(1.6, Math.max(0.2, this.laserSpeed || 1));
+        canopy.clock += dt * speed;
+        canopy.smokeClock = (canopy.smokeClock || 0) + dt * (0.68 + 0.32 * speed);
+        const timeSec = Number.isFinite(ctx.time) ? ctx.time : canopy.clock;
+        const beat = typeof this.spotRigBeat === 'function' ? this.spotRigBeat(timeSec) : canopy.clock * 2;
+
+        // Resolve pattern: manual choice (0..5) wins; -1 follows ShowDirector look's canopyMode or cycles gracefully every 8 bars.
+        const manualPat = this.laserCanopyPattern ?? -1;
+        const showLook = this.showDirector?.isDriving?.() ? this.showDirector.looks?.[this.showDirector._cue?.look] : null;
+        const pattern = manualPat >= 0 && manualPat <= 5
+            ? manualPat
+            : Number.isInteger(showLook?.canopyMode)
+                ? showLook.canopyMode
+                : Math.floor(((beat / 32) % 6 + 6) % 6);
+        canopy.activePattern = pattern;
+
+        const view = this._laserView();
+        const camPos = view.cam;
+        const pixelAngle = view.pixelAngle;
+        const smokeNow = Number.isFinite(this._smokeLevel)
+            ? Math.max(0, Math.min(1, this._smokeLevel))
+            : (this.smokeActive === false ? 0 : 1);
+        const immersion = Number.isFinite(this._smokeImmersion)
+            ? Math.max(0, Math.min(1, this._smokeImmersion))
+            : 0;
+        const fogSetting = Math.min(1.38, Math.max(0.28, (this.fogIntensity == null ? 1 : this.fogIntensity) / 1.35));
+        const haze = fogSetting * smokeNow;
+        const kick = this.photosensitiveSafeMode ? 0 : (this.kickPulse || 0);
+        // Coherent beams require airborne aerosol to scatter: faint (~14%) trace when smoke is off,
+        // surging with club haze and fog-machine immersion bursts.
+        const scatter = 0.14 + 0.90 * Math.min(1.22, haze + immersion * 0.30);
+        const coreScatter = 0.24 + 0.78 * Math.min(1.16, haze + immersion * 0.22);
+        const haloBase = 0.92 * scatter * master * (1 + kick * 0.32) * (this.isInVRMode ? 1.12 : 1);
+        const coreBase = 0.64 * coreScatter * master * (1 + kick * 0.26) * (this.isInVRMode ? 1.08 : 1);
+
+        const dir = this.vecPool.laserDir;
+        const hit = canopy.batch.hit;
+        const phase = canopy.clock;
+        const gashouder = Boolean(this.gashouderLighting);
+        const minPitch = gashouder ? -0.012 : -0.018; // strictly overhead across the whole dancefloor
+        const poseEase = 1 - Math.exp(-dt * 4.5);
+
+        const bankFlareLevels = this._canopyFlareScratch || (this._canopyFlareScratch = new Float32Array(8));
+
+        for (let bi = 0; bi < canopy.banks.length; bi++) {
+            const bank = canopy.banks[bi];
+            const o = bank.originPos;
+            const nx = bank.normX; // -1 .. +1 across stage
+            const count = bank.beams.length;
+            let bankEnergySum = 0;
+
+            for (let k = 0; k < count; k++) {
+                const beam = bank.beams[k];
+                const u = count > 1 ? (k / (count - 1)) * 2 - 1 : 0; // -1 .. +1 across fan
+                let targetYaw = 0;
+                let targetPitch = gashouder ? 0.048 : 0.038;
+                let targetGain = 1.0;
+
+                if (pattern === 0) {
+                    // 0: CATHEDRAL LATTICE — counter-sweeping gothic diamond vault
+                    const altSign = bank.isAlt ? -1 : 1;
+                    const pan = -nx * 0.28 + Math.sin(beat * Math.PI / 16 + bi * 0.85) * 0.12 * altSign;
+                    const spread = 0.68 + 0.14 * Math.sin(beat * Math.PI / 12 + altSign * 0.8);
+                    targetYaw = pan + u * spread;
+                    const arch = (1 - u * u) * 0.065;
+                    targetPitch = (gashouder ? 0.025 : 0.018) + arch +
+                        0.028 * Math.cos(beat * Math.PI / 8 + bi * 0.9 + u * 1.4);
+                    targetGain = 0.82 + 0.26 * (1 - 0.35 * Math.abs(u));
+                } else if (pattern === 1) {
+                    // 1: SILK WAVE — continuous liquid ribbon undulating across stage & fan rays
+                    const spatialX = nx * 1.4 + u * 0.95;
+                    const wave1 = Math.sin(beat * Math.PI / 4 - spatialX * 1.65);
+                    const wave2 = Math.cos(beat * Math.PI / 8 + spatialX * 0.9);
+                    targetYaw = -nx * 0.18 + u * 0.62 + wave2 * 0.075;
+                    targetPitch = (gashouder ? 0.058 : 0.046) + wave1 * 0.052 + wave2 * 0.022;
+                    targetGain = 0.72 + 0.38 * (0.5 + 0.5 * wave1);
+                } else if (pattern === 2) {
+                    // 2: LOTUS CROWN — 8-bar blossom opening from tight vertical spires into a 150° cathedral crown
+                    const barCycle = ((beat % 32) + 32) % 32;
+                    const open = 0.5 - 0.5 * Math.cos(barCycle * Math.PI / 16); // smooth 0 -> 1 -> 0 over 8 bars
+                    const spread = 0.09 + 0.78 * open;
+                    const pan = -nx * (0.34 - 0.14 * open);
+                    targetYaw = pan + u * spread;
+                    const spireLift = (1 - open) * (0.14 - 0.04 * Math.abs(u));
+                    const petalCurve = open * (0.048 * Math.cos(u * Math.PI * 0.85) + 0.022);
+                    targetPitch = (gashouder ? 0.022 : 0.015) + spireLift + petalCurve;
+                    targetGain = 0.78 + 0.32 * (1 - 0.45 * Math.abs(u) * (1 - open));
+                } else if (pattern === 3) {
+                    // 3: VORTEX TUNNEL — 3D twisted hyperboloid tunnel enveloping the arena axis
+                    const ringTheta = u * Math.PI * 0.88 + phase * (bank.isAlt ? -0.52 : 0.52) + bi * 0.62;
+                    const radiusYaw = 0.46 + 0.14 * Math.sin(beat * Math.PI / 8 + bi);
+                    const radiusPitch = 0.068 + 0.018 * Math.cos(beat * Math.PI / 8);
+                    // Aim every bank toward the central arena spine (0, ~4.8m, +6m) so the rings interlock into one tunnel
+                    const spineYaw = Math.atan2(-o.x, 26);
+                    targetYaw = spineYaw + Math.sin(ringTheta) * radiusYaw;
+                    targetPitch = (gashouder ? 0.068 : 0.055) + Math.cos(ringTheta) * radiusPitch;
+                    targetGain = 0.76 + 0.34 * (0.5 + 0.5 * Math.cos(ringTheta));
+                } else if (pattern === 4) {
+                    // 4: PRISM CASCADE — musical harp sweep travelling bank-by-bank and ray-by-ray on the beat grid
+                    const chasePhase = ((beat * 0.5 - bi * 0.42 - (u + 1) * 0.32) % 2.5 + 2.5) % 2.5;
+                    const swell = Math.exp(-Math.pow((chasePhase - 0.65) / 0.52, 2));
+                    targetYaw = -nx * 0.22 + u * (0.54 + 0.24 * swell);
+                    targetPitch = (gashouder ? 0.026 : 0.020) + 0.085 * swell + 0.018 * (1 - u * u);
+                    targetGain = 0.34 + 0.86 * swell;
+                } else {
+                    // 5: AURORA VEIL — ultra-wide gossamer sky canopy with delicate interference ripples
+                    const shimmer = Math.sin(phase * 0.85 + k * 0.72 + bi * 1.3);
+                    const slowDrift = Math.sin(phase * 0.28 + nx * 1.5);
+                    targetYaw = -nx * 0.12 + u * 0.84 + shimmer * 0.028;
+                    targetPitch = (gashouder ? 0.036 : 0.028) + 0.024 * slowDrift + 0.018 * shimmer + 0.015 * (1 - u * u);
+                    targetGain = 0.64 + 0.38 * (0.5 + 0.5 * Math.cos(k * 0.9 - phase * 1.1 + bi));
+                }
+
+                if (targetPitch < minPitch) targetPitch = minPitch;
+
+                if (beam._yaw === null) {
+                    beam._yaw = targetYaw;
+                    beam._pitch = targetPitch;
+                    beam._gain = targetGain;
+                } else {
+                    beam._yaw += (targetYaw - beam._yaw) * poseEase;
+                    beam._pitch += (targetPitch - beam._pitch) * poseEase;
+                    beam._gain += (targetGain - beam._gain) * poseEase;
+                }
+
+                const cosP = Math.cos(beam._pitch);
+                dir.set(Math.sin(beam._yaw) * cosP, Math.sin(beam._pitch), Math.cos(beam._yaw) * cosP).normalize();
+
+                beam._airDirX = dir.x;
+                beam._airDirY = dir.y;
+                beam._airDirZ = dir.z;
+                this._intersectRoomInterior(o.x, o.y, o.z, dir.x, dir.y, dir.z, hit);
+                beam.length = hit.t;
+
+                const medium = beam.mediumDensity == null ? 0.22 * smokeNow : beam.mediumDensity;
+                const g = beam._gain;
+                bankEnergySum += g;
+                const targetBatch = beam.isAlt ? canopy.altBatch : canopy.batch;
+                this._writeCanopyBeamQuad(targetBatch, beam.slot, o, dir, hit, camPos, pixelAngle,
+                    haloBase * g, medium, canopy.smokeClock, smokeNow, false);
+                this._writeCanopyBeamQuad(canopy.coreBatch, beam.coreSlot, o, dir, hit, camPos, pixelAngle * 0.40,
+                    coreBase * g, medium * 0.65, canopy.smokeClock, smokeNow, true);
+            }
+
+            bankFlareLevels[bi] = count > 0 ? bankEnergySum / count : 1;
+            const flare = canopy.flares[bi];
+            if (flare && !flare.isEnabled()) flare.setEnabled(true);
+        }
+
+        const apertureScale = smokeNow * (0.65 + 0.55 * fogSetting + 0.38 * immersion);
+        for (const [b, level, angleScale, tint] of [
+            [canopy.batch, haloBase, pixelAngle, canopy.haloColor],
+            [canopy.altBatch, haloBase, pixelAngle, canopy.altHaloColor],
+            [canopy.coreBatch, coreBase, pixelAngle * 0.40, canopy.coreColor]
+        ]) {
+            if (!b) continue;
+            if (b.gpu) {
+                b.gpu.base = level;
+                b.gpu.pixelAngle = angleScale;
+                b.gpu.smokeClock = canopy.smokeClock;
+                b.gpu.smokeContrast = b.isCore
+                    ? Math.min(0.84, 0.16 + 0.68 * smokeNow)
+                    : Math.min(0.98, 0.20 + 0.78 * smokeNow);
+                b.gpu.smokeFloor = b.isCore ? 0.28 : 0.12;
+                b.gpu.apertureBloom = (b.isCore ? 0.42 : 1.15) * apertureScale;
+                b.mesh.thinInstanceBufferUpdated('gashouderLaserOrigin');
+                b.mesh.thinInstanceBufferUpdated('gashouderLaserDirection');
+            } else {
+                b.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, b.positions);
+                b.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, b.colors);
+            }
+            b.material.emissiveColor.copyFrom(tint);
+            if (!b.mesh.isEnabled()) b.mesh.setEnabled(true);
+        }
+
+        this._updateLaserCanopyVeil(canopy, smokeNow, fogSetting, immersion, master, kick, gashouder);
+
+        const flareSmokeBoost = 0.78 + 0.34 * smokeNow + 0.16 * immersion;
+        const priMean = (bankFlareLevels[0] + bankFlareLevels[2] + bankFlareLevels[4]) / 3;
+        const altMean = (bankFlareLevels[1] + bankFlareLevels[3]) / 2;
+        const flareCap = this.photosensitiveSafeMode ? 0.75 : 1.48;
+        canopy.flareColor.scaleToRef(
+            Math.min(flareCap, (0.62 + kick * 0.34) * flareSmokeBoost * master * priMean),
+            canopy.flareMat.emissiveColor
+        );
+        canopy.altFlareColor.scaleToRef(
+            Math.min(flareCap, (0.62 + kick * 0.34) * flareSmokeBoost * master * altMean),
+            canopy.altFlareMat.emissiveColor
+        );
+        const hw = this._laserCanopyStageHardware;
+        if (hw?.emitterMat) {
+            canopy.haloColor.scaleToRef(Math.min(3.2, 2.4 * master), hw.lensColorBuf);
+            hw.emitterMat.emissiveColor.copyFrom(hw.lensColorBuf);
+        }
+    }
+
+    /** Write one canopy beam into GPU thin-instance buffers or segmented volumetric-smoke CPU ribbons. */
+    _writeCanopyBeamQuad(batch, slot, o, d, hit, cam, pixelAngle, base, medium, smokeClock, smokeNow, isCore) {
+        if (batch.gpu) {
+            const i = slot * 4, origins = batch.gpu.origins, directions = batch.gpu.directions;
+            origins[i] = o.x; origins[i + 1] = o.y; origins[i + 2] = o.z; origins[i + 3] = hit.t;
+            directions[i] = d.x; directions[i + 1] = d.y; directions[i + 2] = d.z; directions[i + 3] = medium;
+            return;
+        }
+        const L = hit.t;
+        const P = batch.positions, C = batch.colors;
+        const segments = batch.segments || 1;
+        const atten = this.gashouderLighting ? 0.010 : 0.018;
+        const clampedMed = Math.max(0, Math.min(2.5, medium));
+        const plumeScatter = 1 + clampedMed * (isCore ? 0.42 : 0.88);
+        const st = smokeClock || 0;
+        const evalSmoke = (wx, wy, wz, dist) => {
+            if (smokeNow <= 0.01) return 1;
+            const sx = wx * 0.25 + st * 0.15;
+            const sy = wy * 0.34 - st * 0.24;
+            const sz = wz * 0.21 - st * 0.30;
+            const f1 = 0.5 + 0.5 * Math.sin(sx * 1.7 + Math.sin(sz * 1.35 + sy * 1.5));
+            const f2 = 0.5 + 0.5 * Math.sin((sz * 2.35 + st * 0.22) * 1.6 + Math.cos((sx * 2.35 - st * 0.28) * 1.8));
+            const cloud = f1 * 0.58 + f2 * 0.42;
+            const t = Math.max(0, Math.min(1, (cloud - 0.22) / 0.64));
+            const wisp = t * t * (3 - 2 * t);
+            const knot = wisp * (0.42 + (isCore ? 0.75 : 1.40) * wisp);
+            const aperture = 1 + (isCore ? 0.30 : 0.85) * smokeNow * Math.exp(-dist * 0.32) * (0.5 + 0.7 * wisp);
+            const contrast = isCore ? 0.55 * smokeNow : 0.85 * smokeNow;
+            const floor = isCore ? 0.54 : 0.22;
+            return (1 + ((floor + knot) - 1) * contrast) * aperture;
+        };
+        for (let segment = 0; segment < segments; segment++) {
+            const t0 = segment / segments, t1 = (segment + 1) / segments;
+            const l0 = L * t0, l1 = L * t1;
+            const p = (slot * segments + segment) * 12;
+            const c = (slot * segments + segment) * 16;
+            const x0 = o.x + d.x * l0, y0 = o.y + d.y * l0, z0 = o.z + d.z * l0;
+            const x1 = o.x + d.x * l1, y1 = o.y + d.y * l1, z1 = o.z + d.z * l1;
+            const core0 = (0.004 + 0.0015 * l0) * 8;
+            const core1 = (0.004 + 0.0015 * l1) * 8;
+            const a0 = base * plumeScatter * Math.exp(-clampedMed * 0.16 * t0 - atten * l0) * evalSmoke(x0, y0, z0, l0);
+            const a1 = base * plumeScatter * Math.exp(-clampedMed * 0.16 * t1 - atten * l1) * evalSmoke(x1, y1, z1, l1);
+            this._writeLaserBeamEnd(P, C, p, c, 0, 1, x0, y0, z0, d, core0, a0, cam, pixelAngle);
+            this._writeLaserBeamEnd(P, C, p, c, 3, 2, x1, y1, z1, d, core1, a1, cam, pixelAngle);
+        }
+    }
+
+    /**
+     * Ruled volumetric smoke-scatter veil bridging adjacent rays of each canopy bank.
+     * Invisible in clear air; materialises with club smoke, scrolling 4-octave fractal smoke clouds,
+     * grazing-angle Fresnel folds, aperture Tyndall concentration, and live per-ray plume swell.
+     */
+    _updateLaserCanopyVeil(canopy, smokeNow, fogSetting, immersion, master, kick, gashouder) {
+        const veil = canopy.veil;
+        const altVeil = canopy.altVeil;
+        if (!veil && !altVeil) return;
+        if (smokeNow <= 0.015) {
+            if (veil?.mesh.isEnabled()) veil.mesh.setEnabled(false);
+            if (altVeil?.mesh.isEnabled()) altVeil.mesh.setEnabled(false);
+            return;
+        }
+        if (canopy.veilNoiseTex) {
+            const sc = canopy.smokeClock || 0;
+            canopy.veilNoiseTex.vOffset = -sc * 0.058;
+            canopy.veilNoiseTex.uOffset = sc * 0.015 + 0.038 * Math.sin(sc * 0.27);
+        }
+
+        const veilAlpha = Math.min(
+            0.38,
+            (gashouder ? 0.26 : 0.22) * smokeNow *
+            (0.45 + 0.55 * fogSetting + 0.42 * immersion) *
+            master * (1 + kick * 0.18)
+        );
+
+        for (let bi = 0; bi < canopy.banks.length; bi++) {
+            const bank = canopy.banks[bi];
+            const target = bank.isAlt ? altVeil : veil;
+            if (!target) continue;
+            const P = target.positions;
+            const N = target.normals;
+            const C = target.colors;
+            const rings = target.rings;
+            const ringFracs = target.ringFracs;
+            const beams = bank.beams;
+            const count = beams.length;
+            const vBase = bank.veilBankIndex * target.vertsPerBank;
+            const ox = bank.originPos.x, oy = bank.originPos.y, oz = bank.originPos.z;
+
+            for (let k = 0; k < count; k++) {
+                const beam = beams[k];
+                const prev = beams[k > 0 ? k - 1 : 0];
+                const next = beams[k < count - 1 ? k + 1 : count - 1];
+                const dx = beam._airDirX, dy = beam._airDirY, dz = beam._airDirZ;
+                // Surface normal = cross(acrossFan, alongRay) for smooth grazing-angle Fresnel folds
+                const tx = next._airDirX - prev._airDirX;
+                const ty = next._airDirY - prev._airDirY;
+                const tz = next._airDirZ - prev._airDirZ;
+                let nx = ty * dz - tz * dy;
+                let ny = tz * dx - tx * dz;
+                let nz = tx * dy - ty * dx;
+                const nLen = Math.hypot(nx, ny, nz);
+                if (nLen > 1e-5) {
+                    nx /= nLen; ny /= nLen; nz /= nLen;
+                } else {
+                    nx = 0; ny = 1; nz = 0;
+                }
+
+                const u = count > 1 ? (k / (count - 1)) * 2 - 1 : 0;
+                const u2 = u * u;
+                const edgeBoost = 0.76 + 0.32 * u2 * u2 * u2;
+                const med = beam.mediumDensity == null ? 0.22 * smokeNow : Math.max(0, Math.min(2.2, beam.mediumDensity));
+                const plumeSwell = 1 + 0.78 * med;
+                const rayLen = beam.length || 30;
+                const gain = beam._gain ?? 1;
+                const slitX = ox + u * 0.075;
+
+                for (let r = 0; r < rings; r++) {
+                    const rf = ringFracs[r];
+                    const dist = rayLen * rf;
+                    const vi = vBase + r * count + k;
+                    const pi = vi * 3;
+                    const ci = vi * 4;
+                    if (r === 0) {
+                        P[pi] = slitX;
+                        P[pi + 1] = oy;
+                        P[pi + 2] = oz;
+                    } else {
+                        P[pi] = ox + dx * dist;
+                        P[pi + 1] = oy + dy * dist;
+                        P[pi + 2] = oz + dz * dist;
+                    }
+                    N[pi] = nx;
+                    N[pi + 1] = ny;
+                    N[pi + 2] = nz;
+                    const falloff = r === 0
+                        ? 0.92
+                        : Math.min(1, Math.pow(5.2 / Math.max(dist, 1.1), 0.38)) *
+                          Math.exp(-(gashouder ? 0.0085 : 0.014) * dist - med * 0.10 * rf);
+                    C[ci + 3] = Math.min(1, falloff * edgeBoost * gain * plumeSwell);
+                }
+            }
+        }
+
+        for (const [v, tint] of [[veil, canopy.haloColor], [altVeil, canopy.altHaloColor]]) {
+            if (!v) continue;
+            v.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, v.positions);
+            v.mesh.updateVerticesData(BABYLON.VertexBuffer.NormalKind, v.normals);
+            v.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, v.colors);
+            v.material.emissiveColor.copyFrom(tint);
+            v.material.alpha = veilAlpha;
+            if (!v.mesh.isEnabled()) v.mesh.setEnabled(true);
+        }
     }
 
     /** Beam direction for one beam of a projector (writes `out`). */
@@ -317,6 +783,12 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
 
     /** Write one clipped beam ribbon into the batch buffers. Allocates nothing. */
     _writeLaserBeamQuad(batch, slot, o, d, hit, cam, pixelAngle, base, medium = 0) {
+        if (batch.gpu) {
+            const i = slot * 4, origins = batch.gpu.origins, directions = batch.gpu.directions;
+            origins[i] = o.x; origins[i + 1] = o.y; origins[i + 2] = o.z; origins[i + 3] = hit.t;
+            directions[i] = d.x; directions[i + 1] = d.y; directions[i + 2] = d.z; directions[i + 3] = medium;
+            return;
+        }
         const L = hit.t;
         const P = batch.positions, C = batch.colors;
         const segments = batch.segments || 1;
@@ -495,7 +967,11 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const step = this._spotSequenceStep(time, bpm, rate * stride, spot._rigBeat, sequence);
         // Bring in opposite pairs first, then fill the gaps across the ring.
         const groups = this.gashouderLighting ? (this.showDirector?.immersionGatherGroups ?? 6) : 6;
-        const on = this[spot._rigKeys[0]] !== false &&
+        const canopyMute = this.laserCanopyActive && this.gashouderLighting &&
+            (spot.rigRole === 'stage'
+                ? Math.abs(spot.basePos?.x || 0) < 3.5
+                : Math.abs(spot.basePos?.x || 0) < 11.5);
+        const on = !canopyMute && this[spot._rigKeys[0]] !== false &&
             (groups === 6 || (head % 3) * 2 + Math.floor(head / 3) < groups) &&
             VRClubAnimationFixtures.spotSequenceTarget(sequence, head, step);
         const target = on ? (sequence && this.photosensitiveSafeMode ? 0.45 : 1) : 0;
@@ -948,6 +1424,23 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const rz = -Math.cos(angle);
         const tx = Math.cos(angle);
         const tz = -Math.sin(angle);
+
+        if (this.laserCanopyActive) {
+            const phase = (motionPhase ?? globalPhase * speedMultiplier * audioSpeedMultiplier) * 0.35;
+            if (role === 'stage') {
+                // Flanking stage cones fan outward on the left/right wings like warm festival washes
+                const xPos = spot?.basePos?.x || 0;
+                const wing = Math.sign(xPos || 1);
+                out.x = wing * (0.52 + 0.10 * Math.sin(phase + i * 0.7));
+                out.z = 0.76 + 0.12 * Math.cos(phase * 0.8 + i * 0.5);
+                return out;
+            }
+            // Outer-ring perimeter framing cones angle gently down around the wings without cluttering the green canopy core
+            const wingFactor = Math.abs(Math.sin(angle));
+            out.x = rx * (0.30 + 0.14 * wingFactor) + tx * 0.14 * Math.sin(phase * 0.6 + angle);
+            out.z = rz * (0.30 + 0.14 * wingFactor) + tz * 0.14 * Math.sin(phase * 0.6 + angle);
+            return out;
+        }
 
         if (role === 'stage') {
             const side = (spot?.basePos?.x || 0) < 0 ? 1 : -1;
@@ -1856,13 +2349,14 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 // Make pool clearly visible on the surface
                 // Wall hits get boosted brightness since wall materials are darker
                 const surfaceBrightnessBoost = (hitSurface === 'floor') ? 1.0 : 1.6;
-                const poolBrightness = 3.4 * physicsIntensity * shimmer * surfaceBrightnessBoost;
+                const poolLimit = hitSurface === 'floor' ? 1.25 : 1.5;
+                const poolBrightness = Math.min(poolLimit, 2.2 * physicsIntensity * shimmer * surfaceBrightnessBoost);
                 if (spot.poolMat) {
                     if (!spot._poolEmisBuf) spot._poolEmisBuf = new BABYLON.Color3(0, 0, 0);
-                    spotColor.scaleToRef(poolBrightness, spot._poolEmisBuf);
+                    VRClubAnimationFixtures._scaleHueTruePoolColor(spotColor, poolBrightness, spot._poolEmisBuf);
                     spot.poolMat.emissiveColor = spot._poolEmisBuf;
                     // Higher alpha on walls for better visibility against dark surfaces
-                    const basePoolAlpha = (hitSurface === 'floor') ? 0.8 : 0.95;
+                    const basePoolAlpha = (hitSurface === 'floor') ? 0.85 : 0.95;
                     spot.poolMat.alpha = basePoolAlpha * Math.min(1.0, physicsIntensity);
                 }
                 
@@ -2078,14 +2572,38 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             if (spot.poolGlowMat) {
                 // HYPERREALISTIC: Wall scatter is warmer/brighter (Lambertian diffuse scatter)
                 const wallScatterBoost = (hitSurface === 'floor') ? 1.0 : 1.4;
-                const glowBrightness = 0.95 * physicsIntensity * shimmer * wallScatterBoost;
+                const glowLimit = hitSurface === 'floor' ? 0.34 : 0.58;
+                const glowBrightness = Math.min(glowLimit, 0.85 * physicsIntensity * shimmer * wallScatterBoost);
                 if (!spot._poolGlowEmisBuf) spot._poolGlowEmisBuf = new BABYLON.Color3(0, 0, 0);
-                spotColor.scaleToRef(glowBrightness, spot._poolGlowEmisBuf);
+                VRClubAnimationFixtures._scaleHueTruePoolColor(spotColor, glowBrightness, spot._poolGlowEmisBuf);
                 spot.poolGlowMat.emissiveColor = spot._poolGlowEmisBuf;
-                const baseGlowAlpha = (hitSurface === 'floor') ? 0.35 : 0.5;
+                const baseGlowAlpha = (hitSurface === 'floor') ? 0.38 : 0.5;
                 spot.poolGlowMat.alpha = baseGlowAlpha * Math.min(1.0, physicsIntensity);
             }
         }
+    }
+
+    /**
+     * Scale a spotlight surface colour into HDR without letting ACES highlight compression
+     * promote minor secondary channels (e.g. crimson [1, 0, 0.3] turning magenta [194, 0, 157]).
+     * Monochrome/white and primary hues remain untouched.
+     */
+    static _scaleHueTruePoolColor(color, brightness, out) {
+        const r = color.r, g = color.g, b = color.b;
+        const peak = Math.max(r, g, b);
+        if (!(peak > 1e-5) || brightness <= 0.45) {
+            color.scaleToRef(brightness, out);
+            return out;
+        }
+        const over = Math.min(1, (brightness - 0.45) / 0.85);
+        const shape = v => {
+            const norm = v / peak;
+            if (norm >= 0.85) return v * brightness;
+            const keep = 1 - over * 0.58 * (1 - norm);
+            return v * brightness * keep;
+        };
+        out.set(shape(r), shape(g), shape(b));
+        return out;
     }
 
     /**

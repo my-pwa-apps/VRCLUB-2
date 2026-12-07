@@ -200,12 +200,12 @@ const UI_TIMING = Object.freeze({
 const TOGGLE_CONTROLS = Object.freeze(new Set([
     'lightsActive', 'lasersActive', 'ledWallActive', 'ledMonochrome',
     'strobesActive', 'mirrorBallActive', 'mirrorBallRaysActive', 'laserSheetActive',
-    'smokeActive', 'spotStrobeActive', 'spotPrismActive'
+    'laserCanopyActive', 'smokeActive', 'spotStrobeActive', 'spotPrismActive'
 ]));
 
 /** The panel's step/cycle buttons that change a light: pressing one takes the lights by hand (see takeLightControl). */
 const HAND_CONTROLS = Object.freeze(new Set([
-    'changeColor', 'changeLaserColor', 'matchAllColors', 'changeMirrorBallColor',
+    'changeColor', 'changeLaserColor', 'changeCanopyColor', 'cycleCanopyPattern', 'matchAllColors', 'changeMirrorBallColor',
     'cycleSpotMode', 'cyclePattern', 'cycleStrobePattern'
 ]));
 
@@ -1000,6 +1000,16 @@ function initVJMenu() {
                 const color = vrClubInstance.cycleLaserColor();
                 if (color) flashButton(button, `rgba(${color.r * 255}, ${color.g * 255}, ${color.b * 255}, 0.8)`);
 
+            } else if (control === 'changeCanopyColor') {
+                const color = vrClubInstance.cycleLaserCanopyColor();
+                button.textContent = `CANOPY COLOUR: ${vrClubInstance.laserCanopyColorValue()}`;
+                if (color) flashButton(button, `rgba(${color.r * 255}, ${color.g * 255}, ${color.b * 255}, 0.8)`);
+
+            } else if (control === 'cycleCanopyPattern') {
+                const label = vrClubInstance.cycleLaserCanopyPattern();
+                button.textContent = `CANOPY PATTERN: ${label}`;
+                flashButton(button);
+
             } else if (control === 'matchAllColors') {
                 const color = vrClubInstance.matchAllLightColors();
                 if (color) flashButton(button, `rgba(${color.r * 255}, ${color.g * 255}, ${color.b * 255}, 0.8)`);
@@ -1363,6 +1373,14 @@ function initVJMenu() {
             }
             if (Object.prototype.hasOwnProperty.call(VRClubUI.SPOT_RIG_CONTROLS, control)) {
                 button.textContent = `${VRClubUI.SPOT_RIG_CONTROLS[control]}: ${vrClubInstance.spotRigControlValue(control)}`;
+                return;
+            }
+            if (control === 'changeCanopyColor') {
+                button.textContent = `CANOPY COLOUR: ${vrClubInstance.laserCanopyColorValue()}`;
+                return;
+            }
+            if (control === 'cycleCanopyPattern') {
+                button.textContent = `CANOPY PATTERN: ${vrClubInstance.laserCanopyPatternValue()}`;
                 return;
             }
             // Read the state from wherever it actually lives. The previous substring

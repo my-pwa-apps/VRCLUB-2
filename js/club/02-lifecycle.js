@@ -1009,9 +1009,12 @@ class VRClubLifecycle extends VRClubCore {
         this._customAvatarBytes = null;
         if (this._disposed) return;
         this._disposeGashouderLookahead?.();
+        this._disposeLaserCanopy?.();
         this.disposeGashouderExperience?.();
         this._gashouderGPUCrowd?.dispose();
         this._gashouderGPUCrowd = null;
+        this._laserSheetShadows?.dispose();
+        this._laserSheetShadows = null;
         this.liveInput?.dispose();
         this.lightingPresets?.dispose();
         this.avatarEditor?.dispose();
@@ -1174,6 +1177,8 @@ class VRClubLifecycle extends VRClubCore {
         this.audioContext = null;
         this.audioAnalyser = null;
         this.audioSource = null;
+        this.audioPeakLimiter = null;
+        this.audioOutputGain = null;
         this._djEffects = null;
         this.djFxInput = null;
         this.djFxOutput = null;

@@ -1474,6 +1474,12 @@ class VRClubFixtures extends VRClubEnvironment {
                 beam.material = this.laserBeamBatch.material;
             }
         }
+        if (typeof this._createLaserCoreAndFlares === 'function') {
+            this._createLaserCoreAndFlares(totalBeams);
+        }
+        if (typeof this._ensureLaserCanopyStageHardware === 'function') {
+            this._ensureLaserCanopyStageHardware();
+        }
         
         // Initialize lighting mode control
         this.lightingMode = 'synchronized'; // or 'random'
@@ -1595,19 +1601,22 @@ class VRClubFixtures extends VRClubEnvironment {
             // that hides them. Blooming a whole beam there therefore makes it visible through walls.
             // The ribbon already carries its own scatter halo and remains correctly depth-tested.
             if (this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(mesh);
-            return { mesh, material: mat, positions, colors };
+            return { mesh, material: mat, positions, colors, cpuGeometry: data };
         };
 
         const beams = build('laser_beams', beamTex);
-        return {
+        const batch = {
             count,
             segments,
             mesh: beams.mesh,
             material: beams.material,
             positions: beams.positions,
             colors: beams.colors,
+            cpuGeometry: beams.cpuGeometry,
             hit: { t: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0 }
         };
+        if (this.gashouderLighting && this._configureLaserBeamGPU) this._configureLaserBeamGPU(batch);
+        return batch;
     }
 
 }

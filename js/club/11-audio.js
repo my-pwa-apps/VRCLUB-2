@@ -80,7 +80,7 @@ class VRClubAudio extends VRClubUI {
         this._applySoundMode();
         for (const listener of [...(this._soundModeListeners || [])]) listener(mode);
         if (changed && this.showErrorMessage) {
-            this.showErrorMessage(mode === 'stream' ? 'Music sound: audio stream, no room and no delay.'
+            this.showErrorMessage(mode === 'stream' ? 'Music sound: audio stream, no room acoustics.'
                 : mode === 'comfortable' ? 'Music sound: comfortable, less delay and echo.' : 'Music sound: realistic.');
         }
         return mode;
@@ -99,7 +99,8 @@ class VRClubAudio extends VRClubUI {
 
     /**
      * The music has two parallel feeds: `spatialInput` (the room: PA stacks, reflections, reverb) and `streamInput`
-     * (straight to the output stage, in stereo, skipping the compressor and its lookahead). Exactly one is open.
+     * (straight to the output stage, in stereo, skipping the room compressor). Both retain final peak protection.
+     * Exactly one is open.
      * A short fade, not a cut, so switching does not click. Realistic and Comfortable share the room feed; Comfortable
      * differs only in the per-frame room settings (see _updateRoomPropagation).
      */
@@ -305,7 +306,7 @@ class VRClubAudio extends VRClubUI {
                 // === CLUB MASTERING CHAIN ===
                 // Real club PAs run a hard limiter + master gain so the room stays loud
                 // without painful peaks. Routing through a DynamicsCompressor
-                // gives that "wall of sound" feel and protects the user's hearing.
+                // gives that "wall of sound" feel. This is not a hearing-safety limiter.
                 this.audioCompressor = this.audioContext.createDynamicsCompressor();
                 this.audioCompressor.threshold.value = -18;   // dB
                 this.audioCompressor.knee.value = 24;
@@ -315,6 +316,17 @@ class VRClubAudio extends VRClubUI {
 
                 this.audioMasterGain = this.audioContext.createGain();
                 this.audioMasterGain.gain.value = 1.15;       // Slight push for "loud"
+
+                // The room compressor is not a peak limiter, and stream/FX can bypass it. Catch peaks AFTER
+                // every music gain; the output trim offsets the compressor's automatic makeup gain.
+                this.audioPeakLimiter = this.audioContext.createDynamicsCompressor();
+                this.audioPeakLimiter.threshold.value = -4;
+                this.audioPeakLimiter.knee.value = 0;
+                this.audioPeakLimiter.ratio.value = 20;
+                this.audioPeakLimiter.attack.value = 0;
+                this.audioPeakLimiter.release.value = 0.08;
+                this.audioOutputGain = this.audioContext.createGain();
+                this.audioOutputGain.gain.value = 0.78;
 
                 // Voice ducking: the music dips while people talk (see setVoiceDuck). Its own node, after the
                 // compressor (which would otherwise make up the lost level) and apart from the master gain (which the
@@ -332,7 +344,9 @@ class VRClubAudio extends VRClubUI {
                 // Connect mastering output to destination
                 this.audioCompressor.connect(this.voiceDuckGain);
                 this.voiceDuckGain.connect(this.audioMasterGain);
-                this.audioMasterGain.connect(this.audioContext.destination);
+                this.audioMasterGain.connect(this.audioPeakLimiter);
+                this.audioPeakLimiter.connect(this.audioOutputGain);
+                this.audioOutputGain.connect(this.audioContext.destination);
 
                 // The music's two feeds (room, or straight to the output stage), then the room's extras.
                 this._buildSoundModePaths();

@@ -170,6 +170,8 @@ test('prism presets round-trip and legacy gobo presets load without reviving pro
     const old = JSON.parse(h.presets.export());
     delete old.slots[0].fx.spotPrismActive;
     delete old.slots[0].fx.fogBurstMode;
+    for (const key of Object.keys(h.ClubMultiplayer.CANOPY_DEFAULTS)) delete old.slots[0].fx[key];
+    for (const key of Object.keys(h.ClubMultiplayer.ROOF_DEFAULTS)) delete old.slots[0].fx[key];
     for (const key of ['spotBrightness', 'laserBrightness', 'ledWallBrightness']) delete old.slots[0].fx[key];
     Object.assign(old.slots[0].fx, { goboEnabled: true, goboPatternIndex: 9, goboRotationSpeed: -1 });
     h.presets.import(JSON.stringify(old));
@@ -200,6 +202,8 @@ test('smoke mode is saved and shared, and older presets migrate without losing t
     assert.equal(follower.club.fogBurstMode, 'continuous');
     const old = JSON.parse(h.presets.export());
     delete old.slots[0].fx.fogBurstMode;
+    for (const key of Object.keys(h.ClubMultiplayer.CANOPY_DEFAULTS)) delete old.slots[0].fx[key];
+    for (const key of Object.keys(h.ClubMultiplayer.ROOF_DEFAULTS)) delete old.slots[0].fx[key];
     for (const key of ['spotBrightness', 'laserBrightness', 'ledWallBrightness']) delete old.slots[0].fx[key];
     h.presets.import(JSON.stringify(old));
     assert.equal(h.presets.slots[0].fx.fogBurstMode, 'auto');
@@ -218,6 +222,8 @@ test('complete gobo-era presets migrate to normal beams without losing prism, sm
     for (const omitted of [[], ['spotBrightness', 'laserBrightness', 'ledWallBrightness'],
         ['spotBrightness', 'laserBrightness', 'ledWallBrightness', 'fogBurstMode']]) {
         const old = structuredClone(current);
+        for (const key of Object.keys(h.ClubMultiplayer.CANOPY_DEFAULTS)) delete old.slots[0].fx[key];
+        for (const key of Object.keys(h.ClubMultiplayer.ROOF_DEFAULTS)) delete old.slots[0].fx[key];
         for (const key of omitted) delete old.slots[0].fx[key];
         Object.assign(old.slots[0].fx, { goboEnabled: true, goboPatternIndex: 9, goboRotationSpeed: -1 });
         h.presets.import(JSON.stringify(old));
@@ -260,6 +266,8 @@ test('independent brightness presets retain boosts and migrate the previous comp
     assert.equal(h.club.laserSheetBrightness, 3);
     assert.equal(h.club.ledWallBrightness, 1.5);
     const old = JSON.parse(h.presets.export());
+    for (const key of Object.keys(h.ClubMultiplayer.CANOPY_DEFAULTS)) delete old.slots[0].fx[key];
+    for (const key of Object.keys(h.ClubMultiplayer.ROOF_DEFAULTS)) delete old.slots[0].fx[key];
     for (const key of ['spotBrightness', 'laserBrightness', 'ledWallBrightness']) delete old.slots[0].fx[key];
     h.presets.import(JSON.stringify(old));
     assert.equal(h.presets.slots[0].fx.spotBrightness, 1);
@@ -271,6 +279,46 @@ test('independent brightness presets retain boosts and migrate the previous comp
     assert.throws(() => h.presets.import(JSON.stringify(invalid)), /Invalid lighting setting/);
     delete invalid.slots[0].fx.spotBrightness;
     assert.throws(() => h.presets.import(JSON.stringify(invalid)), /incomplete lighting settings/);
+});
+
+test('roof presets round trip and old complete files migrate identically on phone and headset', () => {
+    const h = harness();
+    const roof = { gashouderRoofActive: false, gashouderRoofBrightness: 1.5,
+        gashouderRoofPattern: 3, gashouderRoofColorIndex: -2 };
+    Object.assign(h.club, roof);
+    h.presets.save(0);
+    Object.assign(h.club, h.ClubMultiplayer.ROOF_DEFAULTS);
+    h.presets.recall(0);
+    for (const [key, value] of Object.entries(roof)) assert.equal(h.club[key], value);
+    const original = JSON.parse(h.presets.export());
+    const context = vm.createContext({});
+    vm.runInContext(readFileSync(new URL('../link/presetValidation.js', import.meta.url), 'utf8'), context);
+    for (const omitted of [[], ['spotBrightness', 'laserBrightness', 'ledWallBrightness'],
+        ['spotBrightness', 'laserBrightness', 'ledWallBrightness', 'fogBurstMode']]) {
+        const old = structuredClone(original);
+        for (const key of [...Object.keys(h.ClubMultiplayer.CANOPY_DEFAULTS), ...Object.keys(roof), ...omitted]) delete old.slots[0].fx[key];
+        const text = JSON.stringify(old);
+        const migrated = h.LightingPresets.parse(text);
+        assert.deepEqual(JSON.parse(JSON.stringify(context.NocturnePresetValidator.parse(text))),
+            JSON.parse(JSON.stringify(migrated)));
+        for (const [key, value] of Object.entries(h.ClubMultiplayer.ROOF_DEFAULTS)) assert.equal(migrated.slots[0].fx[key], value);
+        for (const [key, value] of Object.entries(h.ClubMultiplayer.CANOPY_DEFAULTS)) assert.equal(migrated.slots[0].fx[key], value);
+    }
+    const preCanopy = structuredClone(original);
+    for (const key of Object.keys(h.ClubMultiplayer.CANOPY_DEFAULTS)) delete preCanopy.slots[0].fx[key];
+    const migratedCanopy = h.LightingPresets.parse(JSON.stringify(preCanopy));
+    assert.deepEqual(JSON.parse(JSON.stringify(context.NocturnePresetValidator.parse(JSON.stringify(preCanopy)))),
+        JSON.parse(JSON.stringify(migratedCanopy)));
+    assert.equal(migratedCanopy.slots[0].fx.laserCanopyActive, false);
+    assert.equal(migratedCanopy.slots[0].fx.laserCanopyColorIndex, -1);
+    for (const [key, value] of [['gashouderRoofPattern', 1.5], ['gashouderRoofColorIndex', 9], ['gashouderRoofColorIndex', -3],
+        ['gashouderRoofBrightness', 3], ['gashouderRoofActive', 1]]) {
+        const invalid = structuredClone(original);
+        invalid.slots[0].fx[key] = value;
+        assert.throws(() => h.LightingPresets.parse(JSON.stringify(invalid)), /Invalid lighting setting/);
+    }
+    delete original.slots[0].fx.gashouderRoofPattern;
+    assert.throws(() => h.LightingPresets.parse(JSON.stringify(original)), /incomplete lighting settings/);
 });
 
 test('presets can be recalled before an inactive LED wall builds its lazy playlist, and stop an unfinished colour fade', () => {

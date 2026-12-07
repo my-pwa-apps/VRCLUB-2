@@ -261,6 +261,25 @@ function createGraph(venueId, storage) {
     return { club, window, edges, sources, downstream, connected, stepTo, FakeAudioContext };
 }
 
+test('every music mode reaches final peak protection only after ducking and master gain', () => {
+    for (const venue of ['nocturne', 'gashouder']) {
+        const g = createGraph(venue);
+        const { club } = g;
+        for (const mode of ['realistic', 'comfortable', 'stream']) {
+            club.setSoundMode(mode, { persist: false, notify: false });
+            for (const input of [club.spatialInput, club.streamInput, club.voiceDuckGain]) {
+                assert.ok(g.downstream(input).has(club.audioPeakLimiter), `${venue}/${mode}: unprotected music`);
+            }
+            assert.deepEqual(g.edges.filter(([from]) => from === club.audioMasterGain).map(([, to]) => to),
+                [club.audioPeakLimiter], 'the master has exactly one route, into protection');
+            assert.ok(g.connected(club.audioPeakLimiter, club.audioOutputGain));
+            assert.ok(g.connected(club.audioOutputGain, club.audioContext.destination));
+            assert.equal(g.downstream(club.audioPeakLimiter).has(club.audioAnalyser), false,
+                'output compression must not change musical detection');
+        }
+    }
+});
+
 test('NOCTURNE: PA stacks pass through propagation delays, reflections are spatialised and everything reaches the output', () => {
     const g = createGraph('nocturne');
     const { club } = g;
@@ -554,6 +573,10 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
     const reach = g.downstream(club.streamInput);
     assert.ok(reach.has(club.voiceDuckGain) && reach.has(club.audioMasterGain) && reach.has(club.audioContext.destination),
         'the stream still honours voice ducking and the master level');
+    assert.ok(reach.has(club.audioPeakLimiter) && reach.has(club.audioOutputGain),
+        'even the direct stream retains final peak protection');
+    assert.equal(g.connected(club.audioMasterGain, club.audioContext.destination), false,
+        'post-compressor master gain cannot bypass peak protection');
     for (const bypassed of [club.audioCompressor, club.pannerLeft, club.pannerRight, club.pannerRearLeft, club.roomConvolver,
         club.occlusionFilter, club.airAbsorptionFilter, club.paMonoInput]) {
         assert.equal(reach.has(bypassed), false, 'the stream skips the compressor, panners, reverb and filters');

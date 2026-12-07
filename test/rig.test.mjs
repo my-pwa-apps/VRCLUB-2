@@ -313,6 +313,84 @@ test('GPU crowd keeps independent phases on the actual scene clock and restores 
         scene.dispose(); engine.dispose();
     }
 });
+test('GPU crowd shader clocks retain independent phases and crossfades without steady frame uploads', () => {
+    const box = sandbox(), B = box.BABYLON, GPU = box.GashouderGPUCrowd;
+    const engine = new B.NullEngine(), scene = new B.Scene(engine);
+    box.VRClubAudioCrowd = { _loopFraction: group => group.phase };
+    const manager = new GPU({ scene });
+    const uploads = [];
+    const mesh = new B.Mesh('batch', scene);
+    mesh.thinInstanceBufferUpdated = kind => uploads.push(kind);
+    const batch = {
+        mesh, originalIndex: 0, capacity: 2,
+        matrices: new Float32Array(32), frames: new Float32Array(8), previous: new Float32Array(8)
+    };
+    const record = { ready: true, batches: [batch], clips: new Map([
+        ['A', { start: 0, steps: 40, duration: 2 }], ['B', { start: 41, steps: 80, duration: 4 }]
+    ]) };
+    manager.records.set('test', record);
+    const actor = (name, phase) => {
+        const group = move => ({
+            name: `${name}_${move}`, phase, from: 0, to: 100, speedRatio: 1,
+            stop() {}, start() {}, goToFrame() {}
+        });
+        const a = group('A'), b = group('B');
+        return {
+            name, root: new B.TransformNode(name, scene),
+            meshes: [new B.Mesh(`${name}_body`, scene)], animations: [a],
+            dance: { current: a, groups: new Map([['A', a], ['B', b]]) }
+        };
+    };
+    const first = actor('first', 0.17), second = actor('second', 0.61);
+    const check = () => {
+        for (const [slot, npc] of record.matching.entries()) {
+            const offset = slot * 4, state = npc._gpuCrowd;
+            const phase = ((batch.frames[offset + 2] + Math.fround(manager.time) * batch.frames[offset + 3]) % 1 + 1) % 1;
+            const error = Math.abs(phase - state.phase);
+            assert.ok(Math.min(error, 1 - error) < 3e-6, 'shader anchor drifted from the authoritative phase');
+            const blend = Math.min(1, Math.max(0, (Math.fround(manager.time) - batch.previous[offset + 3]) * 5));
+            assert.ok(Math.abs(blend - state.blend) < 2e-5, 'shader crossfade drifted from the authoritative transition');
+        }
+    };
+    const advance = ms => {
+        scene.deltaTime = ms;
+        scene.onAfterAnimationsObservable.notifyObservers(scene);
+        check();
+    };
+    try {
+        manager.acquire(first, record);
+        manager.acquire(second, record);
+        manager.flush();
+        const matching = record.matching, order = record.lastOrder;
+        for (let frame = 0; frame < 2200; frame++) {
+            first.root.rotation.y += 0.001;
+            advance(1000 / 60);
+        }
+        assert.equal(record.matching, matching);
+        assert.equal(record.lastOrder, order);
+        assert.equal(uploads.filter(kind => kind === 'bakedVertexAnimationSettingsInstanced').length, 2,
+            'steady playback needs only initial anchors and the bounded-clock rebase, even while turning');
+        assert.equal(uploads.filter(kind => kind === 'gashouderPrevious').length, 2);
+        uploads.length = 0;
+        first.dance.current.speedRatio = 1.37;
+        advance(140);
+        assert.deepEqual(uploads, ['bakedVertexAnimationSettingsInstanced']);
+        manager.apply(first, { move: 'B', frac: 0.31, switched: true, speed: 0.7 }, true);
+        uploads.length = 0;
+        advance(50);
+        for (let frame = 0; frame < 40; frame++) advance(1000 / 90);
+        assert.deepEqual(uploads, ['bakedVertexAnimationSettingsInstanced', 'gashouderPrevious'],
+            'the shader should advance the whole crossfade from one anchor upload');
+        manager.apply(first, { frac: 0.83, snap: true, speed: 0.9 }, false);
+        advance(20);
+        second.root.setEnabled(false);
+        advance(20);
+        second.root.setEnabled(true);
+        advance(20);
+        assert.equal(record.matching.length, 2);
+    } finally { manager.dispose(); scene.dispose(); engine.dispose(); }
+});
+
 test('GPU crowd retires only sources unused by the complete enabled crowd, including when everyone is hidden', () => {
     const box = sandbox(), B = box.BABYLON;
     const scene = {

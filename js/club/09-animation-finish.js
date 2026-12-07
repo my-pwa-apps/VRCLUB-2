@@ -642,9 +642,9 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
         } else if (target >= 0.999) {
             this._ledFade = target;
         } else {
-            const relit = this._ledFadeT === undefined || time - this._ledFadeT > 0.25;
+            const relit = this._ledFadeT === undefined || time < this._ledFadeT || time - this._ledFadeT > 2.5;
             if (relit) this._ledFade = 0;
-            const dtFade = relit ? 0 : Math.min(0.1, Math.max(0, time - this._ledFadeT));
+            const dtFade = relit ? 0 : Math.min(0.25, Math.max(0, time - this._ledFadeT));
             this._ledFade += (target - this._ledFade) * (1 - Math.exp(-dtFade * 2.5));
         }
         this._ledFadeT = time;

@@ -114,20 +114,34 @@ function vjDeskLayout(showStyleAvailable = true) {
             light('prism', 'SPOT BEAM FILTER', 'spotPrismActive', 3, 2, '#39e0c8'),
             light('picture', 'WALL PICTURE', 'cycleLedPattern', 0, 3, '#3aa0ff', { step: true }),
             light('mono', 'LED MONO', 'ledMonochrome', 1, 3, '#d0d0d0'),
-            light('mirrorRays', 'MIRROR BEAMS', 'mirrorBallRaysActive', 2, 3, '#ffd23a'),
-            { id: 'strobePattern', panel: 'lights', kind: 'light', label: 'STROBE PATTERN', control: 'cycleStrobePattern', colour: '#f2f4ff', rect: lights(0, 4, 2), step: true },
-            { id: 'spotRigPage', panel: 'lights', kind: 'lightsPage', targetPage: 'rig', label: 'SPOT RIG', colour: '#ff8a1f', rect: lights(2, 4, 2) },
+            light('laserCanopy', 'LASER CANOPY', 'laserCanopyActive', 2, 3, '#38e870'),
+            { id: 'strobePattern', panel: 'lights', kind: 'light', label: 'STROBE PATTERN', control: 'cycleStrobePattern', colour: '#f2f4ff', rect: lights(0, 4), step: true },
+            light('canopyColour', 'CANOPY COLOUR', 'changeCanopyColor', 1, 4, '#38e870', { step: true }),
+            light('canopyPattern', 'CANOPY PATTERN', 'cycleCanopyPattern', 2, 4, '#38e870', { step: true }),
+            { id: 'spotRigPage', panel: 'lights', kind: 'lightsPage', targetPage: 'rig', label: 'SPOT RIG', colour: '#ff8a1f', rect: lights(3, 4) },
             { id: 'laserColour', panel: 'lights', kind: 'light', label: 'LASER COLOUR', control: 'changeLaserColor', colour: '#38e870', rect: lights(0, 5), step: true },
             { id: 'mirrorColour', panel: 'lights', kind: 'light', label: 'MIRROR COLOUR', control: 'changeMirrorBallColor', colour: '#ffd23a', rect: lights(1, 5), step: true },
             { id: 'matchColours', panel: 'lights', kind: 'light', label: 'MATCH ALL COLOURS', control: 'matchAllColors', colour: '#ffffff', rect: lights(2, 5), step: true },
             { id: 'lightSettings', panel: 'lights', kind: 'lightsPage', targetPage: 'settings', label: 'SETTINGS', colour: '#ffffff', rect: lights(3, 5) },
             { id: 'sheetSettings', panel: 'lights', kind: 'lightsPage', targetPage: 'sheet', label: 'BRIGHTNESS / SHEET', colour: '#38e870', rect: lights(3, 3) }
         ].map(button => Object.freeze({ ...button, page: 'fixtures' })).concat([
+            { id: 'roofSettings', panel: 'lights', page: 'sheet', kind: 'lightsPage', targetPage: 'roof', label: 'ROOF LIGHTING', colour: '#b48cff', rect: lights(0, 4, 4), gashouderOnly: true },
+            ...[
+                ['roofOn', 'ROOF ON / OFF', 'toggleRoof'],
+                ['roofBrightness', 'ROOF BRIGHTNESS', 'cycleRoofBrightness'],
+                ['roofPattern', 'ROOF PATTERN', 'cycleRoofPattern'],
+                ['roofColour', 'ROOF COLOUR', 'cycleRoofColor']
+            ].map(([id, label, control], row) => ({
+                id, panel: 'lights', page: 'roof', kind: 'light', control, label,
+                colour: '#b48cff', rect: lights(0, row, 4), gashouderOnly: true
+            })),
+            { id: 'roofBack', panel: 'lights', page: 'roof', kind: 'lightsPage', targetPage: 'fixtures', label: 'BACK TO ALL LIGHTS', colour: '#ffffff', rect: lights(0, 5, 4), gashouderOnly: true },
             { id: 'spotBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSpotBrightness', label: 'SPOT BRIGHTNESS', colour: '#ff8a1f', rect: lights(0, 0, 2) },
             { id: 'laserBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleLaserBrightness', label: 'LASER BRIGHTNESS', colour: '#38e870', rect: lights(2, 0, 2) },
             { id: 'sheetBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetBrightness', label: 'SHEET BRIGHTNESS', colour: '#38e870', rect: lights(0, 1, 2) },
             { id: 'wallBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleLedBrightness', label: 'WALL BRIGHTNESS', colour: '#3aa0ff', rect: lights(2, 1, 2) },
-            { id: 'sheetSpeed', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetSpeed', label: 'SHEET SPEED', colour: '#38e870', rect: lights(0, 2, 4) },
+            { id: 'sheetSpeed', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetSpeed', label: 'SHEET SPEED', colour: '#38e870', rect: lights(0, 2, 2) },
+            { id: 'mirrorRays', panel: 'lights', page: 'sheet', kind: 'light', control: 'mirrorBallRaysActive', label: 'MIRROR BEAMS', colour: '#ffd23a', rect: lights(2, 2, 2) },
             { id: 'denseSmoke', panel: 'lights', page: 'sheet', kind: 'light', control: 'toggleReducedShowSmoke', label: 'DENSE SHOW SMOKE FOR ME', colour: '#b9b9ff', rect: lights(0, 3, 4) },
             { id: 'sheetBack', panel: 'lights', page: 'sheet', kind: 'lightsPage', targetPage: 'fixtures', label: 'BACK TO ALL LIGHTS', colour: '#ffffff', rect: lights(0, 5, 4) },
             { id: 'spotTarget', panel: 'lights', page: 'rig', kind: 'lightsPage', targetPage: 'rigGroups', control: 'cycleSpotTarget', label: 'CHOOSE SPOTS', colour: '#ff8a1f', rect: lights(0, 0, 4) },
@@ -520,6 +534,7 @@ const VJDesk = {
     },
 
     _vjDeskButtonOnPage(button) {
+        if (button.gashouderOnly && this.venueId !== 'gashouder') return false;
         if (button.control === 'cycleShowProgram' && ShowDirector.programsForVenue(this.venueId).length < 2) return false;
         return !button.page || button.page === (button.panel === 'lights' ? this._vjDeskLightsPage || 'fixtures' : this._vjDeskPlayerPage || 'player');
     },
@@ -1310,7 +1325,7 @@ const VJDesk = {
         const onOff = on => { out.active = !!on; out.value = on ? 'ON' : 'OFF'; };
         const vj = this.vjDirector;
         switch (button.kind) {
-            case 'lightsPage': out.value = button.targetPage === 'rigGroups' ? this.spotRigControlValue('cycleSpotTarget') : button.targetPage === 'rig' ? 'SPOTS / ROWS / SIDES' : button.targetPage === 'settings' ? 'BRIGHTNESS / SPEED / SAFETY' : 'FIXTURES / COLOURS'; break;
+            case 'lightsPage': out.value = button.targetPage === 'roof' ? 'ON / BRIGHTNESS / PATTERN / COLOUR' : button.targetPage === 'rigGroups' ? this.spotRigControlValue('cycleSpotTarget') : button.targetPage === 'rig' ? 'SPOTS / ROWS / SIDES' : button.targetPage === 'settings' ? 'BRIGHTNESS / SPEED / SAFETY' : 'FIXTURES / COLOURS'; break;
             case 'spotGroup': {
                 const index = VRClubUI.SPOT_GROUPS.findIndex(item => item.name === button.label);
                 const group = (this.spotRigGroups?.() || VRClubUI.SPOT_GROUPS)[index];
@@ -1433,8 +1448,22 @@ const VJDesk = {
                 break;
             case 'light':
                 switch (button.control) {
+                    case 'toggleRoof': case 'cycleRoofBrightness': case 'cycleRoofPattern': case 'cycleRoofColor':
+                        out.value = this.roofControlValue(button.control);
+                        out.active = this.gashouderRoofActive !== false;
+                        if (button.control === 'cycleRoofColor') out.swatch = deskCss(this.spotColorList?.[this.gashouderRoofColorIndex] || this.ledShowColor);
+                        break;
                     case 'changeColor': out.value = 'NEXT COLOUR'; out.swatch = deskCss(this.currentSpotColor); break;
                     case 'changeLaserColor': out.value = 'LASERS + SHEET'; out.swatch = typeof this._laserColor === 'function' ? deskCss(this._laserColor()) : null; break;
+                    case 'changeCanopyColor':
+                        out.value = typeof this.laserCanopyColorValue === 'function' ? this.laserCanopyColorValue() : 'FOLLOW LASER COLOUR';
+                        out.active = (this.laserCanopyColorIndex ?? -1) !== -1;
+                        out.swatch = typeof this._laserCanopyColor === 'function' ? deskCss(this._laserCanopyColor()) : deskCss(this.spotColorList?.[this.laserCanopyColorIndex]);
+                        break;
+                    case 'cycleCanopyPattern':
+                        out.value = typeof this.laserCanopyPatternValue === 'function' ? this.laserCanopyPatternValue() : 'FOLLOW SHOW';
+                        out.active = (this.laserCanopyPattern ?? -1) >= 0;
+                        break;
                     case 'matchAllColors': out.value = 'ONE COLOUR'; out.swatch = deskCss(this.currentSpotColor); break;
                     case 'changeMirrorBallColor': out.value = 'NEXT COLOUR'; out.swatch = deskCss(this.mirrorBallSpotlightColor || (this.mirrorBallColors && this.mirrorBallColors[this.mirrorBallColorIndex || 0])); break;
                     case 'cycleSpotMode': out.value = VRClubUI.SPOT_MODE_NAMES[this.spotlightMode || 0] || ''; break;
@@ -1498,11 +1527,12 @@ const VJDesk = {
         ctx.fillStyle = toneColour;
         ctx.font = 'bold 50px sans-serif';
         const headerWidth = panel.id === 'transport' ? W - 340 : W - 120;
-        ctx.fillText(status ? status.title : this._vjDeskLightsPage === 'sheet' ? 'LASER SHEET SETTINGS' : this._vjDeskLightsPage === 'rigGroups' ? 'CHOOSE SPOTS' : this._vjDeskLightsPage === 'rig' ? 'SPOT RIG' : this._vjDeskLightsPage === 'settings' ? 'LIGHT SETTINGS' : 'LIGHTS', 68, 50, headerWidth);
+        ctx.fillText(status ? status.title : this._vjDeskLightsPage === 'roof' ? 'ROOF LIGHTING' : this._vjDeskLightsPage === 'sheet' ? 'LASER SHEET SETTINGS' : this._vjDeskLightsPage === 'rigGroups' ? 'CHOOSE SPOTS' : this._vjDeskLightsPage === 'rig' ? 'SPOT RIG' : this._vjDeskLightsPage === 'settings' ? 'LIGHT SETTINGS' : 'LIGHTS', 68, 50, headerWidth);
         ctx.fillStyle = '#c3cad6';
         ctx.font = 'bold 28px sans-serif';
         ctx.fillText(status ? status.detail : this._vjDeskLightsPage === 'rigGroups' ? (this.venueId === 'gashouder' ? 'EACH GROUP CONTROLS FOUR SPOTS' : 'ENTRANCE TO DJ; LEFT / RIGHT WHEN FACING THE DJ')
             : this._vjDeskLightsPage === 'rig' ? (this.venueId === 'gashouder' ? 'SELECTED GROUPS ABOVE; LIGHT ORDER AFFECTS ALL SPOTS' : 'SELECTED SPOTS ABOVE; LIGHT ORDER AFFECTS ALL SIX')
+            : this._vjDeskLightsPage === 'roof' ? 'INDEPENDENT OF THE WALL; FOLLOW SHOW RESTORES PATTERN OR COLOUR'
             : this._vjDeskLightsPage === 'sheet' ? 'SHEET SPEED AND BRIGHTNESS; DENSE SMOKE IS A PERSONAL CHOICE'
             : this._vjDeskLightsPage === 'settings' ? 'YOUR RETURN-TO-AUTO PREFERENCE ALSO APPLIES TO RECALLED PRESETS'
                 : 'SWITCH FIXTURES ON / OFF. COLOUR AND PICTURE BUTTONS STEP TO THE NEXT OPTION', 68, 98, headerWidth);

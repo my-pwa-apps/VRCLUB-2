@@ -158,7 +158,11 @@ for (const reference of modelReferences) {
 await Promise.all([
     ...branding.assets.map(relative => cp(path.join(root, relative), path.join(dist, relative), { recursive: true })),
     cp(path.join(root, 'js/vendor'), path.join(dist, 'js/vendor'), { recursive: true }),
-    cp(path.join(root, 'textures'), path.join(dist, 'textures'), { recursive: true }),
+    // The former ceiling set is retained as source, but brushedCeiling replaced it at runtime.
+    cp(path.join(root, 'textures'), path.join(dist, 'textures'), {
+        recursive: true,
+        filter: source => path.resolve(source) !== path.join(root, 'textures', 'ceiling')
+    }),
     cp(path.join(root, 'icons'), path.join(dist, 'icons'), { recursive: true }),
     cp(path.join(root, 'screenshots'), path.join(dist, 'screenshots'), { recursive: true }),
     // The phone page that pairs a headset: plain files, no bundle (it shares nothing with the club).

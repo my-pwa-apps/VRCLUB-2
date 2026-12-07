@@ -47,17 +47,23 @@ class GashouderGPUCrowd {
         this.error = '';
         this.report = '';
         this.nextReport = 0;
+        this.time = 0;
         this.cancel = { cancelled: false };
         this.animationObserver = club.scene.onAfterAnimationsObservable.add(() => {
             if (this.disposed || !club.scene.animationsEnabled || !Number.isFinite(club.scene.deltaTime)) return;
             try {
                 const dt = club.scene.deltaTime / 1000;
+                this.time += dt;
+                // Bound shader float error without resetting anyone's authoritative phase.
+                const rebase = this.time >= 32;
+                if (rebase) this.time = 0;
                 for (const npc of this.actors) {
                     const state = npc._gpuCrowd;
                     const group = GashouderGPUCrowd.activeGroupOf(npc);
                     const speed = group ? group.speedRatio : 1;
                     state.phase = (state.phase + dt * speed / state.clip.duration) % 1;
                     state.blend = Math.min(1, state.blend + dt / 0.2);
+                    if (rebase) state.anchorDirty = state.previousDirty = true;
                 }
                 this.flush();
             } catch (error) {
@@ -117,7 +123,7 @@ class GashouderGPUCrowd {
         }
     }
 
-    static plugin(material) {
+    static plugin(material, clock = { time: 0 }) {
         return new class extends BABYLON.MaterialPluginBase {
             constructor() {
                 super(material, 'GashouderGPUInterpolation', 210, undefined, true, true);
@@ -126,20 +132,40 @@ class GashouderGPUCrowd {
             getAttributes(attributes) {
                 attributes.push('gashouderPrevious');
             }
+            getUniforms() {
+                return { externalUniforms: ['gashouderCrowdTime'] };
+            }
+            bindForSubMesh(_buffer, _scene, _engine, subMesh) {
+                subMesh.effect.setFloat('gashouderCrowdTime', clock.time);
+            }
             getCustomCode(shaderType) {
                 if (shaderType !== 'vertex') return null;
                 return {
                     CUSTOM_VERTEX_DEFINITIONS: `
                         #define gashouderFrames bakedVertexAnimationSettingsInstanced
                         attribute vec4 gashouderPrevious;
+                        uniform float gashouderCrowdTime;
+                        vec3 gashouderCurrentFrame;
+                        vec3 gashouderPreviousFrame;
+                        float gashouderBlend;
+                        vec3 gashouderFrame(float start, float steps, float phase) {
+                            float frame = clamp(phase, 0.0, 1.0) * steps;
+                            float base = min(steps - 1.0, floor(frame));
+                            return vec3(start + base, start + base + 1.0, frame - base);
+                        }
                         mat4 gashouderBone(float index) {
-                            mat4 current = readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderFrames.x) * (1.0-gashouderFrames.z)
-                                + readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderFrames.y) * gashouderFrames.z;
-                            if (gashouderFrames.w >= 1.0) return current;
-                            mat4 previous = readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderPrevious.x) * (1.0-gashouderPrevious.z)
-                                + readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderPrevious.y) * gashouderPrevious.z;
-                            return previous * (1.0-gashouderFrames.w) + current * gashouderFrames.w;
+                            mat4 current = readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderCurrentFrame.x) * (1.0-gashouderCurrentFrame.z)
+                                + readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderCurrentFrame.y) * gashouderCurrentFrame.z;
+                            if (gashouderBlend >= 1.0) return current;
+                            mat4 previous = readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderPreviousFrame.x) * (1.0-gashouderPreviousFrame.z)
+                                + readMatrixFromRawSamplerVAT(bakedVertexAnimationTexture, index, gashouderPreviousFrame.y) * gashouderPreviousFrame.z;
+                            return previous * (1.0-gashouderBlend) + current * gashouderBlend;
                         }`,
+                    CUSTOM_VERTEX_MAIN_BEGIN: `
+                        gashouderCurrentFrame = gashouderFrame(gashouderFrames.x, gashouderFrames.y,
+                            fract(gashouderFrames.z + gashouderCrowdTime * gashouderFrames.w));
+                        gashouderPreviousFrame = gashouderFrame(gashouderPrevious.x, gashouderPrevious.y, gashouderPrevious.z);
+                        gashouderBlend = clamp((gashouderCrowdTime - gashouderPrevious.w) * 5.0, 0.0, 1.0);`,
                     '!readMatrixFromRawSamplerVAT\\(bakedVertexAnimationTexture,matricesIndices\\[([0-3])\\],VATFrameNum\\)':
                         'gashouderBone(matricesIndices[$1])'
                 };
@@ -189,7 +215,8 @@ class GashouderGPUCrowd {
             mesh.rotation.setAll(0);
             mesh.material = batch.material = this.club.materialFactory.createCrowdBatchMaterial(original.material, mesh.name);
             mesh.material.allowShaderHotSwapping = false;
-            GashouderGPUCrowd.plugin(mesh.material);
+            GashouderGPUCrowd.plugin(mesh.material, this);
+            this.club._attachLaserSheetSurface?.(mesh.material);
             mesh.skeleton = batch.skeleton = original.skeleton.clone(`${mesh.name}_carrier`);
             mesh.skeleton.bones.forEach(bone => bone.linkTransformNode(null));
             mesh.bakedVertexAnimationManager = record.manager;
@@ -205,7 +232,7 @@ class GashouderGPUCrowd {
             const frames = new Float32Array(capacity * 4);
             const previous = new Float32Array(capacity * 4);
             mesh.thinInstanceSetBuffer('matrix', matrices, 16, false);
-            // Reuse VAT's attribute and pack blend in W to fit Ultra's previous-world attributes.
+            // Reuse VAT's attribute for clip/clock anchors to fit Ultra's previous-world attributes.
             mesh.thinInstanceSetBuffer('bakedVertexAnimationSettingsInstanced', frames, 4, false);
             mesh.thinInstanceSetBuffer('gashouderPrevious', previous, 4, false);
             mesh.thinInstanceCount = 1;
@@ -324,6 +351,7 @@ class GashouderGPUCrowd {
         npc._gpuCrowd = {
             record, clip, phase: window.VRClubAudioCrowd._loopFraction(group) || 0,
             previous: clip, previousPhase: 0, blend: 1,
+            anchorDirty: true, previousDirty: true,
             visible: npc.meshes.map(mesh => mesh.isVisible)
         };
         group.stop();
@@ -338,6 +366,7 @@ class GashouderGPUCrowd {
             state.previous = state.clip;
             state.previousPhase = state.phase;
             state.blend = 0;
+            state.previousDirty = true;
             group.stop();
             group = npc.dance.groups.get(decision.move);
             npc.dance.current = group;
@@ -349,23 +378,24 @@ class GashouderGPUCrowd {
                 ? Number.isFinite(decision.target) ? decision.target : Math.random()
                 : decision.frac;
             if (!Number.isFinite(state.phase)) throw new Error('GPU dancer received an invalid animation phase.');
+            state.anchorDirty = true;
         }
         group.speedRatio = decision.speed;
     }
 
-    static writeFrame(buffer, offset, clip, phase) {
-        const frame = Math.max(0, Math.min(1, phase)) * clip.steps;
-        const base = Math.min(clip.steps - 1, Math.floor(frame));
-        buffer[offset] = clip.start + base;
-        buffer[offset + 1] = clip.start + base + 1;
-        buffer[offset + 2] = frame - base;
+    static writeAnchor(buffer, offset, clip, phase, rate, time) {
+        buffer[offset] = clip.start;
+        buffer[offset + 1] = clip.steps;
+        buffer[offset + 2] = phase - time * rate;
+        buffer[offset + 3] = rate;
     }
 
     flush() {
         if (this.disposed) return;
         for (const record of this.records.values()) {
             if (!record.ready) continue;
-            const matching = [];
+            const matching = record.matching || (record.matching = []);
+            matching.length = 0;
             for (const npc of this.actors) {
                 const state = npc._gpuCrowd;
                 if (state.record === record && npc.root.isEnabled()) matching.push(npc);
@@ -383,28 +413,34 @@ class GashouderGPUCrowd {
                     batch.mesh.thinInstanceSetBuffer('gashouderPrevious', batch.previous, 4, false);
                 }
                 record.lastOrder = null;
-                record.wasAllBlended = false;
             }
-            let matricesDirty = record.lastCount !== count || !record.lastOrder;
-            let anyBlending = false;
+            let orderDirty = record.lastCount !== count || !record.lastOrder;
+            let matricesDirty = orderDirty;
+            let framesDirty = orderDirty, previousDirty = orderDirty;
             for (let idx = 0; idx < count; idx++) {
                 const npc = matching[idx];
                 const state = npc._gpuCrowd;
                 const yaw = npc.root.rotation?.y || 0;
-                if (!matricesDirty && (record.lastOrder[idx] !== npc || state.lastSlot !== idx || Math.abs((state.lastYaw ?? NaN) - yaw) > 1e-4)) {
-                    matricesDirty = true;
-                }
-                if (state.blend < 1) anyBlending = true;
+                if (!orderDirty && (record.lastOrder[idx] !== npc || state.lastSlot !== idx)) orderDirty = true;
+                if (Math.abs((state.lastYaw ?? NaN) - yaw) > 1e-4) matricesDirty = true;
+                const rate = GashouderGPUCrowd.activeGroupOf(npc).speedRatio / state.clip.duration;
+                if (state.anchorDirty || state.anchorRate !== rate) framesDirty = true;
+                if (state.previousDirty) previousDirty = true;
             }
-            const blendDirty = anyBlending || !record.wasAllBlended || matricesDirty;
-            if (matricesDirty) {
-                record.lastOrder = matching.slice();
+            matricesDirty ||= orderDirty;
+            framesDirty ||= orderDirty;
+            previousDirty ||= orderDirty;
+            if (orderDirty) {
+                record.lastOrder ||= [];
+                record.lastOrder.length = count;
+                for (let idx = 0; idx < count; idx++) record.lastOrder[idx] = matching[idx];
                 record.lastCount = count;
             }
             for (let idx = 0; idx < count; idx++) {
                 const npc = matching[idx];
                 const state = npc._gpuCrowd;
                 const yaw = npc.root.rotation?.y || 0;
+                const rate = GashouderGPUCrowd.activeGroupOf(npc).speedRatio / state.clip.duration;
                 for (let i = 0; i < record.batches.length; i++) {
                     const batch = record.batches[i];
                     // A batch part and its matching live part share identical mesh-local geometry.
@@ -413,16 +449,22 @@ class GashouderGPUCrowd {
                     if (matricesDirty) {
                         batch.matrices.set(original.computeWorldMatrix().m, idx * 16);
                     }
-                    GashouderGPUCrowd.writeFrame(batch.frames, idx * 4, state.clip, state.phase);
-                    batch.frames[idx * 4 + 3] = state.blend;
-                    if (blendDirty) {
-                        GashouderGPUCrowd.writeFrame(batch.previous, idx * 4, state.previous, state.previousPhase);
+                    if (framesDirty) {
+                        GashouderGPUCrowd.writeAnchor(batch.frames, idx * 4, state.clip, state.phase, rate, this.time);
+                    }
+                    if (previousDirty) {
+                        const offset = idx * 4;
+                        batch.previous[offset] = state.previous.start;
+                        batch.previous[offset + 1] = state.previous.steps;
+                        batch.previous[offset + 2] = state.previousPhase;
+                        batch.previous[offset + 3] = this.time - state.blend * 0.2;
                     }
                 }
                 state.lastSlot = idx;
                 state.lastYaw = yaw;
+                state.anchorRate = rate;
+                state.anchorDirty = state.previousDirty = false;
             }
-            record.wasAllBlended = !anyBlending;
             if (!count) record.lastCount = 0;
             for (const batch of record.batches) {
                 const mesh = batch.mesh;
@@ -430,8 +472,8 @@ class GashouderGPUCrowd {
                 mesh.setEnabled(count > 0);
                 if (!count) continue;
                 if (matricesDirty) mesh.thinInstanceBufferUpdated('matrix');
-                mesh.thinInstanceBufferUpdated('bakedVertexAnimationSettingsInstanced');
-                if (blendDirty) {
+                if (framesDirty) mesh.thinInstanceBufferUpdated('bakedVertexAnimationSettingsInstanced');
+                if (previousDirty) {
                     mesh.thinInstanceBufferUpdated('gashouderPrevious');
                 }
             }

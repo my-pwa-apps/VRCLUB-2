@@ -72,7 +72,7 @@ class ShowDirector {
 
     /** Look keys that describe the cue itself and must never be written onto the club. */
     static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel',
-        'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion', 'hueCycle']);
+        'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion', 'hueCycle', 'canopyMode', 'canopyHarmony']);
     static GASHOUDER_PROGRAMS = Object.freeze(['gashouder']);
     static NOCTURNE_PROGRAMS = Object.freeze(['nocturne', 'aesthetic']);
     static PROGRAM_LABELS = Object.freeze({
@@ -260,6 +260,9 @@ class ShowDirector {
                 aestheticSheet: { hue: 0.46, laserSheetActive: true, laserSheetOrigin: 'both',
                     laserSheetMotion: 'lateral', laserSpeed: [0.25, 0.65], lightsActive: true,
                     fogIntensity: 2, fogImmersion: 1, fogBurstMode: 'auto', ledLevel: 0.55 },
+                aestheticCanopy: { hue: 0.36, laserCanopyActive: true, canopyMode: 1,
+                    laserSpeed: [0.35, 0.72], lightsActive: true,
+                    fogIntensity: 2, fogImmersion: 0.85, fogBurstMode: 'auto', ledLevel: 0.45 },
                 aestheticPeak: { hue: 0.9, intensity: 1, punch: 0.25, lightsActive: true,
                     spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: 1, spotPrismActive: true,
                     ledPattern: 19, ledLevel: 0.9, lasersActive: true, strobesActive: true,
@@ -280,10 +283,10 @@ class ShowDirector {
             };
             const phrases = {
                 arrival: [['aestheticStill', 24], ['aestheticSheet', 16]],
-                pulse: [['aestheticRows', 24], ['aestheticFill', 24], ['aestheticSweepRows', 16], ['aestheticStill', 16], ['aestheticSheet', 16]],
-                ascent: [['aestheticFill', 16], ['aestheticSweepFill', 16], ['aestheticRows', 16], ['aestheticSheet', 16]],
-                ignition: [['aestheticPeak', 8], ['aestheticRows', 16], ['aestheticSweepRows', 16], ['aestheticFill', 16], ['aestheticSheet', 16]],
-                afterglow: [['aestheticSheet', 16], ['aestheticFade', 32]]
+                pulse: [['aestheticRows', 24], ['aestheticFill', 24], ['aestheticCanopy', 16], ['aestheticSweepRows', 16], ['aestheticStill', 16], ['aestheticSheet', 16]],
+                ascent: [['aestheticFill', 16], ['aestheticSweepFill', 16], ['aestheticCanopy', 16], ['aestheticRows', 16], ['aestheticSheet', 16]],
+                ignition: [['aestheticPeak', 8], ['aestheticRows', 16], ['aestheticCanopy', 16], ['aestheticSweepRows', 16], ['aestheticFill', 16], ['aestheticSheet', 16]],
+                afterglow: [['aestheticSheet', 16], ['aestheticCanopy', 16], ['aestheticFade', 32]]
             };
             for (const [name, cues] of Object.entries(phrases)) {
                 this.movements[name] = { ...this.movements[name], cues: cues.map(([look, bars]) => ({ look, bars })) };
@@ -349,7 +352,7 @@ class ShowDirector {
                 },
                 gashouderLift: {
                     hue: 0.06, hueCycle: true, palette: 'triad', intensity: [0.60, 0.76], punch: 0.23,
-                    ledPattern: 9, ledLevel: 0.60, ledHarmony: 'triad',
+                    ledPattern: 9, ledMulti: true, ledLevel: 0.60, ledHarmony: 'triad',
                     spotlightPattern: 6, spotSequence: 6, spotSequenceRate: 1, spotlightSpeed: [0.65, 1.0],
                     lasersActive: false, laserSpeed: [0.65, 1.0],
                     roofLevel: [0.45, 0.65], smokeRegion: 'all', fogBurstMode: 'auto',
@@ -388,11 +391,12 @@ class ShowDirector {
                     ledPattern: 5, ledLevel: 0.42, ledHarmony: 'match',
                     spotlightPattern: 2, spotSequence: 1,
                     spotlightSpeed: 0.7, roofLevel: 0.42, smokeRegion: 'stage',
+                    fogIntensity: [1.05, 1.35], fogImmersion: [0.05, 0.22],
                     fogBurstMode: 'continuous', gashouderCeilingMode: 1
                 },
                 gashouderDialogue: {
                     hue: 0.58, hueCycle: true, palette: 'triad', intensity: 0.64, punch: 0.18,
-                    ledPattern: 7, ledLevel: 0.46, ledHarmony: 'triad',
+                    ledPattern: 7, ledMulti: true, ledLevel: 0.46, ledHarmony: 'triad',
                     spotlightPattern: 5, spotSequence: 0, spotlightSpeed: 0.8,
                     spotHead0Color: 8, spotHead3Color: 8, spotHead0Motion: 2, spotHead3Motion: 2,
                     spotHead1Color: 6, spotHead4Color: 6, spotHead1Motion: 4, spotHead4Motion: 4,
@@ -411,15 +415,15 @@ class ShowDirector {
                     gashouderCeilingMode: 4
                 },
                 gashouderColumns: {
-                    hue: 0.12, intensity: 0.64, punch: 0.18,
-                    ledPattern: 11, ledLevel: 0.48, ledHarmony: 'analogous',
+                    hue: 0.12, palette: 'complementary', intensity: 0.64, punch: 0.18,
+                    ledPattern: 16, ledMulti: true, ledLevel: 0.48, ledHarmony: 'complement',
                     spotlightPattern: 1, spotSequence: 5, spotSequenceRate: 4,
                     spotlightSpeed: 0.55, roofLevel: 0.42, smokeRegion: 'all',
                     fogIntensity: 1.1, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 3
                 },
                 gashouderSplit: {
                     hue: 0.88, hueCycle: true, palette: 'complementary', intensity: 0.66, punch: 0.20,
-                    ledPattern: 8, ledLevel: 0.48, ledHarmony: 'complement',
+                    ledPattern: 8, ledMulti: true, ledLevel: 0.48, ledHarmony: 'complement',
                     spotlightPattern: 3, spotSequence: 3, spotSequenceRate: 2,
                     spotlightSpeed: 0.72, roofLevel: 0.46, smokeRegion: 'all',
                     fogIntensity: 1.2, fogImmersion: 0.15, fogBurstMode: 'continuous', gashouderCeilingMode: 2
@@ -430,6 +434,52 @@ class ShowDirector {
                     ledPattern: 13, ledLevel: 0.35, ledHarmony: 'follow',
                     roofLevel: 0.38, smokeRegion: 'ring',
                     fogIntensity: 0.95, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 2
+                },
+                gashouderGarden: {
+                    hue: 0.35, hueCycle: true, palette: 'complementary', intensity: 0.68, punch: 0.18,
+                    lightsActive: true, spotlightPattern: 3, spotlightSpeed: 0.55,
+                    laserCanopyActive: true, canopyMode: 0, canopyHarmony: true, laserSpeed: 0.72,
+                    ledPattern: 14, ledMulti: true, ledLevel: 0.32, ledHarmony: 'complement',
+                    roofLevel: 0.36, smokeRegion: 'stage',
+                    fogIntensity: 1.25, fogImmersion: 0.2, fogBurstMode: 'continuous', gashouderCeilingMode: 1
+                },
+                gashouderLotus: {
+                    hue: 0.48, hueCycle: true, palette: 'triad', intensity: [0.62, 0.78], punch: 0.22,
+                    lightsActive: false, laserCanopyActive: true, canopyMode: 2, canopyHarmony: true,
+                    laserSpeed: [0.65, 1.05],
+                    ledPattern: 3, ledMulti: true, ledLevel: 0.42, ledHarmony: 'triad',
+                    roofLevel: [0.42, 0.62], smokeRegion: 'all',
+                    fogIntensity: [1.2, 1.55], fogImmersion: [0.2, 0.45], fogBurstMode: 'auto', gashouderCeilingMode: 2
+                },
+                gashouderVortex: {
+                    hue: 0.82, hueCycle: true, palette: 'triad', intensity: 0.76, punch: 0.24,
+                    lightsActive: false, laserCanopyActive: true, canopyMode: 3, canopyHarmony: true,
+                    laserSpeed: 0.95,
+                    ledPattern: 11, ledMulti: true, ledLevel: 0.48, ledHarmony: 'follow',
+                    roofLevel: 0.54, smokeRegion: 'stage',
+                    fogIntensity: 1.4, fogImmersion: 0.35, fogBurstMode: 'continuous', gashouderCeilingMode: 3
+                },
+                gashouderCascade: {
+                    hue: 0.58, hueCycle: true, palette: 'complementary', intensity: 0.74, punch: 0.22,
+                    lightsActive: false, laserCanopyActive: true, canopyMode: 4, canopyHarmony: true,
+                    laserSpeed: 0.90,
+                    ledPattern: 15, ledMulti: true, ledLevel: 0.46, ledHarmony: 'complement',
+                    roofLevel: 0.52, smokeRegion: 'all',
+                    fogIntensity: 1.45, fogImmersion: 0.35, fogBurstMode: 'continuous', gashouderCeilingMode: 3
+                },
+                gashouderSilk: {
+                    hue: 0.42, colorLock: true, intensity: 0.46, punch: 0.08,
+                    lightsActive: false, laserCanopyActive: true, canopyMode: 1, laserSpeed: 0.42,
+                    ledPattern: 16, ledLevel: 0.28, ledHarmony: 'match',
+                    roofLevel: 0.38, smokeRegion: 'stage',
+                    fogIntensity: 0.95, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 0
+                },
+                gashouderAurora: {
+                    hue: 0.52, colorLock: true, intensity: 0.44, punch: 0.06,
+                    lightsActive: false, laserCanopyActive: true, canopyMode: 5, laserSpeed: 0.36,
+                    ledPattern: 16, ledLevel: 0.30, ledHarmony: 'match',
+                    roofLevel: 0.40, smokeRegion: 'stage',
+                    fogIntensity: 0.90, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 0
                 },
                 gashouderCanopy: {
                     hue: 0.57, intensity: 0.62, punch: 0,
@@ -475,6 +525,13 @@ class ShowDirector {
                     roofLevel: 0.32, fogIntensity: 1, fogImmersion: 0, fogBurstMode: 'continuous',
                     gashouderCeilingMode: 0
                 },
+                gashouderBreakCanopy: {
+                    hue: 0.38, colorLock: true, intensity: 0.34, punch: 0, lightsActive: false,
+                    laserCanopyActive: true, canopyMode: 5, laserSpeed: 0.28, spotlightSpeed: 0.22,
+                    ledPattern: 16, ledLevel: 0.16, ledWallSpeed: 0.28,
+                    roofLevel: 0.30, fogIntensity: 0.95, fogImmersion: 0, fogBurstMode: 'continuous',
+                    gashouderCeilingMode: 0
+                },
                 gashouderGather: {
                     hue: 0.78, intensity: [0.30, 0.36], punch: 0, ledPattern: 5, ledLevel: 0.25,
                     spotlightPattern: 1, spotlightSpeed: [0.22, 0.3], ledWallSpeed: 0.4,
@@ -486,7 +543,8 @@ class ShowDirector {
                     spotlightPattern: 2, spotSequence: 1, spotlightSpeed: 0.65
                 },
                 gashouderReturn: {
-                    hue: 0.80, intensity: 0.78, punch: 0.26, ledPattern: 6, ledLevel: 0.65,
+                    hue: 0.80, palette: 'complementary', intensity: 0.78, punch: 0.26,
+                    ledPattern: 6, ledMulti: true, ledLevel: 0.65, ledHarmony: 'complement',
                     spotlightPattern: 5, spotSequence: 2, spotlightSpeed: 0.9
                 }
             };
@@ -511,14 +569,14 @@ class ShowDirector {
                 }
             }
             const phrases = {
-                arrival: [['gashouderReveal', 8], ['gashouderOrbit', 8], ['gashouderCanopy', 8], ['gashouderStarfield', 8]],
+                arrival: [['gashouderReveal', 8], ['gashouderOrbit', 8], ['gashouderSilk', 8], ['gashouderCanopy', 8], ['gashouderStarfield', 8]],
                 pulse: [['gashouderOrbit', 8], ['gashouderChase', 8], ['gashouderSweep', 16],
-                    ['gashouderColumns', 12], ['gashouderCanopy', 16], ['gashouderCrown', 8],
-                    ['gashouderDialogue', 8], ['gashouderCathedral', 8], ['gashouderLaser', 8]],
-                ascent: [['gashouderLift', 16], ['gashouderSplit', 8], ['gashouderVeil', 12],
+                    ['gashouderColumns', 12], ['gashouderCanopy', 16], ['gashouderGarden', 12],
+                    ['gashouderCrown', 8], ['gashouderDialogue', 8], ['gashouderCathedral', 8], ['gashouderLaser', 8]],
+                ascent: [['gashouderLift', 16], ['gashouderLotus', 12], ['gashouderSplit', 8], ['gashouderVeil', 12],
                     ['gashouderStarfield', 8], ['gashouderCanopy', 8]],
-                ignition: [['gashouderAfterburn', 16], ['gashouderLaser', 8], ['gashouderDialogue', 8], ['gashouderVeil', 8]],
-                afterglow: [['gashouderStarfield', 8], ['gashouderAfterglow', 16], ['gashouderCanopy', 8]]
+                ignition: [['gashouderAfterburn', 16], ['gashouderVortex', 8], ['gashouderCascade', 8], ['gashouderDialogue', 8], ['gashouderVeil', 8]],
+                afterglow: [['gashouderStarfield', 8], ['gashouderAurora', 12], ['gashouderAfterglow', 16], ['gashouderCanopy', 8]]
             };
             this._setPhrases(phrases);
             const breakLooks = ['gashouderBreak', 'gashouderBreakMirror', 'gashouderBreakWall', 'gashouderBreakSheet'];
@@ -1110,6 +1168,7 @@ class ShowDirector {
             }
         }
         // Specialized cue modes must not leak into the next look when omitted.
+        club.laserCanopyActive = !!look.laserCanopyActive;
         club.laserSheetActive = !!look.laserSheetActive;
         club.laserSheetOrigin = look.laserSheetOrigin || 'both';
         club.laserSheetMotion = look.laserSheetMotion || 'vertical';
@@ -1262,7 +1321,7 @@ class ShowDirector {
                 club.spotSequence = 0;
                 club.spotlightPattern = 1;
                 club.spotlightMode = 1;
-                club.lightsActive = true;
+                if (!club.laserCanopyActive) club.lightsActive = true;
                 club.lasersActive = false;
                 club.laserSheetActive = false;
                 club.gashouderCeilingMode = 0;
@@ -1816,6 +1875,35 @@ class ShowDirector {
                 laserSpeed: [0.32, 0.60], fogIntensity: 1.9
             },
 
+            canopySilk: {
+                intensity: 0.84, punch: 0.20, palette: 'complementary', canopyMode: 1, canopyHarmony: true,
+                lightsActive: false, lasersActive: false, laserSheetActive: false, laserCanopyActive: true,
+                strobesActive: false, mirrorBallActive: false,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 14,
+                ledHarmony: 'complement', ledLevel: 0.55, ledWallSpeed: 0.55,
+                laserSpeed: [0.55, 0.85], fogIntensity: 1.5
+            },
+
+            canopyLotus: {
+                intensity: [0.76, 0.94], punch: 0.26, palette: 'triad', canopyMode: 2, canopyHarmony: true,
+                lightsActive: false, lasersActive: false, laserSheetActive: false, laserCanopyActive: true,
+                strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
+                mirrorBallActive: false,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 3,
+                ledHarmony: 'triad', ledLevel: 0.65, ledWallSpeed: [0.65, 1.05],
+                laserSpeed: [0.65, 1.15], fogIntensity: 1.6
+            },
+
+            canopyVortex: {
+                intensity: 0.94, punch: 0.34, palette: 'triad', canopyMode: 3, canopyHarmony: true,
+                lightsActive: false, lasersActive: false, laserSheetActive: false, laserCanopyActive: true,
+                strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.3,
+                mirrorBallActive: false,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 11,
+                ledHarmony: 'follow', ledLevel: 0.70, ledWallSpeed: 1.4,
+                laserSpeed: 1.3, fogIntensity: 1.7, fogBurstMode: 'auto'
+            },
+
             // ---------------------------------------------------------------
             // III. ASCENT — everything accelerates. Nothing here is static.
             // ---------------------------------------------------------------
@@ -2109,6 +2197,7 @@ class ShowDirector {
                 cues: [
                     { look: 'theWave',   bars: 38 },
                     { look: 'rowWave',   bars: 16 },
+                    { look: 'canopySilk', bars: 12 },
                     { look: 'columnFill', bars: 12 },
                     { look: 'deepBlue',  bars: 8 },
                     { look: 'crossfire', bars: 4 },
@@ -2123,6 +2212,7 @@ class ShowDirector {
                 minBars: 16,
                 cues: [
                     { look: 'rowBuild',   bars: 16 },
+                    { look: 'canopyLotus', bars: 8 },
                     { look: 'columnFillSweep', bars: 12 },
                     { look: 'heldBreath', bars: 8 },
                     { look: 'strobeHeartbeat', bars: 4 },
@@ -2138,6 +2228,7 @@ class ShowDirector {
                 cues: [
                     { look: 'detonation', bars: 2 },
                     { look: 'rowConversation', bars: 12 },
+                    { look: 'canopyVortex', bars: 8 },
                     { look: 'columnFillSweep', bars: 12 },
                     { look: 'chromaticRoom', bars: 2 },
                     { look: 'laserStorm', bars: 4 },

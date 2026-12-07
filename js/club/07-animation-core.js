@@ -30,6 +30,7 @@ class VRClubAnimationCore extends VRClubEffects {
         this.updateLEDWallPass(ctx);
         this.updateDanceFloorLEDs(ctx);
         this.updateLasers(ctx);
+        if (typeof this.updateLaserCanopy === 'function') this.updateLaserCanopy(ctx);
         this.updateSpotlights(ctx);
         if (typeof this._updateProjectedCharacterShadows === 'function') this._updateProjectedCharacterShadows();
         this.updateSpeakerCones(ctx);
@@ -50,6 +51,7 @@ class VRClubAnimationCore extends VRClubEffects {
         let active = 0;
         if (this.lightsActive) active++;
         if (this.lasersActive) active++;
+        if (this.laserCanopyActive) active++;
         if (this.laserSheetActive) active++;
         if (this.mirrorBallActive) active++;
         if (this.ledWallActive) active++;
@@ -216,6 +218,7 @@ class VRClubAnimationCore extends VRClubEffects {
         if (this.ledWallActive) brightness += 0.28 * master * Math.min(1, Math.max(0, this.ledWallLevel ?? 1));
         if (roofLit > 0) brightness += Math.min(0.16, roofLit * 0.22) * master;
         if (this.lasersActive) brightness += 0.10 * master;
+        if (this.laserCanopyActive) brightness += 0.14 * master;
         if (this.laserSheetActive) brightness += 0.12 * master;
         if (this.mirrorBallActive) brightness += 0.08 * master;
         if (this.strobesActive && !this.photosensitiveSafeMode) brightness += 0.12 * master;
@@ -271,6 +274,7 @@ class VRClubAnimationCore extends VRClubEffects {
         if (this.ledWallActive) reflectedEnergy += 0.060;
         if (this.lasersActive) reflectedEnergy += 0.070;
         if (this.laserSheetActive) reflectedEnergy += 0.090;
+        if (this.laserCanopyActive) reflectedEnergy += 0.080;
         if (this.mirrorBallActive) reflectedEnergy += 0.080;
         reflectedEnergy += roofWeight;
         reflectedEnergy *= master * (this.isInVRMode ? 0.6 : 1);
@@ -291,6 +295,17 @@ class VRClubAnimationCore extends VRClubEffects {
         if (color) {
             const laserWeight = (this.lasersActive ? 0.070 : 0) + (this.laserSheetActive ? 0.090 : 0);
             r += color.r * laserWeight; g += color.g * laserWeight; b += color.b * laserWeight; weight += laserWeight;
+        }
+        if (this.laserCanopyActive && typeof this._laserCanopyColor === 'function') {
+            const pri = this._laserCanopyColor();
+            const alt = typeof this._laserCanopySecondaryColor === 'function' ? this._laserCanopySecondaryColor() : pri;
+            if (pri) {
+                const ar = alt ? alt.r : pri.r, ag = alt ? alt.g : pri.g, ab = alt ? alt.b : pri.b;
+                r += (pri.r * 0.6 + ar * 0.4) * 0.085;
+                g += (pri.g * 0.6 + ag * 0.4) * 0.085;
+                b += (pri.b * 0.6 + ab * 0.4) * 0.085;
+                weight += 0.085;
+            }
         }
         color = this.mirrorBallActive && this.mirrorBallSpotlightColor;
         if (color) { r += color.r * 0.080; g += color.g * 0.080; b += color.b * 0.080; weight += 0.080; }
@@ -596,6 +611,17 @@ class VRClubAnimationCore extends VRClubEffects {
                 b += color.b * sourceWeight;
                 weight += sourceWeight;
             }
+            if (this.laserCanopyActive && laserLevel > 0) {
+                const canopyWeight = Math.min(0.018, laserLevel * 0.013);
+                const cPri = typeof this._laserCanopyColor === 'function' ? this._laserCanopyColor() : null;
+                const cAlt = typeof this._laserCanopySecondaryColor === 'function' ? this._laserCanopySecondaryColor() : cPri;
+                const pr = cPri ? cPri.r : 0.14, pg = cPri ? cPri.g : 1.00, pb = cPri ? cPri.b : 0.42;
+                const ar = cAlt ? cAlt.r : pr, ag = cAlt ? cAlt.g : pg, ab = cAlt ? cAlt.b : pb;
+                r += (pr * 0.6 + ar * 0.4) * canopyWeight;
+                g += (pg * 0.6 + ag * 0.4) * canopyWeight;
+                b += (pb * 0.6 + ab * 0.4) * canopyWeight;
+                weight += canopyWeight;
+            }
             if (this.ledWallActive) {
                 const meanLit = Math.min(1.5, this._airLedMeanLit || 0);
                 if (this.ledPanels && this._airLedHasMean && meanLit > 0.001) {
@@ -604,7 +630,7 @@ class VRClubAnimationCore extends VRClubEffects {
                     g += (this._airLedMeanG / meanLit) * sourceWeight;
                     b += (this._airLedMeanB / meanLit) * sourceWeight;
                     weight += sourceWeight;
-                } else if (this.ledShowColor && wallLevel > 0) {
+                } else if ((!this.ledPanels || !this._airLedHasMean) && this.ledShowColor && wallLevel > 0) {
                     const wallBright = Number.isFinite(this.ledWallBrightness)
                         ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.ledWallBrightness)) : 1;
                     const wallDrive = wallLevel * wallBright;
@@ -639,9 +665,15 @@ class VRClubAnimationCore extends VRClubEffects {
                     tintMix = Math.min(0.03, level * 0.012);
                 }
             }
-            if (this.ledWallActive && this.ledShowColor && wallLevel * 0.014 > tintMix) {
+            if (this.laserCanopyActive && typeof this._laserCanopyColor === 'function' && laserLevel * 0.014 > tintMix) {
+                activeColor = this._laserCanopyColor();
+                tintMix = Math.min(0.03, laserLevel * 0.014);
+            }
+            const wallBrightness = Number.isFinite(this.ledWallBrightness)
+                ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.ledWallBrightness)) : 1;
+            if (this.ledWallActive && this.ledShowColor && wallLevel * wallBrightness * 0.014 > tintMix) {
                 activeColor = this.ledShowColor;
-                tintMix = wallLevel * 0.014;
+                tintMix = wallLevel * wallBrightness * 0.014;
             }
         }
         const gashouder = this.venueId === 'gashouder';
@@ -697,7 +729,7 @@ class VRClubAnimationCore extends VRClubEffects {
                 }
             }
         } else {
-            const anyLit = !!(this.lightsActive || this.lasersActive || this.laserSheetActive || this.mirrorBallActive || this.ledWallActive);
+            const anyLit = !!(this.lightsActive || this.lasersActive || this.laserCanopyActive || this.laserSheetActive || this.mirrorBallActive || this.ledWallActive);
             const lightScale = anyLit ? dim : 0.08;
             if (activeColor && anyLit) {
                 haze.color1.r = (0.42 + activeColor.r * 0.22) * lightScale;
@@ -811,6 +843,46 @@ class VRClubAnimationCore extends VRClubEffects {
             pos.x += x - particle._airDriftX;
             pos.y += y - particle._airDriftY;
             pos.z += z - particle._airDriftZ;
+            if (plume) {
+                const currentAge = Number.isFinite(particle.age) ? particle.age : 0;
+                const previousAge = Number.isFinite(particle._airGroundAge) ? particle._airGroundAge : 0;
+                if (currentAge < previousAge) {
+                    particle._airGrounded = false;
+                    particle._airGroundAge = currentAge;
+                }
+                const stage = typeof window !== 'undefined' ? window.GASHOUDER_VENUE?.stage : null;
+                let surface = 0;
+                if (stage && Math.abs(pos.x - stage.x) <= stage.width * 0.5 &&
+                    Math.abs(pos.z - stage.z) <= stage.depth * 0.5) {
+                    surface = stage.height;
+                } else if (!this.gashouderLighting && pos.x >= -3 && pos.x <= 3 &&
+                    pos.z >= -20.5 && pos.z <= -16) {
+                    surface = 0.5;
+                }
+                const clearance = Math.max(0.24, Math.min(1.6, (particle.size || 1) * 0.44));
+                const contact = surface + clearance;
+                const below = contact - pos.y;
+                if (below > 0 || (pos.y < contact + 0.85 && currentAge > 0.35)) {
+                    if (below > 0) pos.y = contact;
+                    const velocity = particle.direction;
+                    if (velocity) {
+                        const vertDamp = Math.exp(-stepDt * 2.6);
+                        const horizDamp = Math.exp(-stepDt * (particle._airGrounded ? 1.85 : 0.95));
+                        velocity.y *= vertDamp;
+                        velocity.x *= horizDamp;
+                        velocity.z *= horizDamp;
+                        if (velocity.y < 0 && below >= -0.02) velocity.y = 0.018;
+                    }
+                    if (below > 0 && !particle._airGrounded) {
+                        particle._airGrounded = true;
+                        if (particle.direction) {
+                            particle.direction.x = particle.direction.x * 0.48 + Math.sin(angle) * 0.14;
+                            particle.direction.z = particle.direction.z * 0.48 + Math.cos(angle) * 0.14;
+                        }
+                    }
+                }
+                particle._airGroundAge = currentAge;
+            }
             particle._airDriftPhase = phase;
             particle._airDriftAge = Number.isFinite(particle.age) ? particle.age : null;
             particle._airDriftX = x;
@@ -831,6 +903,7 @@ class VRClubAnimationCore extends VRClubEffects {
         if (this.lightsActive && spots) {
             for (let i = 0; i < spots.length; i++) {
                 const spot = spots[i];
+                if (spot.beamVisible === false) continue;
                 const hit = spot._surfaceHit;
                 const kickGain = 1 + (this.kickPulse || 0) * 0.9;
                 const unpulsedIntensity = (spot._photoIntensity ?? 40) / kickGain;
@@ -894,7 +967,9 @@ class VRClubAnimationCore extends VRClubEffects {
             }
         }
         // Rotating ceiling laser beams cut moving coloured streaks through the smoke
-        if (this.lasersActive && this.lasers && dim > 0.02 && typeof this._aimLaserBeam === 'function') {
+        const laserLevel = Number.isFinite(this.laserBrightness)
+            ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.laserBrightness)) : 1;
+        if (this.lasersActive && this.lasers && dim > 0.02 && laserLevel > 0 && typeof this._aimLaserBeam === 'function') {
             const color = typeof this._laserColor === 'function' ? this._laserColor() : this.currentSpotColor;
             const scratch = this._airLaserDir || (this._airLaserDir = {
                 x: 0, y: -1, z: 0,
@@ -921,16 +996,51 @@ class VRClubAnimationCore extends VRClubEffects {
                     b.color = color;
                     b.ox = origin.x; b.oy = origin.y; b.oz = origin.z;
                     b.dx = scratch.x; b.dy = scratch.y; b.dz = scratch.z;
-                    b.tan = 0.055;
+                    b.tan = 0.042;
                     b.len = beam.length || 14;
-                    b.gain = 1.15 * dim;
+                    b.gain = 0.85 * dim * laserLevel;
+                    b.canopyBeam = false;
                     b.acc = 0;
                     n++;
                 }
             }
         }
+        if (this.laserCanopyActive && this._laserCanopy?.banks && dim > 0.02 && laserLevel > 0) {
+            const canopy = this._laserCanopy;
+            const priColor = typeof this._laserCanopyColor === 'function' ? this._laserCanopyColor() : canopy.haloColor;
+            const altColor = typeof this._laserCanopySecondaryColor === 'function' ? this._laserCanopySecondaryColor() : priColor;
+            const vrMod = frame % 3;
+            const vrGain = this.isInVRMode ? 2.1 : 1.0;
+            for (let bi = 0; bi < canopy.banks.length; bi++) {
+                const bank = canopy.banks[bi];
+                const origin = bank.originPos;
+                const bankColor = bank.isAlt ? altColor : priColor;
+                for (let k = 0; k < bank.beams.length; k++) {
+                    if (this.isInVRMode && (k % 3) !== vrMod) continue;
+                    const beam = bank.beams[k];
+                    const b = beams[n] || (beams[n] = {});
+                    b.spot = null;
+                    b.laserBeam = beam;
+                    b.canopyBeam = true;
+                    b.color = bankColor;
+                    b.ox = origin.x; b.oy = origin.y; b.oz = origin.z;
+                    b.dx = beam._airDirX; b.dy = beam._airDirY; b.dz = beam._airDirZ;
+                    b.tan = 0.045;
+                    b.len = beam.length || 28;
+                    b.gain = 0.76 * dim * laserLevel * (beam._gain ?? 1) * vrGain;
+                    b.acc = 0;
+                    n++;
+                }
+            }
+        }
+        this._airHazeSampled = 0;
+        this._airPlumeSampled = 0;
         for (let i = 0; i < n; i++) {
             const b = beams[i];
+            b.hazeAcc = 0;
+            b.plumeAcc = 0;
+            b.startSpotMedium = b.spot ? b.spot._mediumDensity : null;
+            b.startLaserMedium = b.laserBeam ? b.laserBeam.mediumDensity : null;
             const ex = b.ox + b.dx * b.len;
             const ey = b.oy + b.dy * b.len;
             const ez = b.oz + b.dz * b.len;
@@ -994,17 +1104,25 @@ class VRClubAnimationCore extends VRClubEffects {
     }
 
     /**
-     * Downsample the live 21×10 LED wall (`this.ledPanels`) into a 7×3 spatial emitter grid once per frame.
+     * Downsample the live LED wall (`this.ledPanels`) into a spatial emitter grid once per frame
+     * (7×3 in NOCTURNE, 14×4 across Gashouder's 45 m curved backdrop).
      * Each cell stores [R, G, B] so multi-colour patterns and moving waves on the wall naturally travel
      * across the smoke particles in 3D space. Allocates nothing per frame.
      */
     _gatherAirLedWall() {
         const frame = this.scene ? this.scene.getFrameId() : 0;
-        if (this._airLedFrame === frame) return this._airLedActive;
-        this._airLedFrame = frame;
         const dim = (this.masterIntensity == null ? 1 : Math.max(0, Math.min(1, this.masterIntensity))) *
             (this.ledWallLevel == null ? 1 : Math.max(0, Math.min(1, this.ledWallLevel)));
-        if (!this.ledWallActive || dim <= 0.01) {
+        if (this._airLedFrame === frame && this._airLedFrameGeneration === this._ledWallGeneration &&
+            this._airLedFrameEnabled === this.ledWallActive &&
+            this._airLedFrameBrightness === this.ledWallBrightness &&
+            this._airLedFrameDim === dim) return this._airLedActive;
+        this._airLedFrame = frame;
+        this._airLedFrameGeneration = this._ledWallGeneration;
+        this._airLedFrameEnabled = this.ledWallActive;
+        this._airLedFrameBrightness = this.ledWallBrightness;
+        this._airLedFrameDim = dim;
+        if (!this.ledWallActive || dim <= 0.01 || this.ledWallBrightness === 0) {
             this._airLedMeanR = this._airLedMeanG = this._airLedMeanB = this._airLedMeanLit = 0;
             this._airLedHasMean = true;
             this._airLedActive = false;
@@ -1017,21 +1135,32 @@ class VRClubAnimationCore extends VRClubEffects {
         }
         this._airLedCachedGen = ledGen;
         this._airLedCachedDim = dim;
-        const grid = this._airLedGrid || (this._airLedGrid = new Float32Array(7 * 3 * 3));
         const panels = this.ledPanels;
         const cols = this.ledCols || 21;
         const rows = this.ledRows || 10;
+        const wideWall = Boolean(this.venueId === 'gashouder' || cols > 28);
+        const gridCols = wideWall ? 14 : 7;
+        const gridRows = wideWall ? 4 : 3;
+        const cellCount = gridCols * gridRows;
+        const gridLen = cellCount * 3;
+        const grid = (this._airLedGrid && this._airLedGrid.length === gridLen)
+            ? this._airLedGrid
+            : (this._airLedGrid = new Float32Array(gridLen));
         if (panels && panels.length >= cols * rows) {
             let any = false;
             let meanR = 0, meanG = 0, meanB = 0;
             const rowB1 = Math.max(1, Math.floor(rows * 0.3));
             const rowB2 = Math.max(rowB1 + 1, Math.floor(rows * 0.7));
-            for (let gy = 0; gy < 3; gy++) {
-                const r0 = gy === 0 ? 0 : (gy === 1 ? rowB1 : rowB2);
-                const r1 = gy === 0 ? rowB1 : (gy === 1 ? rowB2 : rows);
-                for (let gx = 0; gx < 7; gx++) {
-                    const c0 = Math.floor(gx * cols / 7);
-                    const c1 = Math.max(c0 + 1, Math.floor((gx + 1) * cols / 7));
+            for (let gy = 0; gy < gridRows; gy++) {
+                const r0 = gridRows === 3
+                    ? (gy === 0 ? 0 : (gy === 1 ? rowB1 : rowB2))
+                    : Math.floor(gy * rows / gridRows);
+                const r1 = gridRows === 3
+                    ? (gy === 0 ? rowB1 : (gy === 1 ? rowB2 : rows))
+                    : Math.max(r0 + 1, Math.floor((gy + 1) * rows / gridRows));
+                for (let gx = 0; gx < gridCols; gx++) {
+                    const c0 = Math.floor(gx * cols / gridCols);
+                    const c1 = Math.max(c0 + 1, Math.floor((gx + 1) * cols / gridCols));
                     let sr = 0, sg = 0, sb = 0, cnt = 0;
                     for (let r = r0; r < r1; r++) {
                         const rowOff = r * cols;
@@ -1044,7 +1173,7 @@ class VRClubAnimationCore extends VRClubEffects {
                         }
                     }
                     const inv = cnt > 0 ? dim / cnt : 0;
-                    const idx = (gy * 7 + gx) * 3;
+                    const idx = (gy * gridCols + gx) * 3;
                     grid[idx] = sr * inv;
                     grid[idx + 1] = sg * inv;
                     grid[idx + 2] = sb * inv;
@@ -1054,9 +1183,9 @@ class VRClubAnimationCore extends VRClubEffects {
                     if (grid[idx] + grid[idx + 1] + grid[idx + 2] > 0.005) any = true;
                 }
             }
-            this._airLedMeanR = meanR / 21;
-            this._airLedMeanG = meanG / 21;
-            this._airLedMeanB = meanB / 21;
+            this._airLedMeanR = meanR / cellCount;
+            this._airLedMeanG = meanG / cellCount;
+            this._airLedMeanB = meanB / cellCount;
             this._airLedMeanLit = Math.max(this._airLedMeanR, this._airLedMeanG, this._airLedMeanB);
             this._airLedHasMean = true;
             this._airLedActive = any;
@@ -1070,7 +1199,7 @@ class VRClubAnimationCore extends VRClubEffects {
             return false;
         }
         let meanR = 0, meanG = 0, meanB = 0;
-        for (let i = 0; i < 21; i++) {
+        for (let i = 0; i < cellCount; i++) {
             const idx = i * 3;
             grid[idx] = fallback.r * dim;
             grid[idx + 1] = fallback.g * dim;
@@ -1079,18 +1208,23 @@ class VRClubAnimationCore extends VRClubEffects {
             meanG += grid[idx + 1];
             meanB += grid[idx + 2];
         }
-        this._airLedMeanR = meanR / 21;
-        this._airLedMeanG = meanG / 21;
-        this._airLedMeanB = meanB / 21;
+        this._airLedMeanR = meanR / cellCount;
+        this._airLedMeanG = meanG / cellCount;
+        this._airLedMeanB = meanB / cellCount;
         this._airLedMeanLit = Math.max(this._airLedMeanR, this._airLedMeanG, this._airLedMeanB);
         this._airLedHasMean = true;
         this._airLedActive = true;
         return true;
     }
 
-    /** Sample the 7×3 spatial LED-wall grid at a 3D particle position `pos` (writes `out.r/g/b/lit`). */
+    /** Sample the spatial LED-wall grid (7×3 or 14×4) at a 3D particle position `pos` (writes `out.r/g/b/lit`). */
     _sampleAirLedWall(pos, out) {
         const grid = this._airLedGrid;
+        if (!grid || grid.length < 63) { out.r = out.g = out.b = out.lit = 0; return; }
+        const wideGrid = grid.length === 14 * 4 * 3;
+        const gridCols = wideGrid ? 14 : 7;
+        const gridRows = wideGrid ? 4 : 3;
+        const strideY = gridCols * 3;
         const gashouder = this.venueId === 'gashouder';
         let wallZ = -20;
         if (gashouder) {
@@ -1103,23 +1237,23 @@ class VRClubAnimationCore extends VRClubEffects {
         const spanY = gashouder ? 9.2 : 9;
         const dz = Math.max(0.6, pos.z - wallZ);
         if (dz > maxDist) { out.r = out.g = out.b = out.lit = 0; return; }
-        const u = Math.max(0, Math.min(5.999, ((pos.x + halfW) / (halfW * 2)) * 6));
-        const v = Math.max(0, Math.min(1.999, ((pos.y - baseY) / spanY) * 2));
+        const u = Math.max(0, Math.min(gridCols - 1.001, ((pos.x + halfW) / (halfW * 2)) * (gridCols - 1)));
+        const v = Math.max(0, Math.min(gridRows - 1.001, ((pos.y - baseY) / spanY) * (gridRows - 1)));
         const ix = u | 0, iy = v | 0;
         const fx = u - ix, fy = v - iy;
-        const i00 = (iy * 7 + ix) * 3;
+        const i00 = (iy * gridCols + ix) * 3;
         const i10 = i00 + 3;
-        const i01 = i00 + 21;
+        const i01 = i00 + strideY;
         const i11 = i01 + 3;
         const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
         let r = grid[i00] * w00 + grid[i10] * w10 + grid[i01] * w01 + grid[i11] * w11;
         let g = grid[i00 + 1] * w00 + grid[i10 + 1] * w10 + grid[i01 + 1] * w01 + grid[i11 + 1] * w11;
         let b = grid[i00 + 2] * w00 + grid[i10 + 2] * w10 + grid[i01 + 2] * w01 + grid[i11 + 2] * w11;
-        // Area-light angular spread with distance from the wall while preserving left/centre/right colour separation
+        // Area-light angular spread with distance from the wall while preserving lateral colour separation
         const spread = Math.min(0.35, dz * 0.02);
         if (spread > 0.01) {
-            const leftIdx = (iy * 7 + Math.max(0, ix - 1)) * 3;
-            const rightIdx = (iy * 7 + Math.min(6, ix + 2)) * 3;
+            const leftIdx = (iy * gridCols + Math.max(0, ix - 1)) * 3;
+            const rightIdx = (iy * gridCols + Math.min(gridCols - 1, ix + 2)) * 3;
             r = r * (1 - spread) + (grid[leftIdx] + grid[rightIdx]) * 0.5 * spread;
             g = g * (1 - spread) + (grid[leftIdx + 1] + grid[rightIdx + 1]) * 0.5 * spread;
             b = b * (1 - spread) + (grid[leftIdx + 2] + grid[rightIdx + 2]) * 0.5 * spread;
@@ -1136,9 +1270,14 @@ class VRClubAnimationCore extends VRClubEffects {
         const frame = this.scene ? this.scene.getFrameId() : 0;
         if (this._airSheetFrame === frame) return this._airSheets;
         this._airSheetFrame = frame;
+        this._airSheetSampled = 0;
+        this._airSheetBoostStart = this._laserSheetSmokeBoost;
         const sheets = this._airSheets || (this._airSheets = []);
         let n = 0;
-        if (this.laserSheetActive && this.laserSheetSource && (this.masterIntensity == null || this.masterIntensity > 0.02)) {
+        const sheetLevel = Number.isFinite(this.laserSheetBrightness)
+            ? Math.min(this.photosensitiveSafeMode ? 1 : 3, Math.max(0, this.laserSheetBrightness)) : 1;
+        if (this.laserSheetActive && sheetLevel > 0 && this.laserSheetSource &&
+            (this.masterIntensity == null || this.masterIntensity > 0.02)) {
             const addSource = (housing) => {
                 if (!housing || !housing.position || !housing.rotation) return;
                 const pitch = housing.rotation.x || 0;
@@ -1146,6 +1285,7 @@ class VRClubAnimationCore extends VRClubEffects {
                 const cp = Math.cos(pitch), sp = Math.sin(pitch);
                 const cy = Math.cos(yaw), sy = Math.sin(yaw);
                 const s = sheets[n] || (sheets[n] = {});
+                s.housing = housing;
                 s.ox = housing.position.x; s.oy = housing.position.y; s.oz = housing.position.z;
                 // Orthonormal basis of the projector under Euler YXZ(yaw, pitch, 0):
                 // forward (local +Z), plane normal (local +Y), and lateral fan axis (local +X)
@@ -1181,6 +1321,53 @@ class VRClubAnimationCore extends VRClubEffects {
         return sheets;
     }
 
+    _airLightingNeedsRefresh(frameId) {
+        if (this._airLightingSourceFrame === frameId) return this._airLightingRefresh;
+        this._airLightingSourceFrame = frameId;
+        const dim = this.masterIntensity == null || this.masterIntensity > 0.01;
+        const laserLevel = !Number.isFinite(this.laserBrightness) || this.laserBrightness > 0;
+        const sheetLevel = !Number.isFinite(this.laserSheetBrightness) || this.laserSheetBrightness > 0;
+        const wallLevel = (this.ledWallLevel == null || this.ledWallLevel > 0.01) &&
+            (!Number.isFinite(this.ledWallBrightness) || this.ledWallBrightness > 0);
+        let strobe = false;
+        if (dim && this.strobesActive && !this.photosensitiveSafeMode && this.strobes) {
+            for (const fixture of this.strobes) {
+                if (fixture && fixture.flashDuration > 0) { strobe = true; break; }
+            }
+        }
+        const roof = this.venueId === 'gashouder' &&
+            Math.max(this._gashouderRoofR || 0, this._gashouderRoofG || 0, this._gashouderRoofB || 0) > 0;
+        const mask = (dim && this.lightsActive ? 1 : 0) |
+            (dim && this.lasersActive && laserLevel ? 2 : 0) |
+            (dim && this.laserCanopyActive && laserLevel ? 4 : 0) |
+            (dim && this.laserSheetActive && sheetLevel ? 8 : 0) |
+            (dim && this.mirrorBallActive ? 16 : 0) |
+            (dim && this.mirrorBallActive && this.mirrorBallRaysActive !== false ? 32 : 0) |
+            (dim && this.ledWallActive && wallLevel && this._airLedActive !== false ? 64 : 0) |
+            (dim && roof ? 128 : 0) | (strobe ? 256 : 0);
+        let refresh = this._airLightingSourceMask !== undefined && (this._airLightingSourceMask & ~mask) !== 0;
+        this._airLightingSourceMask = mask;
+        const sheetLead = (mask & 8) ? this.laserSheetSource : null;
+        const sheetFollower = (mask & 8) ? this._laserSheetFollower?.mount?.housing : null;
+        if ((this._airLightingSheetLead && this._airLightingSheetLead !== sheetLead &&
+                this._airLightingSheetLead !== sheetFollower) ||
+            (this._airLightingSheetFollower && this._airLightingSheetFollower !== sheetLead &&
+                this._airLightingSheetFollower !== sheetFollower)) refresh = true;
+        this._airLightingSheetLead = sheetLead;
+        this._airLightingSheetFollower = sheetFollower;
+        if (this.spotlights) {
+            const kickGain = 1 + (this.kickPulse || 0) * 0.9;
+            for (const spot of this.spotlights) {
+                const on = Boolean(dim && this.lightsActive && spot.beamVisible !== false &&
+                    (spot._photoIntensity ?? 40) / kickGain > 0.8);
+                if (spot._airLightingOn === true && !on) refresh = true;
+                spot._airLightingOn = on;
+            }
+        }
+        this._airLightingRefresh = refresh;
+        return refresh;
+    }
+
     /**
      * Evaluate how strongly a smoke puff at `pos` is sliced by the active scanning laser sheets:
      * includes lateral fan bounds, galvo turnaround edge brightening, 1/r radial falloff,
@@ -1188,6 +1375,7 @@ class VRClubAnimationCore extends VRClubEffects {
      */
     _sampleAirSheets(pos, size, isPlume, dim, cp, sheets, nSheets) {
         let sheetLit = 0;
+        this._airSheetOccluded = false;
         const t = this._airSheetTime || 0;
         const gashouderSheet = Boolean(this.gashouderLighting || this.venueId === 'gashouder');
         const maxAlong = gashouderSheet ? (this._laserSheetLength || 64) : 24;
@@ -1213,7 +1401,10 @@ class VRClubAnimationCore extends VRClubEffects {
             const uNorm = Math.min(1, Math.abs(across) / Math.max(0.1, fanHalfW));
             const u2 = uNorm * uNorm;
             const edgeBoost = 0.78 + 0.35 * u2 * u2 * u2;
-            const falloff = Math.min(1, Math.pow(3.5 / Math.max(along, 1.5), 0.42)) * Math.exp(-airDecay * along);
+            const gashouderSheet = Boolean(this.gashouderLighting || this.venueId === 'gashouder');
+            const falloff = gashouderSheet
+                ? Math.min(1, Math.pow(5.5 / Math.max(along, 2.0), 0.34)) * Math.exp(-airDecay * 0.55 * along)
+                : Math.min(1, Math.pow(3.5 / Math.max(along, 1.5), 0.42)) * Math.exp(-airDecay * along);
             const wisp = 0.72 + 0.28 * Math.sin(along * 0.9 - t * 3.0) * Math.cos(across * 1.15 + t * 1.6);
             let phase = 0.75;
             if (cp) {
@@ -1224,7 +1415,10 @@ class VRClubAnimationCore extends VRClubEffects {
                 phase = 0.65 + Math.min(0.65, 0.24 / (denom * Math.sqrt(denom)));
             }
             // Subtle, delicate sheet slice: the laser sheet is a thin low-alpha veil, not a spotlight
-            const contrib = (0.22 * veil * veil + 0.38 * core) * edgeBoost * falloff * wisp * phase * dim;
+            const shadow = this._laserSheetShadows ? this._laserSheetShadows.visibility(pos, sh) : 1;
+            if (shadow === 0) this._airSheetOccluded = true;
+            const sliceProfile = gashouderSheet ? (0.25 * veil * veil + 0.46 * core) : (0.22 * veil * veil + 0.38 * core);
+            const contrib = sliceProfile * edgeBoost * falloff * wisp * phase * dim * shadow;
             sheetLit += contrib;
             sh.acc += contrib;
         }
@@ -1324,7 +1518,10 @@ class VRClubAnimationCore extends VRClubEffects {
         const frameMs = this.engine && typeof this.engine.getDeltaTime === 'function' ? this.engine.getDeltaTime() : 0;
         const dt = Number.isFinite(frameMs) && frameMs > 0 ? Math.min(4 / 60, frameMs / 1000) : 1 / 60;
         const gashouderVR = this.isInVRMode && Boolean(this.gashouderLighting || this.venueId === 'gashouder');
-        const stride = gashouderVR ? 4 : (this.isInVRMode && !isPlume ? 3 : 1);
+        const ledActive = this._gatherAirLedWall ? this._gatherAirLedWall() : false;
+        const refresh = (this._airLightingNeedsRefresh || VRClubAnimationCore.prototype._airLightingNeedsRefresh)
+            .call(this, frameId);
+        const stride = refresh ? 1 : (gashouderVR ? 4 : (this.isInVRMode && !isPlume ? 3 : 1));
         const start = stride > 1 ? (frameId + (mode === 'dust' ? 1 : 0)) % stride : 0;
         if (stride > 1 && !isPlume && this._airMediumClearFrame !== frameId) {
             this._airMediumClearFrame = frameId;
@@ -1338,12 +1535,19 @@ class VRClubAnimationCore extends VRClubEffects {
                     }
                 }
             }
+            if (this._laserCanopy?.banks) {
+                for (const bank of this._laserCanopy.banks) {
+                    for (const beam of bank.beams) beam.mediumDensity = null;
+                }
+            }
         }
         const beams = this._gatherAirBeams();
         const nBeams = this._airBeamCount || 0;
+        if (!mode || mode !== 'dust') {
+            for (let k = 0; k < nBeams; k++) beams[k].acc = 0;
+        }
         const sheets = this._gatherAirSheets ? this._gatherAirSheets() : null;
         const nSheets = this._airSheetCount || 0;
-        const ledActive = this._gatherAirLedWall ? this._gatherAirLedWall() : false;
         const ledSample = this._airLedSample || (this._airLedSample = { r: 0, g: 0, b: 0, lit: 0 });
         const mirrorSample = this._airMirrorSample || (this._airMirrorSample = { r: 0, g: 0, b: 0, lit: 0 });
         const laserColor = ((nSheets > 0 || this.lasersActive) && typeof this._laserColor === 'function') ? this._laserColor() : null;
@@ -1351,7 +1555,10 @@ class VRClubAnimationCore extends VRClubEffects {
         const cp = cam ? (cam.globalPosition || cam.position) : null;
         const tint = this.currentSpotColor;
         const isDust = mode === 'dust';
+        const gashouderSheet = Boolean(this.gashouderLighting || this.venueId === 'gashouder');
         const dim = Number.isFinite(this.masterIntensity) ? Math.max(0, Math.min(1, this.masterIntensity)) : 1;
+        const sheetLevel = Number.isFinite(this.laserSheetBrightness)
+            ? Math.min(this.photosensitiveSafeMode ? 1 : 3, Math.max(0, this.laserSheetBrightness)) : 1;
         const maxQ = isPlume ? 5.5 : 1.0;
         let strobeFiring = false;
         if (dim > 0.01 && this.strobesActive && !this.photosensitiveSafeMode && this.strobes) {
@@ -1372,6 +1579,7 @@ class VRClubAnimationCore extends VRClubEffects {
             const cz = hasBeamCamera ? cp.z - pos.z : 0;
             const cameraDistance = hasBeamCamera ? (Math.sqrt(cx * cx + cy * cy + cz * cz) || 1) : 1;
             let lit = 0;
+            let laserHitLit = 0;
             let beamR = 0, beamG = 0, beamB = 0;
             const washEnabled = isPlume && Boolean(this.gashouderLighting);
             const candidates = (this._airBeamCandidatesAt || VRClubAnimationCore.prototype._airBeamCandidatesAt)
@@ -1391,7 +1599,7 @@ class VRClubAnimationCore extends VRClubEffects {
                 if (t < 0.25 || t > b.len) continue;
                 const radialSq = Math.max(0, vx * vx + vy * vy + vz * vz - t * t);
                 const bc = b.color || tint;
-                if (washEnabled && radialSq < 51.84) {
+                if (washEnabled && !b.canopyBeam && radialSq < 51.84) {
                     const edge = 1 - Math.sqrt(radialSq) / 7.2;
                     const wash = 0.035 * edge * edge * b.gain / (1 + t * 0.08);
                     lit += wash;
@@ -1408,21 +1616,32 @@ class VRClubAnimationCore extends VRClubEffects {
                 if (q < 1) {
                     const edge = 1 - q;
                     w = edge * edge * (3 - 2 * edge) * b.gain;
-                    if (!isDust && (b.spot || b.laserBeam)) b.acc += w;
+                    if (!isDust && (b.spot || b.laserBeam)) {
+                        b.acc += w;
+                        if (isPlume) b.plumeAcc = (b.plumeAcc || 0) + w;
+                        else b.hazeAcc = (b.hazeAcc || 0) + w;
+                    }
                 } else {
                     // Anisotropic Mie aureole around the moving beam so sweeping beams visibly travel across adjacent puffs
                     const halo = (maxQ - q) / (maxQ - 1);
-                    w = 0.34 * halo * halo * b.gain / (1 + t * 0.05);
+                    w = (b.canopyBeam ? 0.42 : 0.34) * halo * halo * b.gain / (1 + t * 0.045);
                 }
                 let phase = 0.5;
                 if (cp) {
                     const cosT = (cx * b.dx + cy * b.dy + cz * b.dz) / cameraDistance;
-                    // Henyey-Greenstein g = 0.5, normalised to 1 at cosT = 1
-                    const denom = 1.25 - cosT;
-                    phase = Math.min(1, 0.35 / (denom * Math.sqrt(denom)));
+                    if (b.laserBeam) {
+                        // Coherent laser forward Mie scattering (g = 0.64): vivid Tyndall glow looking toward stage/truss projectors
+                        const denom = 1.4096 - 1.28 * cosT;
+                        phase = Math.min(2.25, 0.32 + 0.33 / (denom * Math.sqrt(denom)));
+                    } else {
+                        // Henyey-Greenstein g = 0.5, normalised to 1 at cosT = 1
+                        const denom = 1.25 - cosT;
+                        phase = Math.min(1, 0.35 / (denom * Math.sqrt(denom)));
+                    }
                 }
-                const contrib = w * (0.35 + 0.65 * phase);
+                const contrib = w * (b.laserBeam ? (0.30 + 0.70 * phase) : (0.35 + 0.65 * phase));
                 lit += contrib;
+                if (b.laserBeam) laserHitLit += contrib;
                 if (bc) {
                     beamR += bc.r * contrib;
                     beamG += bc.g * contrib;
@@ -1430,26 +1649,43 @@ class VRClubAnimationCore extends VRClubEffects {
                 }
             }
             const airState = p._airLightState || (p._airLightState = {
-                beam: { r: 0, g: 0, b: 0, lit: 0 },
+                beam: { r: 0, g: 0, b: 0, lit: 0, laserLit: 0 },
                 sheet: { r: 0, g: 0, b: 0, lit: 0 },
                 local: { r: 0, g: 0, b: 0, lit: 0 }
             });
             if (!airState.local) airState.local = { r: 0, g: 0, b: 0, lit: 0 };
             if (dim <= 0.01) {
-                airState.beam.r = airState.beam.g = airState.beam.b = airState.beam.lit = 0;
+                airState.beam.r = airState.beam.g = airState.beam.b = airState.beam.lit = airState.beam.laserLit = 0;
                 airState.sheet.r = airState.sheet.g = airState.sheet.b = airState.sheet.lit = 0;
+            } else if (refresh) {
+                airState.beam.r = beamR;
+                airState.beam.g = beamG;
+                airState.beam.b = beamB;
+                airState.beam.lit = lit;
+                airState.beam.laserLit = laserHitLit;
             } else {
-                easeAirLightSample(airState.beam, beamR, beamG, beamB, lit, dt, 0.12, 0.32);
+                const beamAttack = laserHitLit > lit * 0.45 ? 0.075 : 0.12;
+                easeAirLightSample(airState.beam, beamR, beamG, beamB, lit, dt, beamAttack, 0.30);
+                const prevLaser = airState.beam.laserLit || 0;
+                const laserTau = laserHitLit >= prevLaser ? 0.075 : 0.28;
+                airState.beam.laserLit = prevLaser + (laserHitLit - prevLaser) * (1 - Math.exp(-dt / laserTau));
+                if (!(airState.beam.laserLit >= 1e-6)) airState.beam.laserLit = 0;
                 beamR = airState.beam.r;
                 beamG = airState.beam.g;
                 beamB = airState.beam.b;
                 lit = airState.beam.lit;
+                laserHitLit = airState.beam.laserLit;
             }
             const rawSheetLit = nSheets > 0
-                ? (this._sampleAirSheets || VRClubAnimationCore.prototype._sampleAirSheets).call(this, pos, p.size || 1, isPlume, dim, cp, sheets, nSheets)
+                ? (this._sampleAirSheets || VRClubAnimationCore.prototype._sampleAirSheets).call(this, pos, p.size || 1, isPlume, dim * sheetLevel, cp, sheets, nSheets)
                 : 0;
             const sheetColor = laserColor || tint;
-            if (dim > 0.01) {
+            if (refresh || this._airSheetOccluded) {
+                airState.sheet.r = sheetColor ? sheetColor.r * rawSheetLit : 0;
+                airState.sheet.g = sheetColor ? sheetColor.g * rawSheetLit : 0;
+                airState.sheet.b = sheetColor ? sheetColor.b * rawSheetLit : 0;
+                airState.sheet.lit = rawSheetLit;
+            } else if (dim > 0.01) {
                 easeAirLightSample(airState.sheet,
                     sheetColor ? sheetColor.r * rawSheetLit : 0,
                     sheetColor ? sheetColor.g * rawSheetLit : 0,
@@ -1471,12 +1707,13 @@ class VRClubAnimationCore extends VRClubEffects {
                     const roofG = this._gashouderRoofG || 0;
                     const roofB = this._gashouderRoofB || 0;
                     const roofLit = Math.max(roofR, roofG, roofB);
-                    if (roofLit > 0 && pos.y > 0.5) {
+                    if (roofLit > 0 && pos.y > -0.1) {
                         const radNorm = Math.min(1, Math.sqrt(pos.x * pos.x + pos.z * pos.z) / 26.4);
                         const roofY = 14.5 - 4.5 * radNorm;
                         const dy = Math.max(0.8, roofY - pos.y);
                         if (dy < 13.5) {
-                            const rw = Math.min(0.32, (0.42 * dim) / (1 + dy * 0.22 + dy * dy * 0.025));
+                            const lowAirFade = Math.min(1, Math.max(0.22, (pos.y + 0.25) / 0.85));
+                            const rw = Math.min(0.32, (0.42 * dim * lowAirFade) / (1 + dy * 0.22 + dy * dy * 0.025));
                             localR += roofR * rw;
                             localG += roofG * rw;
                             localB += roofB * rw;
@@ -1508,6 +1745,14 @@ class VRClubAnimationCore extends VRClubEffects {
                         localR += mc.r * mw; localG += mc.g * mw; localB += mc.b * mw; localLit += mw;
                     }
                 }
+                if (isPlume && (pos.y < 1.55 || p._airGrounded) && this._airBounceLit > 0.001) {
+                    const floorFade = Math.min(1, Math.max(p._airGrounded ? 0.45 : 0, (1.55 - pos.y) / 1.35));
+                    const floorWeight = this._airBounceLit * (0.22 + 0.52 * floorFade);
+                    localR += (this._airBounceR / this._airBounceLit) * floorWeight;
+                    localG += (this._airBounceG / this._airBounceLit) * floorWeight;
+                    localB += (this._airBounceB / this._airBounceLit) * floorWeight;
+                    localLit += floorWeight;
+                }
                 if (strobeFiring) {
                     const strobeSample = this._airStrobeSample || (this._airStrobeSample = { r: 0, g: 0, b: 0, lit: 0 });
                     (this._sampleAirStrobes || VRClubAnimationCore.prototype._sampleAirStrobes).call(this, pos, dim, cp, strobeSample);
@@ -1532,48 +1777,62 @@ class VRClubAnimationCore extends VRClubEffects {
                 c.r = 0.04; c.g = 0.04; c.b = 0.055; c.a = 0;
             }
             if (isPlume) {
-                const sheetWeight = sheetLit * 0.45;
+                const sheetWeight = sheetLit * (gashouderSheet ? 0.68 : 0.45);
                 const totalLit = localLit + lit + sheetWeight;
                 if (!(totalLit > 0.001)) {
                     // No light reaching this particle's 3D position: smoke stays dark unlit fog
                     c.r = 0.02;
                     c.g = 0.022;
                     c.b = 0.03;
-                    c.a *= 0.08;
+                    c.a *= (pos.y < 1.55 || p._airGrounded) ? 0.34 : 0.08;
                 } else {
                     const sheetScale = sheetLit > 1e-6 ? sheetWeight / sheetLit : 0;
                     const rSum = localR + beamR + airState.sheet.r * sheetScale;
                     const gSum = localG + beamG + airState.sheet.g * sheetScale;
                     const bSum = localB + beamB + airState.sheet.b * sheetScale;
                     const inv = 1 / totalLit;
-                    const gain = Math.min(1.25, 0.30 + totalLit * 0.92);
-                    c.r = Math.min(1.15, rSum * inv * gain);
-                    c.g = Math.min(1.15, gSum * inv * gain);
-                    c.b = Math.min(1.15, bSum * inv * gain);
-                    c.a = Math.min(0.42, c.a * (0.18 + Math.min(1.6, localLit + lit + sheetWeight * 0.5) * 2.7));
+                    const plumeLaserShare = Math.min(1, (gashouderSheet ? (laserHitLit + sheetWeight) : laserHitLit) / totalLit);
+                    // Hue-true pre-ACES Mie scatter ceiling: vivid glowing smoke core without clipping overlapping puffs to white
+                    const maxGain = 1.25 + 0.32 * plumeLaserShare;
+                    const maxChan = 1.15 + 0.24 * plumeLaserShare;
+                    const maxAlpha = 0.40 + 0.05 * plumeLaserShare;
+                    const gain = Math.min(maxGain, 0.30 + totalLit * (0.92 + 0.22 * plumeLaserShare));
+                    c.r = Math.min(maxChan, rSum * inv * gain);
+                    c.g = Math.min(maxChan, gSum * inv * gain);
+                    c.b = Math.min(maxChan, bSum * inv * gain);
+                    const lowBoost = (pos.y < 1.55 || p._airGrounded) ? 0.30 : 0.18;
+                    c.a = Math.min(maxAlpha, c.a * (lowBoost + Math.min(1.65, localLit + lit + sheetWeight * 0.5) * 2.85));
                 }
                 continue;
             }
             const totalLit = lit + sheetLit * 0.55 + localLit;
-            if (isDust) {
-                // Dust is only seen where light catches it.
-                c.a = Math.min(0.9, c.a * (0.2 + Math.min(1.5, totalLit) * 1.7));
-            } else if (totalLit > 1e-5) {
-                c.a *= 1 + Math.min(1.2, totalLit) * 1.8;
-            }
             const weight = lit + localLit;
-            if (weight > 1e-5 && (tint || localLit > 1e-5)) {
-                const m = Math.min(0.78, weight * 0.65);
+            const laserShare = weight > 1e-5 ? Math.min(1, laserHitLit / weight) : 0;
+            if (isDust) {
+                // Coherent laser beams produce monochromatic interference speckle glints on airborne aerosol droplets.
+                let speckleBoost = 0;
+                if (laserShare > 0.05) {
+                    const s = 0.5 + 0.5 * Math.sin(pos.x * 29.3 + pos.y * 43.1 + pos.z * 37.7);
+                    speckleBoost = 1.35 * laserShare * s * s;
+                }
+                c.a = Math.min(1.0, c.a * (0.2 + Math.min(1.8, totalLit) * (1.7 + speckleBoost)));
+            } else if (totalLit > 1e-5) {
+                const cloudBoost = 1 + Math.min(1.4, totalLit) * (1.8 + 0.85 * laserShare);
+                c.a = laserShare > 0.1 ? Math.min(0.16, c.a * cloudBoost) : c.a * (1 + Math.min(1.2, totalLit) * 1.8);
+            }
+            if (weight > 1e-5 && (tint || localLit > 1e-5 || lit > 1e-5)) {
+                const m = Math.min(0.78 + 0.18 * laserShare, weight * (0.65 + 0.28 * laserShare));
                 const inv = 1 / weight;
+                const chromaBoost = 1.1 + 0.16 * laserShare;
                 const tr = (beamR + localR) * inv;
                 const tg = (beamG + localG) * inv;
                 const tb = (beamB + localB) * inv;
-                c.r += (tr * 1.1 - c.r) * m;
-                c.g += (tg * 1.1 - c.g) * m;
-                c.b += (tb * 1.1 - c.b) * m;
+                c.r += (tr * chromaBoost - c.r) * m;
+                c.g += (tg * chromaBoost - c.g) * m;
+                c.b += (tb * chromaBoost - c.b) * m;
             }
             if (sheetLit > 1e-5 && laserColor) {
-                const sm = Math.min(0.52, sheetLit * 0.48);
+                const sm = Math.min(gashouderSheet ? 0.66 : 0.52, sheetLit * (gashouderSheet ? 0.62 : 0.48));
                 c.r += (laserColor.r * 0.95 - c.r) * sm;
                 c.g += (laserColor.g * 0.95 - c.g) * sm;
                 c.b += (laserColor.b * 0.95 - c.b) * sm;
@@ -1598,52 +1857,67 @@ class VRClubAnimationCore extends VRClubEffects {
                 }
                 if (!airState.local) airState.local = { r: 0, g: 0, b: 0, lit: 0 };
                 if (dim <= 0.01) {
-                    airState.beam.r = airState.beam.g = airState.beam.b = airState.beam.lit = 0;
+                    airState.beam.r = airState.beam.g = airState.beam.b = airState.beam.lit = airState.beam.laserLit = 0;
                     airState.sheet.r = airState.sheet.g = airState.sheet.b = airState.sheet.lit = 0;
                     airState.local.r = airState.local.g = airState.local.b = airState.local.lit = 0;
                     continue;
                 }
                 const lit = airState.beam.lit;
+                const laserHitLit = airState.beam.laserLit || 0;
                 const sheetLit = airState.sheet.lit;
                 const localLit = airState.local.lit;
                 if (isPlume) {
-                    const sheetWeight = sheetLit * 0.45;
+                    const sheetWeight = sheetLit * (gashouderSheet ? 0.68 : 0.45);
                     const totalLit = localLit + lit + sheetWeight;
+                    const lowPuff = (p.position && p.position.y < 1.55) || p._airGrounded;
                     if (!(totalLit > 0.001)) {
                         c.r = 0.02;
                         c.g = 0.022;
                         c.b = 0.03;
-                        c.a *= 0.08;
+                        c.a *= lowPuff ? 0.34 : 0.08;
                     } else {
                         const sheetScale = sheetLit > 1e-6 ? sheetWeight / sheetLit : 0;
                         const rSum = airState.local.r + airState.beam.r + airState.sheet.r * sheetScale;
                         const gSum = airState.local.g + airState.beam.g + airState.sheet.g * sheetScale;
                         const bSum = airState.local.b + airState.beam.b + airState.sheet.b * sheetScale;
                         const inv = 1 / totalLit;
-                        const gain = Math.min(1.25, 0.30 + totalLit * 0.92);
-                        c.r = Math.min(1.15, rSum * inv * gain);
-                        c.g = Math.min(1.15, gSum * inv * gain);
-                        c.b = Math.min(1.15, bSum * inv * gain);
-                        c.a = Math.min(0.42, c.a * (0.18 + Math.min(1.6, localLit + lit + sheetWeight * 0.5) * 2.7));
+                        const plumeLaserShare = Math.min(1, (gashouderSheet ? (laserHitLit + sheetWeight) : laserHitLit) / totalLit);
+                        const maxGain = 1.25 + 0.32 * plumeLaserShare;
+                        const maxChan = 1.15 + 0.24 * plumeLaserShare;
+                        const maxAlpha = 0.40 + 0.05 * plumeLaserShare;
+                        const gain = Math.min(maxGain, 0.30 + totalLit * (0.92 + 0.22 * plumeLaserShare));
+                        c.r = Math.min(maxChan, rSum * inv * gain);
+                        c.g = Math.min(maxChan, gSum * inv * gain);
+                        c.b = Math.min(maxChan, bSum * inv * gain);
+                        const lowBoost = lowPuff ? 0.30 : 0.18;
+                        c.a = Math.min(maxAlpha, c.a * (lowBoost + Math.min(1.65, localLit + lit + sheetWeight * 0.5) * 2.85));
                     }
                     continue;
                 }
                 const totalLit = lit + sheetLit * 0.55 + localLit;
-                if (isDust) {
-                    c.a = Math.min(0.9, c.a * (0.2 + Math.min(1.5, totalLit) * 1.7));
-                } else if (totalLit > 1e-5) {
-                    c.a *= 1 + Math.min(1.2, totalLit) * 1.8;
-                }
                 const weight = lit + localLit;
-                if (weight > 1e-5 && (tint || localLit > 1e-5)) {
-                    const m = Math.min(0.78, weight * 0.65);
+                const laserShare = weight > 1e-5 ? Math.min(1, laserHitLit / weight) : 0;
+                if (isDust) {
+                    let speckleBoost = 0;
+                    if (laserShare > 0.05 && p.position) {
+                        const s = 0.5 + 0.5 * Math.sin(p.position.x * 29.3 + p.position.y * 43.1 + p.position.z * 37.7);
+                        speckleBoost = 1.35 * laserShare * s * s;
+                    }
+                    c.a = Math.min(1.0, c.a * (0.2 + Math.min(1.8, totalLit) * (1.7 + speckleBoost)));
+                } else if (totalLit > 1e-5) {
+                    const cloudBoost = 1 + Math.min(1.4, totalLit) * (1.8 + 0.85 * laserShare);
+                    c.a = laserShare > 0.1 ? Math.min(0.16, c.a * cloudBoost) : c.a * (1 + Math.min(1.2, totalLit) * 1.8);
+                }
+                if (weight > 1e-5 && (tint || localLit > 1e-5 || lit > 1e-5)) {
+                    const m = Math.min(0.78 + 0.18 * laserShare, weight * (0.65 + 0.28 * laserShare));
+                    const chromaBoost = 1.1 + 0.16 * laserShare;
                     const inv = 1 / weight;
-                    c.r += ((airState.beam.r + airState.local.r) * inv * 1.1 - c.r) * m;
-                    c.g += ((airState.beam.g + airState.local.g) * inv * 1.1 - c.g) * m;
-                    c.b += ((airState.beam.b + airState.local.b) * inv * 1.1 - c.b) * m;
+                    c.r += ((airState.beam.r + airState.local.r) * inv * chromaBoost - c.r) * m;
+                    c.g += ((airState.beam.g + airState.local.g) * inv * chromaBoost - c.g) * m;
+                    c.b += ((airState.beam.b + airState.local.b) * inv * chromaBoost - c.b) * m;
                 }
                 if (sheetLit > 1e-5 && laserColor) {
-                    const sm = Math.min(0.52, sheetLit * 0.48);
+                    const sm = Math.min(gashouderSheet ? 0.66 : 0.52, sheetLit * (gashouderSheet ? 0.62 : 0.48));
                     c.r += (laserColor.r * 0.95 - c.r) * sm;
                     c.g += (laserColor.g * 0.95 - c.g) * sm;
                     c.b += (laserColor.b * 0.95 - c.b) * sm;
@@ -1653,28 +1927,41 @@ class VRClubAnimationCore extends VRClubEffects {
 
         const sampledParticles = particles.length / stride;
         if (isPlume && nSheets > 0) {
+            this._airSheetSampled = (this._airSheetSampled || 0) + sampledParticles;
             let sheetAcc = 0;
             for (let s = 0; s < nSheets; s++) sheetAcc += sheets[s].acc || 0;
-            const target = Math.min(1.14, 1.0 + (sheetAcc / Math.max(4, sampledParticles * 0.08)) * 0.16);
-            const cur = this._laserSheetSmokeBoost == null ? target : this._laserSheetSmokeBoost;
+            const totalSheetSampled = this._airSheetSampled || sampledParticles;
+            const target = Math.min(1.14, 1.0 + (sheetAcc / Math.max(4, totalSheetSampled * 0.08)) * 0.16);
+            const cur = this._airSheetBoostStart == null ? target : this._airSheetBoostStart;
             const tau = target > cur ? 0.9 : 1.8;
             this._laserSheetSmokeBoost = cur + (target - cur) * (1 - Math.exp(-dt / tau));
         }
         if (!isDust && (!this.isInVRMode || isPlume)) {
-            // Beam brightness follows the medium actually crossing it, without taxing headset room-particle passes.
-            const ref = Math.max(6, sampledParticles * 0.02);
+            if (isPlume) {
+                this._airPlumeSampled = (this._airPlumeSampled || 0) + sampledParticles;
+            } else {
+                this._airHazeSampled = sampledParticles;
+            }
+            // Beam medium follows localized plume jets (plus gentle ambient haze baseline) across all emitters in the frame without compounding smoothing.
+            const hazeRef = Math.max(6, (this._airHazeSampled || sampledParticles) * 0.03);
+            const plumeRef = Math.max(5, (this._airPlumeSampled || sampledParticles) * 0.05);
             const smoke = 0.15 + 0.85 * (Number.isFinite(this._smokeLevel) ? this._smokeLevel : (this.smokeActive === false ? 0 : 1));
             for (let k = 0; k < nBeams; k++) {
                 const beam = beams[k];
+                const hazeDensity = (beam.hazeAcc || 0) / hazeRef;
+                const plumeDensity = (beam.plumeAcc || 0) / plumeRef;
+                const combined = (this._airPlumeSampled > 0)
+                    ? Math.min(2.2, hazeDensity * 0.35 + plumeDensity * 1.35)
+                    : Math.min(1.0, hazeDensity);
                 if (beam.spot) {
-                    const target = Math.min(1, beam.acc / ref) * smoke;
-                    const cur = beam.spot._mediumDensity == null ? target : beam.spot._mediumDensity;
+                    const target = Math.min(1, combined) * smoke;
+                    const cur = beam.startSpotMedium == null ? target : beam.startSpotMedium;
                     beam.spot._mediumDensity = cur + (target - cur) * 0.06;
                 }
                 if (beam.laserBeam) {
-                    const target = Math.min(1, beam.acc / ref) * smoke;
-                    const cur = beam.laserBeam.mediumDensity == null ? target : beam.laserBeam.mediumDensity;
-                    beam.laserBeam.mediumDensity = cur + (target - cur) * 0.06;
+                    const target = (beam.canopyBeam ? Math.min(2.2, combined) : Math.min(1, combined)) * smoke;
+                    const cur = beam.startLaserMedium == null ? target : beam.startLaserMedium;
+                    beam.laserBeam.mediumDensity = cur + (target - cur) * 0.08;
                 }
             }
         }
@@ -1690,7 +1977,7 @@ class VRClubAnimationCore extends VRClubEffects {
         // two planes outruns the eye, and a legacy phase sets 2.0.
         const speed = Math.min(1.4, Math.max(0.2, (this.laserSpeed || 1.0) * (this.laserSheetSpeed || 1)));
         const gashouderSheet = Boolean(this.gashouderLighting?.laserSheetPositions);
-        const phaseRate = (gashouderSheet ? 0.16 : 0.32) * Math.sqrt(speed);
+        const phaseRate = (gashouderSheet ? 0.08 : 0.32) * Math.sqrt(speed);
         const lastTime = this._laserSheetLastPoseTime;
         if (!Number.isFinite(this._laserSheetScanTime) || !Number.isFinite(lastTime) || time < lastTime) {
             this._laserSheetScanTime = time * phaseRate;
@@ -1728,6 +2015,36 @@ class VRClubAnimationCore extends VRClubEffects {
         if (this.currentColorIndex === 0) return palette.red;
         if (this.currentColorIndex === 1) return palette.green;
         return palette.blue;
+    }
+
+    /** The primary colour of the stage-mounted laser canopy. */
+    _laserCanopyColor() {
+        if (this.colorLockActive && this.currentSpotColor) return this.currentSpotColor;
+        const idx = this.laserCanopyColorIndex ?? -1;
+        if (idx >= 0 && this.spotColorList?.[idx]) return this.spotColorList[idx];
+        return typeof this._laserColor === 'function' ? this._laserColor() : this.currentSpotColor;
+    }
+
+    /** Secondary colour for alternating stage banks (1 & 3): distinct harmony in -2 or multi-colour show cues. */
+    _laserCanopySecondaryColor() {
+        if (this.colorLockActive && this.currentSpotColor) return this.currentSpotColor;
+        const idx = this.laserCanopyColorIndex ?? -1;
+        if (idx >= 0 && this.spotColorList?.[idx]) return this.spotColorList[idx];
+        const primary = this._laserCanopyColor();
+        const showHarmony = idx === -1 && this.showDirector?.isDriving?.() &&
+            this.showDirector.looks?.[this.showDirector._cue?.look]?.canopyHarmony;
+        if (idx === -2 || showHarmony) {
+            const alt = this.ledShowColor || this.currentSpotColor;
+            if (alt && primary && (Math.abs(alt.r - primary.r) + Math.abs(alt.g - primary.g) + Math.abs(alt.b - primary.b) > 0.14)) {
+                return alt;
+            }
+            const palette = this.cachedLaserColors || this.cachedColors;
+            if (palette) {
+                const nextIdx = ((this.currentColorIndex || 0) + 1) % 3;
+                return nextIdx === 0 ? palette.red : nextIdx === 1 ? palette.green : palette.blue;
+            }
+        }
+        return primary;
     }
 
     /**

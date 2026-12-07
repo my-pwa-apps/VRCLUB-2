@@ -96,6 +96,12 @@ over your LAN IP.
 ## Architecture
 
 ### Gashouder entry and preview
+The stage laser canopy's five Gashouder stands use Grab3D's CC0 box-truss GLB,
+loaded once through the shared model cache and instanced at the rear of the deck.
+Projector housings, apertures and beam origins share the same mounts. Failed model
+loading reports a notice and retains the procedural trusses; disposal and stale
+loads release the container. Fit and Quest performance remain unmeasured on a headset.
+
 `?demo=gashouder` auto-enters a visit-only Techno demo in the DJ booth facing the
 dance floor, with 200 visible detailed dancers and the latest Resident episode
 at 600 seconds and a visit-only male resident DJ, without changing the saved DJ choice.
@@ -150,9 +156,11 @@ eight-/twelve-/sixteen-bar passages; no repeated orbit look may dominate a loop.
 Sustained high energy alternates complete Pulse/Ascent phrases without a timed
 peak. Crossed crowns, split groups, progressive fills, per-group colour/motion dialogues,
 vertical/single-origin colour-locked sheets, coherent/starfield (`mirrorBallRaysActive: false`)
-mirror looks, wide-wall scaled LED pictures, triad harmonies and a stark white monochrome
-rig passage reuse the existing rig. `_sampleAirLedWall` follows Gashouder's curved 25.8 m
-backdrop arc. Selected ordinary cue hues cycle
+mirror looks, 72x16 physical-aspect LED pictures with dual-tone `ledMulti` harmonies, all six
+stage laser-canopy modes (`canopyMode` 0..5), triad harmonies and a stark white monochrome
+rig passage reuse the existing rig. `_sampleAirLedWall` samples a 14x4 grid along Gashouder's
+curved 25.8 m backdrop arc, and plume medium-density feedback aggregates across all active
+smoke emitters once per frame. Selected ordinary cue hues cycle
 on entry and stay fixed through recomposition/resumption; followers and promotion
 retain the host's colour snapshot. Peak/Afterburn keep their authored colour.
 Soft/medium returns resume the interrupted cue's remaining bars, while strong
@@ -160,6 +168,14 @@ returns start a fresh peak progression. Source/seek changes and explicit movemen
 discard the continuation. Host snapshots carry the resumed position and gathering
 ramps to late followers.
 `ShowDirector.gashouderLook` exposes automatic-only roof and smoke metadata.
+The physical desk's LIGHTS > BRIGHTNESS / SHEET > ROOF LIGHTING page edits
+`gashouderRoofActive`, `gashouderRoofBrightness`, `gashouderRoofPattern` and
+`gashouderRoofColorIndex` through `toggleLightControl`. Pattern/colour -1 follows
+the show; colour -2 uses the wall and spot colours together; explicit choices
+override it. The roof is independent of wall on/off
+and brightness. These settings share and restore through the existing fixture
+schema and migrate in complete older presets, including the phone validator.
+Safe Mode dims/caps boosts and master zero remains black.
 The existing roof grid has independent ramped `roofLevel`/`roofMode`; a canopy
 solo darkens the wall and quiet roof looks ignore synthetic kick punches.
 Ordinary and quiet cues retain visible architectural roof accompaniment after
@@ -168,10 +184,32 @@ The rendered roof pattern's mean pre-master RGB feeds the existing capped ambien
 bounce, air tint, eye adaptation and overhead plume/haze particle lighting, including
 wall-dark solos; apply the master once. Keep the
 roof's existing fog behaviour and direct brightness.
+Gashouder's five roof colour patterns use a vertex-material plugin on WebGL 2 with
+instancing: static instance metadata replaces colour-buffer uploads, with unchanged
+CPU beat/control cadence. The exact pre-master mean remains on CPU, grouped by
+identical samples (8/8/272/137/12 per mode), never a sparse approximation or GPU
+readback. `_gashouderLedColors` is only the CPU fallback buffer on this path.
+Unsupported engines keep the original renderer; shader failure visibly restores it.
+The conical roof panels reuse the loaded ceiling PBR maps rather than a flat preset.
+Real-WebGL tests cover colours, long clocks, mirror output and fallback, and the
+atmosphere test covers desktop/emulated XR. Physical-headset cost is unmeasured.
+Gashouder ceiling lasers use a static three-segment thin-instance ribbon on WebGL 2.
+CPU aims, analytic intersections, beam lengths, `_airDir*` smoke inputs and medium
+feedback remain authoritative; two vec4 records replace full position/colour uploads
+(1,280 versus 13,440 bytes for forty beams). The vertex plugin preserves the profile,
+width/scatter/attenuation and additive depth behavior, using each render-pass eye
+including mirrors. Unsupported engines/NOCTURNE retain CPU ribbons; shader failure
+reports and restores CPU geometry/material on the same mesh. `batch.positions/colors`
+are fallback-only on the GPU path. Real-WebGL parity/occlusion/fallback and both
+emulated-eye bindings are tested; physical-headset performance remains unmeasured.
 Smoke alternates light air, continuous output, all-emitter 16-beat Ascent bursts and
 stage/ring regions on the eight existing emitters, with smoke-off recovery passages. Region selection never
 redistributes unused output; immersion boosts scale proportionally and personal
 reduction/tier budgets still win. Manual handoff restores the normal controls.
+Fog-machine particles cushion at walkable surfaces, shed nozzle momentum and roll
+sideways above the floor; low puffs retain room bounce instead of disappearing through
+opaque depth. Additive spot beams/pools use fog-disabled materials and bounded floor
+emission to preserve fixture hue through ACES; pool glow writes no depth.
 The chase prepares stage smoke continuously before the sheet reveal; column fills
 use both regions. Do not infer visible smoke density from short-audition particle counts.
 No light, mesh, render pass or particle capacity is added.
@@ -189,9 +227,28 @@ other venues keep NOCTURNE and AESTHETIC. Immersion (`monolith`) remains in
 source but is unavailable through controls or room snapshots. Old host snapshots
 map to Gashouder and may not correspond to the same cue. Safe Mode and reduced
 smoke stay personal.
-Gashouder laser sheets extend 64 m at a shallower 0.24 rad base pitch across the hall.
-They pan and tilt slowly on both motion settings, using +/-0.075 rad pitch and
-+/-0.12 rad yaw with a half-rate arena sweep; NOCTURNE retains its existing motion.
+Gashouder's separate laser-sheet projectors sit on side brackets on the outer canopy
+stands. Their 64 m fans sweep downward from a 0.12 rad pitch, with +/-0.10 rad
+pitch and +/-0.12 rad yaw, passing through dancer height and back above it.
+Smoke samples the same moved projectors. A slower arena sweep and 0.08 rad follower
+trail keep the crossing within the existing speed limits. The depth-tested fans
+are occluded by dancers; a material plugin adds a narrow colour band to NPC and
+GPU-crowd surfaces at the same fan planes. `LaserSheetShadows` renders a 512-pixel
+depth map per active projector with the same skinned and GPU-VAT material poses.
+The fan and its haze layer sample those maps per pixel; CPU-lit smoke and dust
+sample depth at particle centres, read back at most eight times per second per
+projector. Babylon's WebGL readback is synchronous despite returning a promise.
+The projector targets exclude the desktop prepass and camera post-processing,
+temporarily clear `scene.prePassRenderer` and `scene.needsPreviousWorldMatrices`
+around readiness/render passes so shared caster materials never overwrite the
+main camera's object-based motion-blur history, and strip themselves from XR
+eye-camera `customRenderTargets` so VR neither triples the shadow pass nor
+disposes the targets on XR exit.
+The sprite approximation is not continuous volumetric
+transport; only NPCs cast, and other dancers do not shadow the surface band.
+Readback failures and shader fallback are reported, targets stop on blackout and
+are disposed with the club. NOCTURNE is unchanged. The two extra geometry passes
+and readback have not been measured on a physical headset.
 Moving-head lenses, cones and multi-beam prisms use three thin-instanced batches in Gashouder,
 skipping unchanged matrix, colour and clip uploads independently.
 Their first populated upload invalidates material attributes once: startup readiness can
@@ -249,9 +306,15 @@ dancers and surface in DOM/VR status. Never flip `doNotInstantiate` globally or 
 Batch materials use Babylon's `SerializationHelper.Instanciate` to share source
 textures without cloning embedded GLB texture wrappers; retain detailed clothing,
 alpha-tested hair and fitted accessories/prints, and never dispose shared textures.
-Current frames and crossfade share the existing VAT instance attribute; only the
-previous frames add an attribute, leaving room for Ultra's four motion-blur
+Current clip/phase/speed anchors share the existing VAT instance attribute; only the
+previous pose/blend-start adds an attribute, leaving room for Ultra's four motion-blur
 previous-world attributes on 16-attribute GPUs. Keep the real-render Ultra regression.
+Shader time advances independent actor phases/crossfades between exact CPU anchors;
+CPU scene-time integration, phase corrections and near-body handoff remain authoritative.
+Steady playback skips frame uploads, including during root turns; speed/clip/snap/order
+changes and a 32-second precision rebase upload anchors. Continuously corrected
+speeds may still upload each frame. Reuse matching/order arrays; do not add a global
+dance phase or another instance attribute.
 Batch culling is conservative; physical-headset benefit/cost remains unmeasured.
 
 ### `js/assetCache.js`
@@ -274,7 +337,9 @@ Any new network-backed asset type should reuse these rather than hand-rolling In
 Venue texture sets are `restroomTiles` (1K), `restroomPlaster` (512), `stageRust`
 (512), and `brushedCeiling` (1K, replaces the active `ceiling` URL). Rebuild with
 `node scripts/build-venue-textures.mjs`; exact CC0 sources/hashes live in each
-set's `provenance.json` and ASSETS.md. `VenueLayout.restroom.tileHeight` is 1.5 m.
+set's `provenance.json` and ASSETS.md. The obsolete `textures/ceiling` source set
+is excluded from production; `brushedCeiling` remains included.
+`VenueLayout.restroom.tileHeight` is 1.5 m.
 Lower tile faces merge into one noncolliding opaque mesh over the original solid
 walls; hall-side finishes preserve the doorway and club-facing brick. The DJ
 platform keeps its original anti-slip top/collider; `djWoodWorktop` reuses bar wood
@@ -926,8 +991,11 @@ The dust sprites are 3–12 mm glints, not literal physical dust grain sizes; th
 responses are attenuated. The moving-head contribution uses a Henyey-Greenstein phase term and smoke
 feeds each desktop beam's `_mediumDensity` back into its alpha. It edits the colour for one frame only
 (the colour gradient recomputes it) and allocates nothing. Desktop evaluates every particle. VR evaluates
-one third of room haze/dust particles per frame, rotating the sample across frames; nozzle plumes remain
-full-rate. A desktop pass with 1,400 motes and six beams measured ~0.3 ms without the wall/mirror and ~1.14 ms
+one third of room haze/dust particles per frame, rotating the sample across frames; NOCTURNE nozzle plumes remain
+full-rate and Gashouder VR rotates one quarter of plume samples. A source or individual projector switching off
+forces one full-particle resample and snaps beam/sheet contributions to the current illumination, retaining other
+sources and normal smoothing for moving beams. This shutdown-frame CPU cost is unmeasured on a physical headset.
+A desktop pass with 1,400 motes and six beams measured ~0.3 ms without the wall/mirror and ~1.14 ms
 with both; a single full-size room pass measured ~0.69 ms on Quest 3S, so the headset path deliberately
 uses the rotating sample. Re-measure it on a physical headset before increasing the sample rate.
 No light currently owns a `ShadowGenerator`: the two it had sat outside every material's
@@ -1150,14 +1218,15 @@ Material presets: `cdjBody`, `jogWheel`, `mixer`, `table`, `platform`, `rail`, `
 SSR's `reflectivityThreshold` sits above a dielectric's F0 (~0.04) so only metals trace
 reflections; lowering it makes the concrete floor mirror the room again at grazing angles.
 
-The laser sheet has two truss projectors (`laserSheetSource` at x = -6,
-`laserSheetSourceRight` at x = +6) and by default BOTH emit (`laserSheetOrigin: 'both'`): the left
+The NOCTURNE laser sheet has two truss projectors (`laserSheetSource` at x = -6,
+`laserSheetSourceRight` at x = +6); Gashouder uses the outer canopy stands described above.
+By default BOTH emit (`laserSheetOrigin: 'both'`): the left
 fan leads, the right one mirrors its yaw and trails its pitch in phase so the planes scissor.
 The fans share materials, and the second projector is a hardware instance of each source mesh, so both sides cost those two draws and no extra noise textures.
 
 **Tune the sheets by their crossing, not their planes.** Each plane turns only ~2 deg/s, but the
 bright line where the two planes meet runs many times faster (the old aim measured a median
-1.6 m/s and a 7.5 m/s peak, 3-5 m over the floor). The shipped geometry (inward aim 0.20 rad,
+1.6 m/s and a 7.5 m/s peak, 3-5 m over the floor). The NOCTURNE geometry (inward aim 0.20 rad,
 base pitch 0.53, follower trail 0.5, ranges 0.06 / 0.12) holds the crossing to a ~0.4 m/s drift,
 under 1 m/s at worst, and 2.0-3.6 m high at mid-room. `_poseLaserSheet()` owns the pose maths
 and caps the laser speed at 1.4 so the slider or a legacy phase cannot undo it. It integrates
@@ -2196,11 +2265,16 @@ press counts as audio user activation (fallbacks: the Enter VR button and the fi
     Comfortable or Audio stream, chosen in the Music panel (`#soundMode`) or VR COMFORT → AUDIO → MUSIC SOUND, and changed through
     `setSoundMode`/`cycleSoundMode`/`onSoundModeChange` only. The music has two parallel feeds after the DJ effects:
     `spatialInput` (the room) and `streamInput` (straight into `voiceDuckGain`, in stereo, skipping panners, reflections, reverb,
-    occlusion and the compressor with its lookahead); exactly one is open, faded over about 40 ms. Comfortable keeps the room feed,
+    occlusion and the room compressor); exactly one is open, faded over about 40 ms. Comfortable keeps the room feed,
     HRTF direction, distance, air absorption and occlusion but drives every stack delay and the rear 28 ms alignment to 0 (still
     through the 2 %-of-real-time glide), turns the early reflections and the mono echo tap off and halves the reverb send. Audio stream
     holds the master level at a flat 1 whatever the listener's position. The crowd bed, footfalls, voices and DJ effects behave as
-    before; the analyser taps stay upstream, so the show is unaffected. Compression is bypassed in Audio stream: a hot master can clip.
+    before; the analyser taps stay upstream, so the show is unaffected. All music modes retain a final peak compressor
+    after the master gain (-4 dB threshold, hard knee, 20:1, zero attack, 80 ms release, 0.78 output trim to offset automatic
+    makeup gain). It catches room/FX/master peaks without affecting analysis or outgoing music. Audio stream still bypasses
+    the room, not this final protection; the compressor adds its native short lookahead. This is not a brick-wall or
+    hearing-safety guarantee, and cannot repair source distortion or device/network underruns. Real Web Audio rendering
+    tests cover hot/transient sources, all modes, both venues, stereo and quiet-signal preservation.
   - *Zones.* Gashouder has a partial `cover` (0.6, eased over 1.5 m) under the 1.8 m stage deck; NOCTURNE's zones are
     unchanged. Gashouder's front distance reference is z -11.85, the real stack position.
   - *Monitors and listener.* The DJ-monitor HRTF panners are disconnected from `paMonoInput` after 1.5 s of silence and

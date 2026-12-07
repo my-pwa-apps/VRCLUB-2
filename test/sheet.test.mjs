@@ -48,9 +48,9 @@ function load() {
 function makeSheets(sb, { motion, speed, gashouder = false }) {
     const B = sb.BABYLON;
     const scene = new B.Scene(new B.NullEngine());
-    const mount = x => {
+    const mount = (x, y = 7.55, z = -16) => {
         const housing = new B.TransformNode(`housing${x}`, scene);
-        housing.position.set(x, gashouder ? 9.5 : 7.55, gashouder ? -15.2 : -16);
+        housing.position.set(x, y, z);
         return { housing, aperture: { material: { emissiveColor: null } } };
     };
     const effects = sb.window.VRClubEffects.prototype;
@@ -65,10 +65,13 @@ function makeSheets(sb, { motion, speed, gashouder = false }) {
         _poseLaserSheet: core._poseLaserSheet
     });
     if (gashouder) {
-        club.gashouderLighting = {
-            laserSheetPositions: [-10, 10].map(x => ({ x, y: 9.5, z: -15.2, yaw: Math.atan2(-x, 15.2) }))
+        club.gashouderLighting = {};
+        const positions = club._gashouderLaserSheetMounts();
+        club.gashouderLighting.laserSheetPositions = positions;
+        club._laserSheetMounts = {
+            ceilingLeft: mount(positions[0].x, positions[0].y, positions[0].z),
+            ceilingRight: mount(positions[1].x, positions[1].y, positions[1].z)
         };
-        club._laserSheetMounts = { ceilingLeft: mount(-10), ceilingRight: mount(10) };
     }
     club.laserSheetSource = club._laserSheetMounts.ceilingLeft.housing;
     club.laserAperture = club._laserSheetMounts.ceilingLeft.aperture;
@@ -108,9 +111,10 @@ test('Gashouder sheets visibly pan and tilt slowly at every refresh rate and pro
                 }
                 for (const sample of samples) {
                     const label = `${motion}, ${origin}, ${hz} Hz`;
-                    assert.ok(sample.maxPitch - sample.minPitch > 0.14, `${label}: visible up/down sweep`);
+                    assert.ok(sample.maxPitch - sample.minPitch > 0.045, `${label}: visible up/down sweep`);
                     assert.ok(sample.maxYaw - sample.minYaw > 0.22, `${label}: visible side-to-side pan`);
                     assert.ok(sample.maxSpeed < 1.5, `${label}: slow motion even 40 m from the projector`);
+                    assert.ok(sample.minPitch > 0, `${label}: the sheet must sweep down across the dance floor`);
                 }
                 const final = mounts.flatMap(({ housing }) => [housing.rotation.x, housing.rotation.y]);
                 if (reference) final.forEach((value, i) => assert.ok(Math.abs(value - reference[i]) < 1e-8,
@@ -121,6 +125,39 @@ test('Gashouder sheets visibly pan and tilt slowly at every refresh rate and pro
                 engine.dispose();
             }
         }
+    }
+});
+
+test('both stage-mounted sheets sweep through dancers while covering the hall centre', () => {
+    const sb = load(), B = sb.BABYLON;
+    for (const motion of ['vertical', 'lateral']) {
+        const club = makeSheets(sb, { motion, speed: 2, gashouder: true });
+        const heights = new Map([-9, 0].map(z => [z, []]));
+        for (let frame = 0; frame < 1200; frame++) {
+            club._poseLaserSheet(frame / 10);
+            for (const { housing } of Object.values(club._laserSheetMounts)) {
+                housing.computeWorldMatrix(true);
+                const matrix = housing.getWorldMatrix();
+                const normal = B.Vector3.TransformNormal(new B.Vector3(0, 1, 0), matrix);
+                const origin = housing.getAbsolutePosition();
+                for (const z of [-9, 0]) {
+                    const y = origin.y - (normal.x * -origin.x + normal.z * (z - origin.z)) / normal.y;
+                    const local = B.Vector3.TransformCoordinates(new B.Vector3(0, y, z), B.Matrix.Invert(matrix));
+                    assert.ok(local.z > 0 && Math.abs(local.x) <= local.z * 11 / 24,
+                        `${motion}: the sheet must reach the hall centre at z=${z}`);
+                    heights.get(z).push(y);
+                }
+            }
+        }
+        for (const [z, values] of heights) {
+            assert.ok(Math.min(...values) < 1.0, `${motion}: sheet must reach below waist height at z=${z}`);
+            assert.ok(Math.max(...values) > 2.0, `${motion}: sheet must also rise above dancers at z=${z}`);
+            assert.ok(values.some(y => y >= 1.0 && y <= 1.8),
+                `${motion}: sheet must sweep through dancer height at z=${z}`);
+        }
+        const scene = club.laserSheetSource.getScene(), engine = scene.getEngine();
+        scene.dispose();
+        engine.dispose();
     }
 });
 
@@ -187,6 +224,24 @@ function summarizeCrossing(club, hz, runFrame) {
         inRoom: inRoom / frames
     };
 }
+
+test('the relocated Gashouder sheets keep their crossing slow at maximum speed', () => {
+    const sb = load();
+    for (const motion of ['vertical', 'lateral']) {
+        const club = makeSheets(sb, { motion, speed: 2, gashouder: true });
+        club._B = sb.BABYLON;
+        const metrics = summarizeCrossing(club, 60, frame => {
+            club._poseLaserSheet(frame / 60);
+            return frame < 90 * 60;
+        });
+        assert.ok(metrics.inRoom > 0.8, `${motion}: crossing should stay in the hall`);
+        assert.ok(metrics.p95 <= 1, `${motion}: crossing p95 ${metrics.p95.toFixed(2)} m/s`);
+        assert.ok(metrics.max <= 1.5, `${motion}: crossing max ${metrics.max.toFixed(2)} m/s`);
+        const scene = club.laserSheetSource.getScene(), engine = scene.getEngine();
+        scene.dispose();
+        engine.dispose();
+    }
+});
 
 test('the crossing of the two laser sheets drifts slowly and stays just above head height', () => {
     const sb = load();

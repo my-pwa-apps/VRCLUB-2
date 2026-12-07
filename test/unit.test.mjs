@@ -2479,7 +2479,10 @@ test('the Web Audio graph spatialises the PA, keeps the analyser pre-spatial and
     assert.ok(connected(club.audioCompressor, club.voiceDuckGain));
     assert.ok(connected(club.voiceDuckGain, club.audioMasterGain));
     assert.ok(!downstream(club.voiceDuckGain).has(club.audioAnalyser));
-    assert.ok(connected(club.audioMasterGain, ctx.destination));
+    assert.ok(connected(club.audioMasterGain, club.audioPeakLimiter));
+    assert.ok(connected(club.audioPeakLimiter, club.audioOutputGain));
+    assert.ok(connected(club.audioOutputGain, ctx.destination));
+    assert.equal(connected(club.audioMasterGain, ctx.destination), false, 'no bypass around final peak protection');
     assert.ok(downstream(club.audioSource).has(club.roomConvolver));
     assert.ok(started.has(club.djFxFlangerLfo));
 
@@ -4637,6 +4640,9 @@ test('NOCTURNE includes recurring single-subject lighting looks', () => {
         liquidPlane: 'laserSheetActive',
         ceilingSidewash: 'laserSheetActive',
         ceilingDip: 'laserSheetActive',
+        canopySilk: 'laserCanopyActive',
+        canopyLotus: 'laserCanopyActive',
+        canopyVortex: 'laserCanopyActive',
         whiteChase: 'strobesActive',
         strobeHeartbeat: 'strobesActive',
         strobeFloor: 'strobesActive',
@@ -4645,7 +4651,7 @@ test('NOCTURNE includes recurring single-subject lighting looks', () => {
         theVoid: 'mirrorBallActive'
     };
     const headlineSystems = [
-        'lightsActive', 'lasersActive', 'laserSheetActive',
+        'lightsActive', 'lasersActive', 'laserSheetActive', 'laserCanopyActive',
         'strobesActive', 'mirrorBallActive', 'ledWallActive'
     ];
     // A wall run below full strength (<= 0.85) is an ACCOMPANIMENT (lit and moving, but quiet enough
@@ -4653,7 +4659,7 @@ test('NOCTURNE includes recurring single-subject lighting looks', () => {
     // under a single-subject look without breaking the one-idea-at-a-time rule.
     // A strobe on the bar (one hit per bar, about 0.5 a second) is likewise an ACCENT that builds
     // tension under another subject; a faster or solo strobe is still a headline.
-    const otherHeadline = (look) => ['lightsActive', 'lasersActive', 'laserSheetActive', 'mirrorBallActive']
+    const otherHeadline = (look) => ['lightsActive', 'lasersActive', 'laserSheetActive', 'laserCanopyActive', 'mirrorBallActive']
         .some(system => look[system] === true);
     const isHeadline = (look, key) => look[key] === true &&
         !(key === 'ledWallActive' && look.ledLevel !== undefined && look.ledLevel <= 0.85) &&
@@ -9070,6 +9076,11 @@ test('smoke drift is smooth, bounded and independent of frame rate', () => {
     assert.ok(plume.displacement > 0.001 && plume.displacement < 0.22,
         'nozzle smoke should have a little more drift, still bounded');
     assert.ok(plume.largestStep < 0.005, 'nozzle smoke must drift smoothly');
+    const ground = { position: { x: 0, y: -0.5, z: 0 }, direction: { x: 2.0, y: -1, z: -2.0 }, age: 1, size: 2.0 };
+    drift.call({ engine: { getDeltaTime: () => 1000 / 60 } }, [ground], 'plume');
+    assert.ok(ground.position.y >= 0.87, 'plume puffs must cushion at ~0.44x size so their billboard bottom rests on the floor');
+    assert.ok(ground.direction.y >= 0, 'downward plume momentum must turn into a floor-cushioned lift');
+    assert.ok(Math.hypot(ground.direction.x, ground.direction.z) < 1.6, 'grounded puffs must shed nozzle jet speed and roll slowly');
 });
 
 test('beams light the smoke they cross and dust is only seen inside them', () => {
@@ -9111,13 +9122,19 @@ test('beams light the smoke they cross and dust is only seen inside them', () =>
     assert.equal(outside.color.a, 0.04, 'a puff outside every beam must be untouched');
     assert.ok(spot._mediumDensity > 0, 'the beam must read the medium inside it');
 
-    club.lightsActive = false;
+    spot._photoDir = vec(1, 0, 0);
     club.scene.getFrameId = () => 37;
     inBeam.color = { r: 0.6, g: 0.6, b: 0.7, a: 0.04 };
     proto._lightAirParticles.call(club, [inBeam], 'haze');
     assert.ok(inBeam.color.a > 0.04 && inBeam.color.a < 0.04 * 3,
         'smoke illumination must release smoothly when a moving-head beam leaves');
+    club.lightsActive = false;
+    club.scene.getFrameId = () => 38;
+    inBeam.color = { r: 0.6, g: 0.6, b: 0.7, a: 0.04 };
+    proto._lightAirParticles.call(club, [inBeam], 'haze');
+    assert.equal(inBeam.color.a, 0.04, 'switching the light off must immediately remove its smoke illumination');
     club.lightsActive = true;
+    spot._photoDir = vec(0, -1, 0);
 
     const dustIn = particle(0, 3, -12, 0.5);
     const dustOut = particle(6, 3, -12, 0.5);
@@ -9157,6 +9174,142 @@ test('beams light the smoke they cross and dust is only seen inside them', () =>
     }
     assert.ok(vr[2]._airLightState.beam.lit > 0, 'the rotating one-third sample must smoothly catch the beam');
     assert.equal(spot._mediumDensity, null, 'VR must hand the beam-density feedback back to neutral');
+});
+
+test('fixture shutdown immediately refreshes smoke without removing other active sources in desktop and VR', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
+    const proto = window.VRClubAnimationCore.prototype;
+    const vec = (x, y, z) => ({ x, y, z });
+    for (const isInVRMode of [false, true]) {
+        let frame = 0;
+        const spot = {
+            _photoPos: vec(0, 10, -10), _photoDir: vec(0, -1, 0), _photoIntensity: 40, _photoAngle: 0.5,
+            _surfaceHit: { centerDistanceToSurface: 10 }
+        };
+        const club = {
+            venueId: 'gashouder', gashouderLighting: {}, isInVRMode, masterIntensity: 1,
+            lightsActive: true, spotlights: [spot], currentSpotColor: { r: 1, g: 0, b: 0 },
+            laserSheetActive: true, laserSheetBrightness: 1,
+            laserSheetSource: { position: vec(0, 7, -16), rotation: vec(0, 0, 0) },
+            _laserColor: () => ({ r: 0, g: 1, b: 0 }),
+            _gatherAirBeams: proto._gatherAirBeams, _gatherAirSheets: proto._gatherAirSheets,
+            scene: { getFrameId: () => frame, activeCamera: { globalPosition: vec(0, 1, 0) } },
+            engine: { getDeltaTime: () => 1000 / 72 }
+        };
+        const puffs = Array.from({ length: 4 }, () => ({
+            position: vec(0, 7, -10), size: 1.5, color: { r: 0.03, g: 0.03, b: 0.04, a: 0.15 }
+        }));
+        const step = () => {
+            frame++;
+            for (const puff of puffs) puff.color = { r: 0.03, g: 0.03, b: 0.04, a: 0.15 };
+            proto._lightAirParticles.call(club, puffs, 'plume');
+        };
+        for (let i = 0; i < 80; i++) step();
+        assert.ok(puffs.every(p => p._airLightState.beam.lit > 0 && p._airLightState.sheet.lit > 0));
+        club.laserSheetBrightness = 0;
+        step();
+        assert.ok(puffs.every(p => p._airLightState.sheet.lit === 0 && p._airLightState.beam.lit > 0),
+            `sheet brightness zero clears its contribution for all particles without losing the spot (VR=${isInVRMode})`);
+        club.laserSheetBrightness = 1;
+        for (let i = 0; i < 80; i++) step();
+        spot.beamVisible = false;
+        step();
+        assert.ok(puffs.every(p => p._airLightState.beam.lit === 0 && p._airLightState.sheet.lit > 0),
+            `an individual head turning off clears its contribution while the sheet stays lit (VR=${isInVRMode})`);
+        club.masterIntensity = 0;
+        step();
+        assert.ok(puffs.every(p => p._airLightState.sheet.lit === 0 && p.color.r <= 0.03 && p.color.a < 0.02),
+            `blackout clears every particle, including normally unsampled VR puffs (VR=${isInVRMode})`);
+    }
+});
+
+test('switching a laser-sheet projector off clears its cached smoke without stopping the other fan', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
+    const proto = window.VRClubAnimationCore.prototype;
+    const vec = (x, y, z) => ({ x, y, z });
+    const left = { position: vec(-6, 7, -16), rotation: vec(0, 0, 0) };
+    const right = { position: vec(6, 7, -16), rotation: vec(0, 0, 0) };
+    let frame = 0;
+    const club = {
+        isInVRMode: true, masterIntensity: 1, laserSheetActive: true,
+        laserSheetSource: left, _laserSheetFollower: { mount: { housing: right } },
+        _laserColor: () => ({ r: 0, g: 1, b: 0 }),
+        _gatherAirBeams: proto._gatherAirBeams, _gatherAirSheets: proto._gatherAirSheets,
+        scene: { getFrameId: () => frame }, engine: { getDeltaTime: () => 1000 / 72 }
+    };
+    const puffs = [-6, 6, 6].map(x => ({
+        position: vec(x, 7, -10), size: 1, color: { r: 0.03, g: 0.03, b: 0.04, a: 0.15 }
+    }));
+    const step = () => {
+        frame++;
+        for (const puff of puffs) puff.color = { r: 0.03, g: 0.03, b: 0.04, a: 0.15 };
+        proto._lightAirParticles.call(club, puffs, 'haze');
+    };
+    for (let i = 0; i < 80; i++) step();
+    assert.ok(puffs.every(p => p._airLightState.sheet.lit > 0));
+    club._laserSheetFollower = null;
+    step();
+    assert.ok(puffs[0]._airLightState.sheet.lit > 0, 'the remaining projector still lights its smoke');
+    assert.ok(puffs.slice(1).every(p => p._airLightState.sheet.lit === 0),
+        'the disabled projector clears every cached VR particle immediately');
+});
+
+test('zero laser brightness removes both ceiling and canopy beams from smoke', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
+    const proto = window.VRClubAnimationCore.prototype;
+    let frame = 0;
+    const club = {
+        lasersActive: true, laserCanopyActive: true, laserBrightness: 1, masterIntensity: 1,
+        lasers: [{ originPos: { x: 0, y: 7, z: 0 }, beams: [{ beamIndex: 0, length: 10 }] }],
+        _laserCanopy: { banks: [{ originPos: { x: 0, y: 7, z: 0 },
+            beams: [{ _airDirX: 0, _airDirY: -1, _airDirZ: 0, length: 10 }] }] },
+        currentSpotColor: { r: 0, g: 1, b: 0 },
+        _aimLaserBeam(_laser, _beam, _index, out) { out.set(0, -1, 0); },
+        scene: { getFrameId: () => ++frame }
+    };
+    proto._gatherAirBeams.call(club);
+    assert.equal(club._airBeamCount, 2);
+    club.laserBrightness = 0;
+    proto._gatherAirBeams.call(club);
+    assert.equal(club._airBeamCount, 0);
+});
+
+test('wall and canopy blackout remove their smoke and ambient tint immediately', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
+    const proto = window.VRClubAnimationCore.prototype;
+    for (const isInVRMode of [false, true]) {
+        let frame = 0;
+        const club = {
+            venueId: 'gashouder', isInVRMode, masterIntensity: 1,
+            ledWallActive: true, ledWallBrightness: 1, ledWallLevel: 1,
+            ledShowColor: { r: 0, g: 1, b: 0 },
+            laserCanopyActive: true, laserBrightness: 1,
+            _laserCanopyColor: () => ({ r: 1, g: 0, b: 0 }),
+            _gatherAirLedWall: proto._gatherAirLedWall, _gatherAirBeams: proto._gatherAirBeams,
+            scene: { getFrameId: () => frame, fogColor: { r: 0, g: 0, b: 0 } },
+            engine: { getDeltaTime: () => 1000 / 72 }
+        };
+        const puffs = Array.from({ length: 4 }, () => ({
+            position: { x: 0, y: 3, z: -16 }, size: 1,
+            color: { r: 0.03, g: 0.03, b: 0.04, a: 0.15 }
+        }));
+        const step = () => {
+            frame++;
+            for (const puff of puffs) puff.color = { r: 0.03, g: 0.03, b: 0.04, a: 0.15 };
+            proto._tintClubAir.call(club, 1 / 72);
+            proto._lightAirParticles.call(club, puffs, 'haze');
+        };
+        for (let i = 0; i < 8; i++) step();
+        assert.ok(puffs.every(p => p._airLightState.local.lit > 0));
+        assert.ok(club._airBounceLit > 0);
+        club.ledWallBrightness = 0;
+        club.laserBrightness = 0;
+        step();
+        assert.ok(puffs.every(p => p._airLightState.local.lit === 0),
+            `wall brightness zero clears cached smoke light in VR=${isInVRMode}`);
+        assert.equal(club._airBounceLit, 0, 'zero-brightness canopy and wall add no ambient tint');
+        assert.deepEqual(club.scene.fogColor, { r: 0.015, g: 0.012, b: 0.018 });
+    }
 });
 
 test('smoke samples reflected mirror-ball rays and respects the ray toggle', () => {
@@ -10212,6 +10365,7 @@ test('dynamic projected character shadows and static venue AO footprints cost on
     });
 
     const club = {
+        venueId: 'gashouder',
         scene,
         masterIntensity: 1,
         lightsActive: true,
@@ -10257,6 +10411,8 @@ test('dynamic projected character shadows and static venue AO footprints cost on
     assert.ok(club._venueContactShadows.count >= 25, 'venue AO footprints must ground the riser, bar, stools, couch, mezzanine and restroom');
     assert.equal(club._venueContactShadows.mesh.thinInstanceCount, club._venueContactShadows.count);
     assert.equal(club._contactShadows.mesh.thinInstanceCount, 2);
+    assert.ok(club._contactShadows.buffer.length >= 256 * 16,
+        'Gashouder must retain a grounding slot for all dancers, guests and the DJ');
 
     // Dancer at (0, 0, -12) lit from left spotlight at (-7.6, 7.3, -12) must keep foot center at (0, 0.02, -12)
     // while elongating along +X (yaw ~ +PI/2) so the matrix's Z-axis column points toward +X.
@@ -13591,7 +13747,7 @@ test('VR menu: lighting and music buttons read HOST ONLY for a guest, and travel
     assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'vrRefreshRate' }, true), 'NOT AVAILABLE');
     assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'soundMode' }, true), 'COMFORTABLE \u2022 LESS DELAY');
     club.getSoundMode = () => 'stream';
-    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'soundMode' }, true), 'AUDIO STREAM \u2022 NO DELAY');
+    assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'soundMode' }, true), 'AUDIO STREAM \u2022 NO ROOM');
     Object.assign(club, { canUseVRRefreshRate: () => true, vrSupportedRefreshRates: () => [72, 90, 120], currentVRRefreshRate: () => 72 });
     coreStub.readVRRefreshRate = () => null;
     assert.equal(proto._vrQuickMenuButtonValue.call(club, { action: 'vrRefreshRate' }, false), 'AUTO \u2022 72 HZ');
@@ -14210,7 +14366,8 @@ test('the VJ desk: every button fits its panel, nothing overlaps, and every ligh
             }
         }
     }
-    const steps = ['changeColor', 'changeLaserColor', 'matchAllColors', 'changeMirrorBallColor',
+    const steps = ['changeColor', 'changeLaserColor', 'changeCanopyColor', 'cycleCanopyPattern', 'matchAllColors', 'changeMirrorBallColor',
+        'toggleRoof', 'cycleRoofBrightness', 'cycleRoofPattern', 'cycleRoofColor',
         'cycleSpotMode', 'cyclePattern', 'cycleLedPattern', 'cycleStrobePattern', 'cycleFogAmount', 'cycleFogMode',
         'cycleSheetSpeed', 'cycleSheetBrightness', 'cycleSpotBrightness', 'cycleLaserBrightness', 'cycleLedBrightness', 'toggleReducedShowSmoke'];
     for (const b of VJDeskLayout.buttons.lights.filter(item => item.kind === 'light')) {
@@ -14240,6 +14397,114 @@ test('the VJ desk: every button fits its panel, nothing overlaps, and every ligh
     const listed = (source.match(/const TOGGLE_CONTROLS = Object\.freeze\(new Set\(\[([\s\S]*?)\]\)\)/)[1])
         .split(',').map(s => s.trim().replace(/['\s]/g, '')).filter(Boolean);
     assert.deepEqual([...listed].sort(), [...VRClubUI.LIGHT_TOGGLES].sort());
+});
+
+test('Gashouder desk roof controls navigate, edit independently, wrap to follow show and respect lighting authority', () => {
+    const { club, press, button } = deskHarness();
+    assert.equal(club._vjDeskButtonOnPage(button('roofSettings')), false);
+    club.venueId = 'gashouder';
+    club.spotColorList = Array(9).fill({ r: 1, g: 0, b: 0 });
+    press('sheetSettings');
+    assert.equal(club._vjDeskButtonOnPage(button('roofSettings')), true);
+    press('roofSettings');
+    assert.equal(club._vjDeskLightsPage, 'roof');
+    assert.equal(club.vjManualMode, false, 'navigation does not take control');
+    assert.equal(club._vjDeskButtonState(button('roofColour')).value, 'FOLLOW SHOW');
+    press('roofOn');
+    assert.equal(club.gashouderRoofActive, false);
+    assert.equal(club.ledWallActive, true);
+    assert.equal(club.vjManualMode, true);
+    press('roofOn');
+    assert.equal(club.gashouderRoofActive, true);
+    press('roofBrightness');
+    assert.equal(club.gashouderRoofBrightness, 1.5);
+    assert.equal(club.ledWallBrightness, undefined);
+    for (let i = 0; i < 6; i++) {
+        press('roofPattern');
+        assert.equal(club.gashouderRoofPattern, i === 5 ? -1 : i);
+    }
+    press('roofColour');
+    assert.equal(club.gashouderRoofColorIndex, -2);
+    assert.equal(club._vjDeskButtonState(button('roofColour')).value, 'TWO COLOURS: WALL + SPOT');
+    const colourSteps = Array.from({ length: 10 }, (_, i) => i === 9 ? -1 : i);
+    for (const expected of colourSteps) {
+        club.colorLockActive = true;
+        press('roofColour');
+        assert.equal(club.gashouderRoofColorIndex, expected);
+        if (expected !== -1) assert.equal(club.colorLockActive, false, 'independent roof colour releases MATCH ALL');
+    }
+    club.guardHostControl = () => false;
+    club.multiplayer = { following: true, hostName: () => 'Bo' };
+    for (const id of ['roofOn', 'roofBrightness', 'roofPattern', 'roofColour']) {
+        assert.equal(club._vjDeskButtonState(button(id)).value, 'HOST ONLY');
+        press(id);
+    }
+    assert.equal(club.gashouderRoofActive, true);
+    assert.equal(club.gashouderRoofBrightness, 1.5);
+    assert.equal(club.gashouderRoofPattern, -1);
+    assert.equal(club.gashouderRoofColorIndex, -1);
+    press('roofBack');
+    assert.equal(club._vjDeskLightsPage, 'fixtures');
+});
+
+test('stage laser canopy toggles from the main VJ desk, steps patterns and dual/palette colours, respects exclusivity and resets with MATCH ALL COLOURS', () => {
+    const { club, press, button } = deskHarness();
+    club.venueId = 'gashouder';
+    club.spotColorIndex = 0;
+    club.spotColorList = Array.from({ length: 9 }, (_, i) => ({ r: i / 8, g: 1 - i / 8, b: 0.25 }));
+    club.currentSpotColor = { r: 1, g: 0, b: 0, copyFrom(src) { this.r = src.r; this.g = src.g; this.b = src.b; }, scale() { return this; } };
+    assert.equal(club._vjDeskButtonOnPage(button('laserCanopy')), true);
+    assert.equal(club._vjDeskButtonOnPage(button('canopyColour')), true);
+    assert.equal(club._vjDeskButtonOnPage(button('canopyPattern')), true);
+    assert.equal(club._vjDeskButtonState(button('laserCanopy')).value, 'OFF');
+    assert.equal(club._vjDeskButtonState(button('canopyColour')).value, 'FOLLOW LASER COLOUR');
+    assert.equal(club._vjDeskButtonState(button('canopyPattern')).value, 'FOLLOW SHOW');
+
+    press('laserCanopy');
+    assert.equal(club.laserCanopyActive, true);
+    assert.equal(club.vjManualMode, true);
+    assert.equal(club.lasersActive, false);
+    assert.equal(club.laserSheetActive, false);
+    assert.equal(club.mirrorBallActive, false);
+    assert.equal(club.smokeActive, true);
+    assert.equal(club._vjDeskButtonState(button('laserCanopy')).value, 'ON');
+
+    // Step through all 6 authored patterns and back to FOLLOW SHOW (-1)
+    for (let i = 0; i < 7; i++) {
+        press('canopyPattern');
+        const expected = i === 6 ? -1 : i;
+        assert.equal(club.laserCanopyPattern, expected);
+    }
+    assert.equal(club._vjDeskButtonState(button('canopyPattern')).value, 'FOLLOW SHOW');
+
+    // Step through -2 (TWO COLOURS: BANK HARMONY), 0..8 palette colours, and back to FOLLOW LASER COLOUR (-1)
+    press('canopyColour');
+    assert.equal(club.laserCanopyColorIndex, -2);
+    assert.equal(club._vjDeskButtonState(button('canopyColour')).value, 'TWO COLOURS: BANK HARMONY');
+    for (let i = 0; i < 10; i++) {
+        club.colorLockActive = true;
+        press('canopyColour');
+        const expected = i === 9 ? -1 : i;
+        assert.equal(club.laserCanopyColorIndex, expected);
+        if (expected !== -1) assert.equal(club.colorLockActive, false, 'independent canopy colour releases MATCH ALL');
+    }
+    assert.equal(club._vjDeskButtonState(button('canopyColour')).value, 'FOLLOW LASER COLOUR');
+
+    press('canopyColour');
+    assert.equal(club.laserCanopyColorIndex, -2);
+    press('matchColours');
+    assert.equal(club.laserCanopyColorIndex, -1, 'MATCH ALL COLOURS resets canopy colour to follow the matched rig');
+
+    // Turning on another aerial headline fixture clears the stage laser canopy
+    press('lasers');
+    assert.equal(club.lasersActive, true);
+    assert.equal(club.laserCanopyActive, false);
+
+    // Turning canopy on and off on the desk toggles laserCanopyActive cleanly
+    press('laserCanopy');
+    assert.equal(club.laserCanopyActive, true);
+    press('laserCanopy');
+    assert.equal(club.laserCanopyActive, false);
 });
 
 test('peak controls use the show release or an exclusive manual look and respect host ownership', () => {
@@ -17751,7 +18016,9 @@ test('laser colour changes the lasers and sheet together, and match-all writes o
     assert.equal(club.currentColorIndex, 1);
     assert.equal(club.colorSwitchTime, 5);
 
+    club.gashouderRoofColorIndex = 2;
     const matched = club.matchAllLightColors();
+    assert.equal(club.gashouderRoofColorIndex, -1, 'MATCH ALL clears the independent roof colour');
     assert.deepEqual([matched.r, matched.g, matched.b], [0, 1, 0]);
     assert.equal(club.colorLockActive, true);
     assert.equal(club.ledMonochrome, false);
@@ -17823,6 +18090,19 @@ test('moving-head beams clip and place pools on elevated venue surfaces (mezzani
     assert.ok(barSpot.lightPool.scaling.x <= clearance + 1e-9);
     assert.ok(barSpot.lightPoolGlow.scaling.x * 1.5 <= clearance + 1e-9,
         'the larger glow disc must also fit on the counter');
+
+    const colourSpot = makeSpot(0, 7.3, -12);
+    colourSpot.poolMat = { emissiveColor: new BABYLON.Color3() };
+    colourSpot.poolGlowMat = { emissiveColor: new BABYLON.Color3() };
+    const floorGeom = club._updateSpotBeamGeometry(colourSpot, 0, down, 0, 1, 1);
+    club._updateSpotLightPool(colourSpot, 0, down, 0, floorGeom,
+        { beamVisible: true, spotColor: new BABYLON.Color3(1, 0, 0.3), physicsIntensity: 1.8, master: 1 });
+    assert.ok(colourSpot.poolMat.emissiveColor.r > 1.0 && colourSpot.poolMat.emissiveColor.r <= 1.250001,
+        'floor-pool hotspot retains bright stage punch');
+    assert.ok(colourSpot.poolMat.emissiveColor.b / colourSpot.poolMat.emissiveColor.r < 0.2,
+        'secondary channel is compressed in HDR so ACES cannot turn crimson/red into magenta');
+    assert.ok(Math.max(colourSpot.poolGlowMat.emissiveColor.r, colourSpot.poolGlowMat.emissiveColor.g, colourSpot.poolGlowMat.emissiveColor.b) <= 0.340001,
+        'floor-pool penumbra retains bounded scatter');
 
     // 3. Beam aimed down at the DJ riser (x = 2.5, z = -17) stops at y = 0.5, and at the DJ table (x = 0, z = -18.5) stops at y = 1.42.
     const riserSpot = makeSpot(2.5, 7.3, -17);
@@ -18056,3 +18336,220 @@ test('Unity-ported fog machines face inward into the dance floor, wrap plume bea
     listeners.error();
     assert.ok(diagnostics.some(d => d.includes('error code 3')));
 });
+
+test('Gashouder 72x16 LED patterns keep cachedColors.black immutable, span wide walls, and honour dual-tone harmony', () => {
+    const BABYLON = makeBabylonStub();
+    const { LEDPatterns } = loadClassic('js/ledPatterns.js', { BABYLON }).window;
+    const cols = 72, rows = 16;
+    const black = new BABYLON.Color3(0, 0, 0);
+    const baseColor = new BABYLON.Color3(0.05, 0.25, 1.0);
+    const accentColor = new BABYLON.Color3(1.0, 0.35, 0.05);
+    const club = Object.assign({}, LEDPatterns, {
+        venueId: 'gashouder',
+        ledCols: cols,
+        ledRows: rows,
+        ledMulti: true,
+        ledMonochrome: false,
+        colorLockActive: false,
+        ledAccentColor: accentColor,
+        bpm: 132,
+        barPhase: 0.25,
+        vjDirector: { beatNumber: 16, energyEma: 0.65 },
+        showDirector: { energyEma: 0.65 },
+        _tryClubFlash: () => false,
+        cachedColors: { black },
+        ledPanels: Array.from({ length: cols * rows }, (_, i) => ({
+            col: i % cols,
+            row: Math.floor(i / cols),
+            material: { emissiveColor: black }
+        }))
+    });
+    const patternNames = Object.keys(LEDPatterns).filter(k => k.startsWith('pattern'));
+    assert.ok(patternNames.length >= 20, 'LEDPatterns must expose all playlist patterns');
+    const audio = { hasAudio: true, bass: 0.72, mid: 0.55, treble: 0.45, energy: 0.68 };
+    for (const fn of patternNames) {
+        club[fn](baseColor, 4.25, audio);
+        assert.equal(black.r, 0, `${fn} mutated cachedColors.black.r`);
+        assert.equal(black.g, 0, `${fn} mutated cachedColors.black.g`);
+        assert.equal(black.b, 0, `${fn} mutated cachedColors.black.b`);
+        for (const panel of club.ledPanels) {
+            if (panel.colorBuffer) {
+                assert.notEqual(panel.colorBuffer, black, `${fn} aliased cachedColors.black as mutable colorBuffer`);
+            }
+        }
+    }
+
+    // Wide patterns reach outer Gashouder columns across animation cycle
+    for (const wideFn of ['patternConcentricRings', 'patternRippleRain', 'patternMandalaBloom', 'patternShockwave', 'patternRadialPulse']) {
+        const activeCols = new Set();
+        for (let f = 0; f < 240; f++) {
+            club[wideFn](baseColor, f / 30, audio);
+            for (const panel of club.ledPanels) {
+                const ec = panel.material.emissiveColor;
+                if (Math.max(ec.r, ec.g, ec.b) > 0.03) activeCols.add(panel.col);
+            }
+        }
+        assert.ok(activeCols.size >= 68, `${wideFn} only reached ${activeCols.size}/72 Gashouder columns`);
+    }
+
+    // Dual-tone ledMulti injects warm accent crests on handed-colour patterns when unlocked, and locks strictly to baseColor when colorLockActive is true
+    club.ledMulti = true;
+    club.colorLockActive = false;
+    club.patternDNAHelix(baseColor, 3.1, audio);
+    const maxRedMulti = Math.max(...club.ledPanels.map(p => p.material.emissiveColor.r));
+    club.colorLockActive = true;
+    club.patternDNAHelix(baseColor, 3.1, audio);
+    const maxRedLocked = Math.max(...club.ledPanels.map(p => p.material.emissiveColor.r));
+    assert.ok(maxRedMulti > maxRedLocked * 1.5, 'ledMulti must blend ledAccentColor crests when colour lock is off');
+});
+
+test('Gashouder 14x4 curved LED air grid and 8-emitter plume medium density avoid spatial smearing and compounding', () => {
+    const BABYLON = makeBabylonStub();
+    const animWin = loadClassic('js/club/07-animation-core.js', {
+        BABYLON,
+        VRClubEffects: class {},
+        log: { warn() {}, info() {}, error() {} }
+    }).window;
+    const proto = animWin.VRClubAnimationCore.prototype;
+    const cols = 72, rows = 16;
+    const panels = Array.from({ length: cols * rows }, (_, i) => {
+        const col = i % cols;
+        // Narrow 5-column magenta pillar on left-quarter (cols 15..19), dark elsewhere
+        const lit = col >= 15 && col <= 19;
+        return {
+            col,
+            row: Math.floor(i / cols),
+            material: { emissiveColor: { r: lit ? 1 : 0, g: 0, b: lit ? 0.8 : 0 } }
+        };
+    });
+    const airClub = Object.create(proto);
+    Object.assign(airClub, {
+        venueId: 'gashouder',
+        gashouderLighting: true,
+        ledWallActive: true,
+        ledWallBrightness: 1,
+        ledWallLevel: 1,
+        masterIntensity: 1,
+        _ledWallGeneration: 1,
+        ledCols: cols,
+        ledRows: rows,
+        ledPanels: panels,
+        scene: { getFrameId: () => 10 }
+    });
+    assert.equal(airClub._gatherAirLedWall(), true);
+    assert.equal(airClub._airLedGrid.length, 14 * 4 * 3, 'Gashouder uses 14x4 volumetric LED grid');
+    const nearPillar = { r: 0, g: 0, b: 0, lit: 0 };
+    const farSide = { r: 0, g: 0, b: 0, lit: 0 };
+    // Cols 15..19 of 72 map around x ~= -11.5 m on [-22, +22]
+    airClub._sampleAirLedWall({ x: -11.5, y: 4.5, z: -20.5 }, nearPillar);
+    airClub._sampleAirLedWall({ x: 6.0, y: 4.5, z: -20.5 }, farSide);
+    assert.ok(nearPillar.r > 0.25 && nearPillar.r > farSide.r * 8, '14x4 grid preserves narrow horizontal LED column in smoke');
+
+    // Verify 8 plume passes in the same frame match a single combined pass instead of compounding 8x
+    const makeSpotHost = (frameId) => {
+        const spot = {
+            beamVisible: true,
+            _photoIntensity: 40,
+            _photoPos: { x: 0, y: 9, z: -12 },
+            _photoDir: { x: 0, y: -1, z: 0 },
+            _surfaceHit: { len: 9 },
+            _mediumDensity: 0
+        };
+        const host = Object.create(proto);
+        Object.assign(host, {
+            venueId: 'gashouder',
+            gashouderLighting: true,
+            isInVRMode: false,
+            lightsActive: true,
+            masterIntensity: 1,
+            _smokeLevel: 1,
+            smokeActive: true,
+            spotlights: [spot],
+            currentSpotColor: { r: 0.2, g: 0.6, b: 1.0 },
+            activeCamera: { globalPosition: { x: 0, y: 1.7, z: -4 } },
+            engine: { getDeltaTime: () => 16.667 },
+            scene: { getFrameId: () => frameId }
+        });
+        return { host, spot };
+    };
+    const mkPuff = () => ({ position: { x: 0, y: 4.5, z: -12 }, size: 1.4, color: { r: 0.02, g: 0.02, b: 0.03, a: 0.2 } });
+    const single = makeSpotHost(21);
+    const eight = makeSpotHost(22);
+    single.host._lightAirParticles(Array.from({ length: 80 }, mkPuff), 'plume');
+    for (let e = 0; e < 8; e++) {
+        eight.host._lightAirParticles(Array.from({ length: 10 }, mkPuff), 'plume');
+    }
+    assert.ok(Math.abs(eight.spot._mediumDensity - single.spot._mediumDensity) < 1e-6,
+        `8 plume emitters compounded mediumDensity (${eight.spot._mediumDensity} vs ${single.spot._mediumDensity})`);
+});
+
+test('Gashouder ShowDirector exercises all six stage laser-canopy modes and builds chase smoke before sheet reveal', () => {
+    const { ShowDirector } = loadClassic('js/showDirector.js', {
+        log: { warn() {}, info() {}, error() {} }
+    }).window;
+    const club = { venueId: 'gashouder', photosensitiveSafeMode: false };
+    const director = new ShowDirector(club, { setMasterHue() {}, unlockHue() {}, setPalette() {}, setLedHarmony() {} });
+    director.setProgram('gashouder');
+    const canopyModes = new Set();
+    for (const movement of Object.values(director.movements)) {
+        for (const cue of movement.cues) {
+            const look = director.looks[cue.look || cue[0]];
+            if (look?.laserCanopyActive && Number.isInteger(look.canopyMode)) {
+                canopyModes.add(look.canopyMode);
+            }
+        }
+    }
+    assert.deepEqual([...canopyModes].sort((a, b) => a - b), [0, 1, 2, 3, 4, 5],
+        'Gashouder movement phrases must cover all six stage laser-canopy modes 0..5');
+    assert.ok(director.movements.ignition.cues.some(c => (c.look || c[0]) === 'gashouderCascade'),
+        'ignition movement must include the Prism Cascade canopy solo');
+    assert.deepEqual(Array.from(director.looks.gashouderChase.fogIntensity), [1.05, 1.35],
+        'gashouderChase must ramp stage smoke continuously ahead of gashouderSweep');
+});
+
+test('dimmed LED wall cues stay lit across heavy frame intervals and re-arm fade-in on wall-off', () => {
+    const BABYLON = makeBabylonStub();
+    const { window: w8 } = loadClassic('js/club/08-animation-fixtures.js', { BABYLON, VRClubAnimationCore: class {} });
+    const { window: w9 } = loadClassic('js/club/09-animation-finish.js', { BABYLON, VRClubAnimationFixtures: w8.VRClubAnimationFixtures });
+    const Proto = w9.VRClubAnimationFinish.prototype;
+    const panels = Array.from({ length: 4 }, () => ({
+        colorBuffer: new BABYLON.Color3(),
+        material: { emissiveColor: new BABYLON.Color3() }
+    }));
+    const club = Object.assign(Object.create(Proto), {
+        ledPanels: panels,
+        ledWallActive: true,
+        ledWallLevel: 0.48,
+        masterIntensity: 0.728,
+        ledPattern: 11,
+        colorLockActive: true,
+        ledShowColor: new BABYLON.Color3(1, 0.5, 0.25),
+        cachedColors: { ledMonoWhite: new BABYLON.Color3(1, 1, 1) },
+        _flushLedWall() {},
+        patternTunnel() {
+            for (const p of this.ledPanels) {
+                p.colorBuffer.set(1, 0.5, 0.25);
+                p.material.emissiveColor = p.colorBuffer;
+            }
+        }
+    });
+    let t = 5;
+    for (let i = 0; i < 12; i++) {
+        t += 0.38; // 380 ms heavy frame (> old 250 ms relit threshold)
+        club.updateLEDWallPass({ time: t, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0 }, dtScale: 4 });
+    }
+    const litR = panels[0].material.emissiveColor.r;
+    assert.ok(litR > 0.3 && litR < 0.36, `dimmed LED wall should settle near target 0.349 across 380 ms frames (r=${litR})`);
+
+    // Explicit wall-off immediately resets _ledFadeT so the very next frame starts a fresh fade-in.
+    club.ledWallActive = false;
+    t += 0.016;
+    club.updateLEDWallPass({ time: t, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0 }, dtScale: 1 });
+    assert.equal(panels[0].material.emissiveColor.r, 0);
+
+    club.ledWallActive = true;
+    t += 0.016;
+    club.updateLEDWallPass({ time: t, audio: { hasAudio: false, bass: 0, mid: 0, treble: 0 }, dtScale: 1 });
+    assert.ok(panels[0].material.emissiveColor.r < 0.02, 'wall-off followed by immediate relight must fade in from dark');
+});
+

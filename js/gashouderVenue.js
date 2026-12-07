@@ -532,6 +532,11 @@ const GashouderVenue = {
         if (this.concreteTextures?.walls) {
             this.textureLoader.applyTexturesToMaterial(wallMaterial, this.concreteTextures.walls);
         }
+        if (wallMaterial.isFrozen) wallMaterial.unfreeze();
+        (wallMaterial.baseColor || wallMaterial.albedoColor || wallMaterial.diffuseColor)?.set(0.62, 0.34, 0.2);
+        wallMaterial.roughness = 0.78;
+        wallMaterial.environmentIntensity = 0.25;
+        if (wallMaterial.freeze) wallMaterial.freeze();
 
         const wallParts = [];
         const bays = dimensions.structuralBays;
@@ -635,7 +640,15 @@ const GashouderVenue = {
 
         mergeStatic(ringParts, 'gashouderCircularRoofRings', steel);
         mergeStaticQuadrants(roofParts, 'gashouderRadialRoofTrusses', steel);
-        createRoofPanels(this.scene, this.materialFactory.getPreset('ceiling'), dimensions);
+        const roofMaterial = this.materialFactory.getPreset('ceiling');
+        if (this.concreteTextures?.ceiling) {
+            this.textureLoader.applyTexturesToMaterial(roofMaterial, this.concreteTextures.ceiling);
+        }
+        if (roofMaterial.isFrozen) roofMaterial.unfreeze();
+        (roofMaterial.baseColor || roofMaterial.albedoColor || roofMaterial.diffuseColor)?.set(0.38, 0.38, 0.4);
+        roofMaterial.environmentIntensity = 0.2;
+        roofMaterial.freeze();
+        createRoofPanels(this.scene, roofMaterial, dimensions);
     },
 
     createGashouderDoorway(angle, kind, sharedSteelParts = null) {
@@ -949,15 +962,118 @@ const GashouderVenue = {
         if (chain) chainParts.push(chain);
     },
 
-    createGashouderLEDInstallation() {
-        const scene = this.scene;
-        const { dimensions, rig } = GASHOUDER_VENUE;
+    _createGashouderRoofMaterial() {
         const material = this.materialFactory.createStandardMaterial('gashouderLedStripMaterial', {
             mutable: true,
             emissiveColor: [1, 1, 1],
             disableLighting: true
         });
         material.useVertexColors = true;
+        return material;
+    },
+
+    _attachGashouderRoofGPU(material) {
+        const engine = this.scene.getEngine();
+        if (engine.webGLVersion !== 2 || !engine.getCaps().instancedArrays || !BABYLON.MaterialPluginBase) return;
+        const state = this._gashouderRoofGPU = { phase: 0, step: 0, mode: 0, gain: 0, decay: 0, error: '' };
+        new class extends BABYLON.MaterialPluginBase {
+            constructor() {
+                super(material, 'GashouderRoofPattern', 210, undefined, true, true);
+                this.doNotSerialize = true;
+            }
+            getAttributes(attributes) {
+                attributes.push('gashouderRoofPosition');
+            }
+            getUniforms() {
+                return {
+                    externalUniforms: ['gashouderRoofTiming', 'gashouderRoofPrimary', 'gashouderRoofSecondary']
+                };
+            }
+            bindForSubMesh(_buffer, _scene, _engine, subMesh) {
+                const effect = subMesh.effect;
+                effect.setFloat4('gashouderRoofTiming', state.phase, state.step, state.mode, state.decay);
+                effect.setFloat4('gashouderRoofPrimary', state.primary.r, state.primary.g, state.primary.b, state.gain);
+                effect.setFloat4('gashouderRoofSecondary', state.secondary.r, state.secondary.g, state.secondary.b, 0);
+            }
+            getCustomCode(shaderType) {
+                if (shaderType !== 'vertex') return null;
+                return {
+                    CUSTOM_VERTEX_DEFINITIONS: `
+                        attribute vec2 gashouderRoofPosition;
+                        uniform vec4 gashouderRoofTiming;
+                        uniform vec4 gashouderRoofPrimary;
+                        uniform vec4 gashouderRoofSecondary;
+                        float gashouderRemainder(float x, float y) {
+                            return x - sign(x) * floor(abs(x / y)) * y;
+                        }`,
+                    CUSTOM_VERTEX_MAIN_END: `
+                        #ifdef INSTANCESCOLOR
+                        float kind = instanceColor.x;
+                        float ring = instanceColor.y;
+                        float radius = instanceColor.z;
+                        float angle = instanceColor.w;
+                        float bay = gashouderRoofPosition.x;
+                        float axial = gashouderRoofPosition.y;
+                        float phase = gashouderRoofTiming.x;
+                        float step = gashouderRoofTiming.y;
+                        float mode = gashouderRoofTiming.z;
+                        float level = 0.0;
+                        float mixAmount = 0.0;
+                        if (mode < 0.5) {
+                            float breath = 0.55 + 0.45 * sin(phase * 0.45 - radius * 2.2);
+                            level = (kind > 0.5 ? 0.65 : 0.42) * breath * (1.05 - radius * 0.35);
+                            mixAmount = radius * 0.6;
+                        } else if (mode < 1.5) {
+                            float crest = pow(max(0.0, sin(phase * 1.6 - radius * 6.5)), 2.2);
+                            float accent = kind > 0.5
+                                ? (0.35 + 0.65 * max(0.0, sin(phase * 0.8 - ring * 1.1))) * 0.75 : 0.0;
+                            level = 0.12 + 0.88 * max(crest, accent);
+                            mixAmount = 1.0 - crest;
+                        } else if (mode < 2.5) {
+                            float spoke = pow(max(0.0, sin(angle * 4.0 - phase * 1.1 + radius * 2.4)), 2.6);
+                            level = min(1.2, (kind > 0.5 && ring <= 1.0 ? 0.55 : 0.1) + spoke * 0.95);
+                            float mixAngle = kind < 0.5 ? 6.28318530718 * bay / 40.0 : angle;
+                            mixAmount = 0.5 + 0.5 * sin(mixAngle * 2.0 + phase * 0.5);
+                        } else if (mode < 3.5) {
+                            float sweep = max(0.0, sin(phase * 1.4 - axial * 5.8));
+                            level = 0.10 + 0.95 * sweep * sweep;
+                            mixAmount = axial;
+                        } else {
+                            float hit = kind < 0.5
+                                ? (gashouderRemainder(bay + step * 2.0, 8.0) < 2.0 ? 1.0 : 0.0)
+                                : (gashouderRemainder(ring + step, 4.0) == 0.0 ? 1.0 : 0.0);
+                            level = 0.08 + 0.95 * hit * gashouderRoofTiming.w;
+                            mixAmount = kind > 0.5 ? 0.85 : 0.15;
+                        }
+                        vColor = vec4(mix(gashouderRoofPrimary.rgb, gashouderRoofSecondary.rgb, mixAmount)
+                            * gashouderRoofPrimary.w * level, 1.0);
+                        #endif`
+                };
+            }
+        }();
+        state.primary = this._gashouderLedPrimary;
+        state.secondary = this._gashouderLedSecondary;
+        material.allowShaderHotSwapping = false;
+        material.onError = (_effect, errors) => { state.error = errors || 'Roof shader compilation failed.'; };
+    },
+
+    _fallbackGashouderRoofGPU(error) {
+        this._gashouderRoofGPU = null;
+        const old = this._gashouderLedMaterial;
+        this._gashouderLedMaterial = this._gashouderLedMesh.material = this._createGashouderRoofMaterial();
+        this._gashouderLedMesh.thinInstanceSetBuffer('color', this._gashouderLedColors, 4, false);
+        this._gashouderLedMesh.thinInstanceSetBuffer('gashouderRoofPosition', null);
+        this._gashouderLedWasDark = false;
+        this._gashouderLedLastUpdate = -Infinity;
+        old.dispose(false, false);
+        console.warn('Gashouder roof GPU pattern unavailable; standard roof restored.', error);
+        this.showErrorMessage?.('GPU roof unavailable. Standard roof lighting restored.');
+    },
+
+    createGashouderLEDInstallation() {
+        const scene = this.scene;
+        const { dimensions, rig } = GASHOUDER_VENUE;
+        const material = this._createGashouderRoofMaterial();
 
         // Unit linear LED batten (local Y is length, local X/Z is cross-section), mounted flush under roof steelwork
         const mesh = BABYLON.MeshBuilder.CreateBox('gashouderCeilingLedGrid', {
@@ -1056,6 +1172,37 @@ const GashouderVenue = {
         this._gashouderLedLastUpdate = 0;
         this._gashouderLedPrimary = new BABYLON.Color3(0.18, 0.45, 0.95);
         this._gashouderLedSecondary = new BABYLON.Color3(0.95, 0.25, 0.65);
+        try {
+            this._attachGashouderRoofGPU(material);
+            if (this._gashouderRoofGPU) {
+                const packed = new Float32Array(count * 4);
+                const positions = new Float32Array(count * 2);
+                const groups = Array.from({ length: 5 }, () => new Map());
+                for (let i = 0; i < count; i++) {
+                    const m = i * 6;
+                    packed.set([meta[m], meta[m + 2], meta[m + 3], meta[m + 4]], i * 4);
+                    positions.set([meta[m + 1], meta[m + 5]], i * 2);
+                    const keys = [
+                        `${meta[m]},${meta[m + 3]}`,
+                        `${meta[m]},${meta[m + 2]},${meta[m + 3]}`,
+                        i,
+                        meta[m + 5],
+                        meta[m] === 0 ? `bay${meta[m + 1] % 8}` : `ring${meta[m + 2]}`
+                    ];
+                    for (let mode = 0; mode < groups.length; mode++) {
+                        const group = groups[mode].get(keys[mode]);
+                        if (group) group[1]++;
+                        else groups[mode].set(keys[mode], [i, 1]);
+                    }
+                }
+                // Identical segments contribute their exact multiplicity, not a few approximate roof samples.
+                this._gashouderRoofGroups = groups.map(group => Array.from(group.values()).flat());
+                mesh.thinInstanceSetBuffer('color', packed, 4, true);
+                mesh.thinInstanceSetBuffer('gashouderRoofPosition', positions, 2, true);
+            }
+        } catch (error) {
+            this._fallbackGashouderRoofGPU(error);
+        }
         this._gashouderLedObserver = scene.onBeforeRenderObservable.add(() => this.updateGashouderLEDInstallation());
     },
 
@@ -1064,6 +1211,8 @@ const GashouderVenue = {
         const colors = this._gashouderLedColors;
         const meta = this._gashouderLedMeta;
         if (!mesh || !colors || !meta || this._disposed) return;
+        if (this._gashouderRoofGPU?.error) this._fallbackGashouderRoofGPU(this._gashouderRoofGPU.error);
+        const gpu = this._gashouderRoofGPU;
 
         const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const hz = this.isInVRMode
@@ -1084,13 +1233,16 @@ const GashouderVenue = {
             ? roof[0] + (roof[1] - roof[0]) * Math.min(1, Math.max(0,
                 this.showDirector.cuePosition / this.showDirector._cue.bars))
             : roof;
-        const level = roofLevel ??
-            (this.ledWallActive !== false ? Math.max(0.15, Math.min(1, this.ledWallLevel ?? 1)) : 0);
-        const userBright = Math.max(0, Math.min(2, this.ledWallBrightness ?? 1));
+        const level = this.gashouderRoofActive === false ? 0 : (roofLevel ?? 1);
+        const userBright = Math.max(0, Math.min(this.photosensitiveSafeMode ? 1 : 2, this.gashouderRoofBrightness ?? 1));
         const safeScale = this.photosensitiveSafeMode ? 0.6 : 1.0;
         const brightness = userBright * level * master * safeScale;
         if (brightness <= 0.001) {
             this._gashouderRoofR = this._gashouderRoofG = this._gashouderRoofB = 0;
+            if (gpu) {
+                gpu.gain = 0;
+                return;
+            }
             if (this._gashouderLedWasDark) return;
             for (let i = 0; i < this._gashouderLedCount; i++) {
                 const c = i * 4;
@@ -1104,7 +1256,22 @@ const GashouderVenue = {
 
         const primary = this._gashouderLedPrimary;
         const secondary = this._gashouderLedSecondary;
-        if (this.ledMonochrome) {
+        const roofColorIndex = this.gashouderRoofColorIndex ?? -1;
+        const roofColor = this.spotColorList?.[roofColorIndex];
+        if (roofColorIndex === -2) {
+            primary.copyFrom(this.ledShowColor || this.currentSpotColor);
+            secondary.copyFrom(this.currentSpotColor || this.ledShowColor);
+            if (Math.abs(primary.r - secondary.r) + Math.abs(primary.g - secondary.g) + Math.abs(primary.b - secondary.b) < 0.01) {
+                const hue = Number.isFinite(vj?.masterHue) ? (vj.masterHue + 0.42) % 1 : 0.62;
+                BABYLON.Color3.HSVtoRGBToRef(hue * 360, 0.86, 1.0, secondary);
+            }
+        } else if (roofColor) {
+            primary.copyFrom(roofColor);
+            secondary.copyFrom(roofColor);
+        } else if (this.colorLockActive && this.currentSpotColor) {
+            primary.copyFrom(this.currentSpotColor);
+            secondary.copyFrom(this.currentSpotColor);
+        } else if (this.ledMonochrome) {
             primary.set(1, 1, 1);
             secondary.set(0.65, 0.72, 0.85);
         } else if (this.ledShowColor) {
@@ -1123,8 +1290,8 @@ const GashouderVenue = {
             secondary.set(primary.b, primary.r, primary.g);
         }
 
-        // Select architectural ceiling pattern from ShowDirector or LED wall pattern
-        const rawMode = look?.roofMode ?? (Number.isInteger(this.gashouderCeilingMode) ? this.gashouderCeilingMode : -1);
+        const rawMode = this.gashouderRoofPattern >= 0 ? this.gashouderRoofPattern
+            : look?.roofMode ?? (Number.isInteger(this.gashouderCeilingMode) ? this.gashouderCeilingMode : -1);
         const ledPat = this.ledPattern | 0;
         const mode = rawMode >= 0 ? rawMode : (
             ledPat === 5 || ledPat === 16 ? 0 // Architectural warm/cool breath
@@ -1161,10 +1328,23 @@ const GashouderVenue = {
         const decay = mode === 4
             ? (this.photosensitiveSafeMode ? 0.75 : (0.35 + 0.65 * Math.max(0, 1 - (beat % 1) * 0.85)))
             : 0;
+        if (gpu) {
+            // Bound shader arguments after long sets without changing any pattern's period.
+            const period = Math.PI * 2 / (mode === 0 ? 0.45 : mode === 1 ? 0.8 : mode === 2 ? 0.1 : 1.4);
+            gpu.phase = phase % period;
+            gpu.step = step >= 0 ? step % 4 : step;
+            gpu.mode = Number.isInteger(mode) && mode >= 0 && mode <= 3 ? mode : 4;
+            gpu.gain = baseGain;
+            gpu.decay = decay;
+        }
+        const groups = gpu && beat >= 0 ? this._gashouderRoofGroups[gpu.mode] : null;
+        const samples = groups ? groups.length / 2 : count;
         let dirty = false;
         let sumR = 0, sumG = 0, sumB = 0;
 
-        for (let i = 0; i < count; i++) {
+        for (let sample = 0; sample < samples; sample++) {
+            const i = groups ? groups[sample * 2] : sample;
+            const weight = groups ? groups[sample * 2 + 1] : 1;
             const m = i * 6;
             const c = i * 4;
             const kind = meta[m];
@@ -1216,14 +1396,16 @@ const GashouderVenue = {
             const r = Math.fround((pR + dR * mix) * gain);
             const g = Math.fround((pG + dG * mix) * gain);
             const b = Math.fround((pB + dB * mix) * gain);
-            if (!dirty && (colors[c] !== r || colors[c + 1] !== g || colors[c + 2] !== b || colors[c + 3] !== 1)) {
-                dirty = true;
+            if (!gpu) {
+                if (!dirty && (colors[c] !== r || colors[c + 1] !== g || colors[c + 2] !== b || colors[c + 3] !== 1)) {
+                    dirty = true;
+                }
+                colors[c] = r;
+                colors[c + 1] = g;
+                colors[c + 2] = b;
+                colors[c + 3] = 1;
             }
-            colors[c] = r;
-            colors[c + 1] = g;
-            colors[c + 2] = b;
-            colors[c + 3] = 1;
-            sumR += r; sumG += g; sumB += b;
+            sumR += r * weight; sumG += g * weight; sumB += b * weight;
         }
         // Consumers apply the show master once; retain the rendered pattern's mean before that dimmer.
         const meanScale = count > 0 ? 1 / (count * master) : 0;
@@ -1532,12 +1714,6 @@ const GashouderVenue = {
             }),
             fixturePositions: [...ringFixtures, ...stageFixtures],
             strobePositions: [...ringStrobes, ...stageStrobes],
-            laserSheetPositions: [-10, 10].map(x => ({
-                x,
-                y: rig.stageMountY,
-                z: rig.stageBridgeZ,
-                yaw: Math.atan2(-x, 15.2)
-            })),
             laserPositions: [...ringLasers, ...stageLasers],
             fogMachineCount: fogMachines.length,
             fogMachinePositions: fogMachines

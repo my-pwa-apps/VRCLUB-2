@@ -241,6 +241,7 @@ js/multiplayer.js          One multiplayer session for the whole club (DOM panel
 js/gashouderVenue.js       Separate Gashouder shell, roof, stage, event rig, presets, and placements
 js/gashouderExperience.js  Optional, local Gashouder tabletop effect and its shared decorative props
 js/gashouderGPUCrowd.js    Opt-in interpolated bone-texture batches for background Gashouder dancers
+js/laserSheetShadows.js    Projector-depth shadows for the Gashouder laser sheets and sampled smoke
 js/club/01-core.js         VRClub constructor, shared state, and device settings
 js/club/02-lifecycle.js    Scene initialization and disposal
 js/club/03-rendering.js    Pipelines, materials, shadows, floor, and walls

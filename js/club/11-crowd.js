@@ -323,7 +323,7 @@ class VRClubCrowd extends window.VRClubAvatars {
             shadows = this._contactShadows = {
                 mesh,
                 material,
-                buffer: new Float32Array(48 * 16),
+                buffer: new Float32Array((this.venueId === 'gashouder' ? 256 : 48) * 16),
                 entries: [],
                 quat: new BABYLON.Quaternion(),
                 scale: new BABYLON.Vector3(1, 1, 1),
