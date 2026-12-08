@@ -30,7 +30,9 @@ class LightingPresets {
         if (!exact(data, ['version', 'slots']) || data.version !== 1 || !Array.isArray(data.slots)
             || data.slots.length !== LightingPresets.COUNT) throw new Error('This is not a supported NOCTURNE lighting preset file');
         const schema = ClubMultiplayer.MANUAL_FIXTURES;
-        const preBrightnessSchema = { ...schema };
+        const preCanopySchema = { ...schema };
+        for (const key of Object.keys(ClubMultiplayer.CANOPY_DEFAULTS)) delete preCanopySchema[key];
+        const preBrightnessSchema = { ...preCanopySchema };
         delete preBrightnessSchema.spotBrightness;
         delete preBrightnessSchema.laserBrightness;
         delete preBrightnessSchema.ledWallBrightness;
@@ -51,11 +53,12 @@ class LightingPresets {
             }
             const previous = exact(preset.fx, Object.keys(previousSchema));
             const preBrightness = exact(preset.fx, Object.keys(preBrightnessSchema));
+            const preCanopy = exact(preset.fx, Object.keys(preCanopySchema));
             if (!exact(preset, ['name', 'fx', 'colour']) || typeof preset.name !== 'string'
                 || preset.name.trim() !== preset.name || !preset.name || preset.name.length > 32
                 || /[\p{C}\p{Zl}\p{Zp}]/u.test(preset.name)
-                || (!previous && !preBrightness && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
-            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : schema)) {
+                || (!previous && !preBrightness && !preCanopy && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
+            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : preCanopy ? preCanopySchema : schema)) {
                 const value = preset.fx[key];
                 if (spec === 'b' ? typeof value !== 'boolean' : typeof spec[0] === 'string' ? !spec.includes(value)
                     : !Number.isFinite(value) || value < spec[0] || value > spec[1]
@@ -70,6 +73,7 @@ class LightingPresets {
                 || !['match', 'analogous', 'complement', 'triad', 'follow'].includes(c.lh)
                 || !Number.isInteger(c.mbi) || c.mbi < 0 || c.mbi > 63) throw new Error('Invalid lighting palette');
             if (previous) preset.fx.fogBurstMode = 'auto';
+            if (previous || preBrightness || preCanopy) Object.assign(preset.fx, ClubMultiplayer.CANOPY_DEFAULTS);
             if (previous || preBrightness) {
                 preset.fx.spotBrightness = 1;
                 preset.fx.laserBrightness = 1;

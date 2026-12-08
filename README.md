@@ -227,6 +227,7 @@ css/styles.css             Splash screen and desktop control styling
 js/vendor/                 Pinned Babylon.js runtime and loader libraries
 js/assetCache.js           IndexedDB cache, in-flight dedup, fetch timeouts (loaders depend on it)
 js/audioUtils.js           Pure, tested audio URL security policy
+js/roomAcoustics.js        Deterministic room impulse response, early reflections and voice/foley acoustics
 js/podcasts.js             Historical podcast utility, not loaded or bundled in Quest
 js/musicLibrary.js         Quest user-provided saved sets, shared by the Music panel, VR menu and VJ desk
 js/textureLoader.js        Texture caching and pooling

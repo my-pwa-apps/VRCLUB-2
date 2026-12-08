@@ -1169,6 +1169,28 @@ test('followers adopt room performance without persisting the host DJ choice, re
     mp.disconnect();
 });
 
+test('a desktop performing host temporarily replaces the resident DJ only in the host room', async () => {
+    const { sanitizeShow } = await import('../worker/src/relay.js');
+    const env = attachPerformance(connectedController());
+    const { club, mp, storage } = env;
+    club.performingAsDJ = true;
+    club.isInVRMode = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false);
+    assert.equal(club.peopleVisibility.dj, true);
+    assert.equal(storage.getItem('vrclub.hiddenPeople'), null);
+    club.isInVRMode = true;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, true, 'a tracked VR player is not forced into the booth');
+    club.isInVRMode = false;
+    club.performingAsDJ = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, true);
+    club.setPeopleVisible('dj', false);
+    club.performingAsDJ = true;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false);
+    club.performingAsDJ = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false, 'a personal hide survives the performance');
+    mp.disconnect();
+});
+
 test('disconnecting or blocking the host restores the local effects and DJ preference, and late welcome frames apply performance', () => {
     for (const action of ['disconnect', 'block']) {
         const env = attachPerformance(makeController());
@@ -1229,7 +1251,7 @@ test('under manual control the host publishes its console and never the director
     const frame = socket.last('show');
     assert.equal(frame.m, 'manual');
     assert.ok(!('mv' in frame));
-    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
+    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
         showProgram: 'nocturne', laserSheetSpeed: 1, laserSheetBrightness: 1,
         spotBrightness: 1, laserBrightness: 1, ledWallBrightness: 1 });
 });

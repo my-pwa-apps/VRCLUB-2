@@ -83,12 +83,12 @@ emits one minified, content-hashed production bundle with esbuild.
 2. `js/vendor/babylonjs.proceduralTextures.min.js`
 3. `js/vendor/babylonjs.loaders.min.js` — **required** for `.glb`
 4. `js/assetCache.js` — `IndexedDBAssetCache`, `InFlightRegistry`, `fetchWithTimeout`
-5. `js/audioUtils.js`, then `js/musicLibrary.js` (`window.MusicLibrary`: user-provided direct audio, relay-resolved Miss Melera Colourizon links and official-player fallback for other SoundCloud saved sets)
+5. `js/audioUtils.js`, `js/roomAcoustics.js` (deterministic room impulse response, early reflections and voice/foley acoustics), then `js/musicLibrary.js` (`window.MusicLibrary`: user-provided direct audio, relay-resolved Miss Melera Colourizon links and official-player fallback for other SoundCloud saved sets)
 6. loaders/factories (`textureLoader`, `modelLoader`, `materialFactory`, `lightFactory`)
 7. `js/vjDirector.js`, then `js/showDirector.js`
 8. `js/ledPatterns.js`, then `js/barProps.js` (bottle geometry and label atlas; no club dependency), then `js/restroomArt.js` (the restroom's painted poster atlas and placement plan; needs `js/nocturneLogo.js` only at paint time), then `js/venueDressing.js` (entrance stair hall, bar, lounge couch and restroom), `js/mezzanine.js` (steel balcony and stair, and the walking-surface follow) and `js/cityDistrict.js` (the street outside, at street level) and `js/vjDesk.js` (the VJ desk's show, lights and set-player touch panels at the DJ table), all mixed into `VRClub.prototype`
    `js/guestExperience.js` and `js/sessionExperience.js` follow the desk and supply guest touchpoints,
-   native credits, phone transfer, local postcards and shared session props.
+   native credits, phone transfer, confirmed room-invite copying and shared session props.
    Then `js/characterCatalog.js` (generated licensed adult cast and assignments) and `js/characterStyles.js` (room style, local performance override and live model replacement, mixed into `VRClub.prototype`), followed by `js/wardrobeCatalog.js`, `js/avatarDetails.js`, `js/avatarAppearance.js` and `js/avatarEditor.js`.
 9. `js/playerHeight.js` (pure player-height maths), `js/avatarRig.js` (the local player's procedural body), `js/djPerformer.js` (the DJ's live set, posed through the rig), `js/crowdDance.js` (the crowd's choreographer), `js/minglerClock.js` (the shared room-time round), then `js/sfuClient.js`, `js/liveAudioClient.js` (event-owned music; no connection until admitted), `js/liveInput.js` (private mixer testing and explicit publishing), `js/networkClient.js`, `js/avatarManager.js` and `js/multiplayer.js` (`ClubMultiplayer`), then `js/lightingPresets.js` (validated local lighting snapshots reusing the multiplayer fixture schema).
 10. `js/club/01-core.js` through `09-animation-finish.js`, then `10-ui-controls.js`,
@@ -335,25 +335,20 @@ Rules when editing it:
   0.4/0.35/0.25). The head stays over the eye point, so leaning moves the HIPS back. Only the DJ uses it.
 
 ### `js/djPerformer.js` — the DJ at the decks
-`DJPerformer` is pure behaviour (no Babylon): each frame it turns the music and the people near the booth into an
+`DJPerformer` is pure behaviour (no Babylon): each frame it turns the music into an
 `AvatarRig` pose. `VRClub._spawnPerformingDJ()` builds the rig on the DJ's container (falling back to the file's
 `Idle_Loop` clip if the rig refuses it) and `_updateDJ(dt, audio)` (from `updateDancers`) feeds it `beatPhase` (from
-`barPhase`), `bar` (`vjDirector.beatNumber / 4`), the kick band's `energy`, `bpm`, a `drop` edge (the show's `release`
-set-piece starting or the movement entering `ignition`) and the visitors (this guest and every remote guest).
+`barPhase`), `bar` (`vjDirector.beatNumber / 4`), the kick band's `energy`, `bpm`, and a `drop` edge (the show's `release`
+set-piece starting or the movement entering `ignition`).
 - Activities: `mix` (a deliberate jog-wheel nudge plus a turn-hold-release mixer gesture), `cue` (a headphone cup held
   to the ear, PALM on the cup: the thumb side points back, so the back of the hand faces outward; a unit test fails if
   it reverts), `tweak` (alternating hands on knobs rather than mirrored wrist loops),
-  `crowd` (looking out with both hands resting on the console), `handsUp` (one four-bar staggered raise, long hold and return on a
-  drop, about eight seconds at 120 BPM, palms facing the crowd, never repeated beat pumping; at most once per `CELEBRATION_COOLDOWN` = 24 s,
-  never from sustained loudness alone) and `point` (a brief 1.8 s point and look at a visitor who walks into the zone
-  in front of the booth, once per `POINT_COOLDOWN` = 45 s each). Resident DJ rigs curl the other fingers while extending
-  the index; unsupported custom skeletons retain the hand gesture without finger posing.
-  The hands-up gesture always finishes its full sixteen integrated beats before returning on the next bar line, so a late-bar
-  peak cannot cut it short and tempo changes cannot jump its pose.
-  Activities change ONLY on bar lines, except the
-  drop and the point, which cut in; a point ends on elapsed time and a drop can interrupt it. Simultaneous arrivals are
-  ranked by distance with a small centre-line salience tie-break, not array order; a point locks attention to that visitor
-  and tracks them until the gesture ends. With no
+  `crowd` (looking out with both hands resting on the console), and `handsUp` (one five-beat (`CELEBRATION_BEATS = 5`) staggered raise, hold and return on a
+  drop, palms facing the crowd, never repeated beat pumping; at most once per `CELEBRATION_COOLDOWN` = 24 s,
+  never from sustained loudness alone). Approaching visitors no longer interrupt mixing with a pointing gesture.
+  The hands-up gesture always finishes its full five integrated beats before returning, so a bar line
+  cannot cut it short and tempo changes cannot jump its pose.
+  Activities change ONLY on bar lines, except the drop, which cuts in. With no
   music it keeps its own 118 BPM and never throws its hands up.
 - Both target and eased hand directions are normalized and orthogonalized before use.
   The performing player's network poses must pass the relay's unchanged hand-frame validation,
@@ -1991,7 +1986,17 @@ press counts as audio user activation (fallbacks: the Enter VR button and the fi
 ## Audio
 
 `<audio crossOrigin="anonymous">` → `MediaElementSource` → `AnalyserNode(fftSize=256)` →
-`DynamicsCompressor` → `GainNode` → destination.
+spatial (`realistic` / `comfortable`) or direct (`stream`) path → `voiceDuckGain` → `audioMasterGain` →
+`audioPeakLimiter` (-4 dB, 20:1) → `audioOutputGain` (0.78) → destination.
+
+- **Sound modes and deterministic room acoustics (`js/roomAcoustics.js`, `11-audio.js`).** Personal `vrclub.soundMode`
+  (`realistic` default, `comfortable`, `stream`, selectable in Music and VR COMFORT → AUDIO → MUSIC SOUND) switches
+  between full room propagation (slew-limited per-stack propagation delays, four HRTF early reflections on High/Ultra,
+  deterministic three-band impulse response, beat-locked nearby dancer/walker foley, and crowd bed tracking active
+  dancers), comfortable room acoustics (zero stack skew, no early-reflection/echo taps, half reverb), and direct stereo
+  stream (bypasses compressor/panners/reverb/occlusion while keeping voice ducking, master level and final peak limiting).
+  Remote voices pass through directional speech cones, room occlusion and indoor reverb send (`voiceAcoustics`), behind
+  peer mute gains.
 
 - **Web Audio is right-handed, Babylon is left-handed.** Never write a Babylon coordinate to a
   `PannerNode` or the `AudioListener` directly: use `AudioUtils.setPannerPosition()`,
@@ -2260,14 +2265,22 @@ Draft eye sizing is measured from geometry and the normal body pose is reused.
 Custom uploaded bodies retain their supported editor preview.
 
 The personal `vrclub.voiceClarity` preference defaults to `standard`, preserving the existing
-strong voice duck. Optional `nearby` uses a gentler distance-weighted dip for visible,
+strong voice duck (driven by real local microphone RMS via `NetworkClient.localSpeaking` when
+available, plus remote speakers). Optional `nearby` uses a gentler distance-weighted dip for visible,
 unmuted real guests between 1.1 and 1.8 metres. It does not change remote voice gain,
 musical analysis, shared playback or room ambience, and respects the existing duck switch.
 
-CAMERA / desktop Photo produces a local still postcard, never an upload or automatic share.
-Capture excludes menu, peer names, chat and emoji, restores visibility even on failure,
-and does not embed room invitations. Copying an invite is a separate confirmed clipboard action.
-The access veil prevents capture. Physical-headset capture cost remains unmeasured.
+In-app Photo / Camera postcard capture has been removed across DOM and VR. Copying a room
+invitation uses `copyRoomInvite()` (two-press confirmation within four seconds, under VR
+`ONLINE → SAFETY → COPY ROOM INVITE`). VR `COMFORT → ADVANCED GRAPHICS → REFRESH RATE`
+(`vrclub.vrRefreshRate`) requests Auto or any offered `session.supportedFrameRates` rate on
+every tier and reports the actual session rate. Stage-mounted multi-projector laser canopy fans
+(`laserCanopyActive`, `laserCanopyColorIndex`, `laserCanopyPattern`, persisted in `LightingPresets`
+with `preCanopySchema` migration and synced via `ClubMultiplayer.CANOPY_DEFAULTS`) are controllable
+from DOM Show & Lights, VR SHOW, and the VJ desk (`MIRROR BEAMS` lives on `BRIGHTNESS / SHEET`),
+and participate in both NOCTURNE and Aesthetic show cues. Live DJ events project the live creator's
+acknowledged performing avatar across overflow rooms (`event-performer`, 3 s TTL) and support
+per-event opt-in uploaded-avatar sharing (`/live/<UUID>/avatar`, separate from room sharing).
 
 The phone companion reuses eight-digit verified pairing, bounded cancellable polling and
 explicit music sync. Lighting transfers stage and validate all twelve slots before a

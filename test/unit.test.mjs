@@ -1351,7 +1351,7 @@ test('network presence sends both eye-relative controllers only in VR and retain
     club.updateNetworkPresence({ time: 1.12, dt: 1 / 60 });
     assert.equal(samples.length, 2, 'desktop cadence is slower');
     club.updateNetworkPresence({ time: 1.17, dt: 1 / 60 });
-    assert.deepEqual(samples[2], { x: 1, y: 1.7, z: 2, rotY: 0.2, hands: null, seated: false, floorY: 0, seatH: 0, eh: 1.7 });
+    assert.deepEqual(samples[2], { x: 1, y: 1.7, z: 2, rotY: 0.2, hands: null, seated: false, floorY: 0, seatH: 0, eh: 1.7, performing: false });
 
     club._activeSeat = { x: -11.3, z: -17.55, facing: 0, floorY: 3 };
     club.updateNetworkPresence({ time: 1.28, dt: 1 / 60 });
@@ -1416,12 +1416,28 @@ test('name tags and emoji never write depth, so desktop SSR cannot turn them bla
     assert.equal(tag.options.width, AvatarManager.TAG_WIDTH);
     assert.equal(peer.nameplate.material.diffuseTexture.mipmaps, true, 'a small tag needs mipmaps to read from a distance');
     assert.equal(peer.nameplate.isEnabled(), true);
+    const texture = peer.nameplate.material.diffuseTexture;
+    let uploads = 0;
+    let paintedText;
+    const ctx = texture.getContext();
+    ctx.fillText = text => { paintedText = text; };
+    texture.getContext = () => ctx;
+    texture.update = () => { uploads++; };
+    const pose = { x: 1, y: 1.7, z: 0, rotY: 0 };
+    manager.updatePeerState('p', 'Pat', pose);
+    assert.equal(uploads, 0, 'a pose update with the same name does not upload the canvas');
+    manager.updatePeerState('p', 'Patricia', pose);
+    assert.equal(paintedText, 'Patricia');
+    assert.equal(uploads, 1);
 
     manager.setNameTags(false);
     assert.equal(peer.nameplate.isEnabled(), false);
     assert.equal(peer.emojiPlane.isEnabled(), true, 'emoji are what the guest chose to say; they stay');
-    manager.updatePeerState('q', 'Quinn', { x: 1, y: 1.7, z: 0, rotY: 0 });
-    assert.equal(manager.remotes.get('q').nameplate.isEnabled(), false, 'a guest who arrives later follows the setting');
+    manager.updatePeerState('p', 'Pat New', pose);
+    manager.setHost('p', true);
+    assert.equal(uploads, 1, 'hidden tags do not upload when peer metadata changes');
+    manager.updatePeerState('q', 'Quinn', pose);
+    assert.equal(manager.remotes.get('q').nameplate, null, 'guests who join with tags off do not allocate them');
     manager.setNameTags(true);
     assert.equal(peer.nameplate.isEnabled(), true);
     assert.equal(manager.remotes.get('q').nameplate.isEnabled(), true);
@@ -2455,7 +2471,10 @@ test('the Web Audio graph spatialises the PA, keeps the analyser pre-spatial and
     assert.ok(connected(club.audioCompressor, club.voiceDuckGain));
     assert.ok(connected(club.voiceDuckGain, club.audioMasterGain));
     assert.ok(!downstream(club.voiceDuckGain).has(club.audioAnalyser));
-    assert.ok(connected(club.audioMasterGain, ctx.destination));
+    assert.ok(connected(club.audioMasterGain, club.audioPeakLimiter));
+    assert.ok(connected(club.audioPeakLimiter, club.audioOutputGain));
+    assert.ok(connected(club.audioOutputGain, ctx.destination));
+    assert.equal(connected(club.audioMasterGain, ctx.destination), false, 'no bypass around final peak protection');
     assert.ok(downstream(club.audioSource).has(club.roomConvolver));
     assert.ok(started.has(club.djFxFlangerLfo));
 
@@ -7403,20 +7422,22 @@ test('VR comfort separates advanced graphics and Wardrobe groups identity choice
     const same = (a, b, message = '') => assert.equal(JSON.stringify(a), JSON.stringify(b), message);
     const comfort = labels('comfort');
     same(comfort, ['LOCOMOTION', 'SAFE MODE', 'SEATED MODE', 'MEASURE EYE HEIGHT', 'QUALITY', 'AUTO QUALITY',
-        'CONVERSATION AUDIO', 'ADVANCED GRAPHICS', 'CREDITS / LICENCES', 'CAMERA', '\u2190 BACK', 'CLOSE']);
-    same(labels('graphics'), ['4X EDGE SMOOTHING',
+        'AUDIO', 'ADVANCED GRAPHICS', 'CREDITS / LICENCES', '\u2190 BACK', 'CLOSE']);
+    same(labels('audio'), ['MUSIC SOUND', 'CONVERSATION AUDIO', '\u2190 BACK', 'CLOSE']);
+    same(labels('graphics'), ['REFRESH RATE', '4X EDGE SMOOTHING',
         'HIGH PRECISION SHADERS', 'SMOOTH SHINY SURFACES', 'MAX TEXTURE FILTERING',
         '\u2190 BACK', 'CLOSE']);
     same(labels('me'), ['CHOOSE BODY', 'EDIT OUTFIT', '\u2190 BACK', 'CLOSE']);
     same(labels('body'), ['CLUB CHARACTERS', '\u2190 BACK', 'CLOSE']);
-    for (const page of ['home', 'comfort', 'graphics', 'me', 'body', 'character']) {
+    for (const page of ['home', 'comfort', 'audio', 'graphics', 'me', 'body', 'character']) {
         assert.ok(labels(page).length <= 12, `${page} fits the twelve slots`);
     }
     club._multiplayer = () => ({ connected: true });
     club._immersive = { needsAccess: () => true };
-    assert.equal(labels('home').length, 12, 'social controls and ACCESS must not displace CLOSE');
+    assert.ok(labels('home').length <= 12, 'social controls and ACCESS must not displace CLOSE');
     assert.equal(labels('home').at(-1), 'CLOSE');
     assert.ok(labels('home').includes('ACCESS'));
+    assert.ok(!labels('home').includes('CAMERA'));
 
     // Page one: the default and the eight women; page two: the nine men. Each names the kind of person and what they wear.
     const first = UI._vrCharacterPageDefinitions.call(club, { back: { label: 'BACK', action: 'back' }, close: { label: 'CLOSE', action: 'close' } });
@@ -7895,13 +7916,19 @@ test('beams light the smoke they cross and dust is only seen inside them', () =>
     assert.equal(outside.color.a, 0.04, 'a puff outside every beam must be untouched');
     assert.ok(spot._mediumDensity > 0, 'the beam must read the medium inside it');
 
-    club.lightsActive = false;
+    spot._photoDir = vec(1, 0, 0);
     club.scene.getFrameId = () => 37;
     inBeam.color = { r: 0.6, g: 0.6, b: 0.7, a: 0.04 };
     proto._lightAirParticles.call(club, [inBeam], 'haze');
     assert.ok(inBeam.color.a > 0.04 && inBeam.color.a < 0.04 * 3,
         'smoke illumination must release smoothly when a moving-head beam leaves');
+    club.lightsActive = false;
+    club.scene.getFrameId = () => 38;
+    inBeam.color = { r: 0.6, g: 0.6, b: 0.7, a: 0.04 };
+    proto._lightAirParticles.call(club, [inBeam], 'haze');
+    assert.equal(inBeam.color.a, 0.04, 'switching the light off must immediately remove its smoke illumination');
     club.lightsActive = true;
+    spot._photoDir = vec(0, -1, 0);
 
     const dustIn = particle(0, 3, -12, 0.5);
     const dustOut = particle(6, 3, -12, 0.5);
@@ -9213,7 +9240,7 @@ test('ceiling lasers end on the wall they reach, scatter forward, never alias be
 
 test('ceiling laser ribbons stay out of the depthless glow pass', () => {
     const source = readFileSync(join(ROOT, 'js/club/05-fixtures.js'), 'utf8');
-    const start = source.indexOf('_createLaserBeamBatch(count)');
+    const start = source.indexOf('_createLaserBeamBatch(count, segments = 1)');
     const end = source.indexOf('\n    }\n\n}', start);
     const method = source.slice(start, end);
     assert.match(method, /glowLayer\.addExcludedMesh\(mesh\)/);
@@ -12615,7 +12642,7 @@ test('the VJ desk: every button fits its panel, nothing overlaps, and every ligh
             }
         }
     }
-    const steps = ['changeColor', 'changeLaserColor', 'matchAllColors', 'changeMirrorBallColor',
+    const steps = ['changeColor', 'changeLaserColor', 'changeCanopyColor', 'cycleCanopyPattern', 'matchAllColors', 'changeMirrorBallColor',
         'cycleSpotMode', 'cyclePattern', 'cycleLedPattern', 'cycleStrobePattern', 'cycleFogAmount', 'cycleFogMode',
         'cycleSheetSpeed', 'cycleSheetBrightness', 'cycleSpotBrightness', 'cycleLaserBrightness', 'cycleLedBrightness', 'toggleReducedShowSmoke'];
     for (const b of VJDeskLayout.buttons.lights.filter(item => item.kind === 'light')) {
@@ -14182,13 +14209,13 @@ test('the DJ never beat-pumps a crowd arm and uses only one finite lift on a rea
     assert.ok(repeated._lastCelebrationAt < 0.1, 'nearby drop edges do not repeat the lift');
 });
 
-test('the DJ holds a four-bar peak gesture without a bar line cutting it short', () => {
+test('the DJ holds a five-beat peak gesture without a bar line cutting it short', () => {
     for (const bpm of [120, 160]) for (const fps of [30, 90]) for (const offset of [0, 2, 3.8]) {
-        const { dj } = loadDJPerformer();
+        const { dj, DJPerformer } = loadDJPerformer();
         const rate = bpm / 60, dt = 1 / fps;
         const music = { hasAudio: true, bpm, energy: 0.9, beatPhase: 0, bar: 0, drop: false };
         let startedAt = null, overheadSeconds = 0, returned = false;
-        for (let frame = 0; frame < (8 + offset + 21) / rate * fps; frame++) {
+        for (let frame = 0; frame < (8 + offset + 8) / rate * fps; frame++) {
             const time = frame * dt, beat = time * rate;
             music.beatPhase = beat % 1;
             music.bar = Math.floor(beat / 4);
@@ -14198,15 +14225,20 @@ test('the DJ holds a four-bar peak gesture without a bar line cutting it short',
             if (startedAt === null) continue;
             const elapsedBeats = (time - startedAt) * rate;
             const label = `${bpm} BPM, ${fps} Hz, drop ${offset} beats into the bar`;
-            if (elapsedBeats < 15.9) assert.equal(dj.activity, 'handsUp', `${label}: peak cut short`);
-            if (elapsedBeats >= 2 && elapsedBeats <= 13.5) {
+            if (elapsedBeats < DJPerformer.CELEBRATION_BEATS - 0.12) {
+                assert.equal(dj.activity, 'handsUp', `${label}: peak cut short`);
+            }
+            if (elapsedBeats >= 1.8 && elapsedBeats <= 3.3) {
                 assert.ok(pose.left.y > pose.eyeY && pose.right.y > pose.eyeY, `${label}: hands lowered during the hold`);
             }
             if (pose.left.y > pose.eyeY && pose.right.y > pose.eyeY) overheadSeconds += dt;
-            if (elapsedBeats >= 20) returned ||= dj.activity !== 'handsUp';
+            if (elapsedBeats >= DJPerformer.CELEBRATION_BEATS + 0.25) {
+                assert.notEqual(dj.activity, 'handsUp', `${label}: peak held past five beats`);
+                returned = true;
+            }
         }
-        assert.ok(overheadSeconds >= 11.5 / rate, 'the overhead hold must occupy most of the four-bar gesture');
-        assert.ok(returned, 'the DJ must return to work after the gesture');
+        assert.ok(overheadSeconds >= 2.0 / rate, 'the overhead hold must occupy the middle of the five-beat gesture');
+        assert.ok(returned, 'the DJ must return to work after five beats');
     }
 });
 
@@ -14215,92 +14247,184 @@ test('the DJ peak gesture follows a tempo change without jumping to its end', ()
     dj._begin('handsUp', 99);
     const dt = 1 / 60;
     let beat = 0;
-    while (beat < 18) {
-        const bpm = beat < 8 ? 120 : 180;
+    while (beat < 8) {
+        const bpm = beat < 2 ? 120 : 180;
         const pose = dj.update(dt, { hasAudio: true, bpm, energy: 0.9, beatPhase: beat % 1, bar: Math.floor(beat / 4) });
         beat += dt * bpm / 60;
-        if (beat >= 12 && beat <= 13.5) {
+        if (beat >= 2.4 && beat <= 3.3) {
             assert.ok(pose.left.y > pose.eyeY && pose.right.y > pose.eyeY, 'a faster tempo ended the hold early');
         }
     }
     for (const hand of [dj.pose.left, dj.pose.right]) {
-        assert.ok(Math.abs(hand.y - desk.top - 0.035) < 0.002, 'the hands must return after sixteen beats');
+        assert.ok(Math.abs(hand.y - desk.top - 0.035) < 0.002, 'the hands must return after five beats');
     }
 });
 
-test('the DJ briefly points at someone who walks up to the booth, once, and looks their way', () => {
-    const { dj, DJPerformer } = loadDJPerformer();
-    const guest = { x: 2.5, z: -6, id: 'guest' };            // far back on the floor
-    const visitors = [guest];
-    let points = 0, last = dj.activity;
-    const count = (frames) => { for (const f of frames) { if (f.activity === 'point' && last !== 'point') points++; last = f.activity; } };
-    count(perform(dj, 4, { visitors }));
-    assert.equal(points, 0, 'nobody near the booth yet');
-    guest.z = -15;                                            // walks up to the front of the booth
-    const frames = perform(dj, 3, { visitors, t0: 4 });
-    count(frames);
-    assert.equal(points, 1, 'points as they arrive');
-    assert.ok(frames[60].headYaw > 0.2, 'looks toward the guest');
-    assert.ok(frames[60].rightPoint > 0.95, 'extends the pointing hand');
-    const gesture = frames.filter(frame => frame.activity === 'point');
-    assert.ok(gesture.length / 60 >= 1.7 && gesture.length / 60 <= 1.85, 'the point lasts briefly');
-    assert.ok(frames.at(-1).rightPoint < 0.01, 'the fingers relax after the point');
-    guest.z = -6; count(perform(dj, 5, { visitors, t0: 7 }));
-    guest.z = -15; count(perform(dj, 5, { visitors, t0: 12 }));
-    assert.equal(points, 1, `not again within ${DJPerformer.POINT_COOLDOWN} s`);
-    guest.z = -6; count(perform(dj, DJPerformer.POINT_COOLDOWN, { visitors, t0: 17 }));
-    guest.z = -15; count(perform(dj, 3, { visitors, t0: 17 + DJPerformer.POINT_COOLDOWN }));
-    assert.equal(points, 2, 'but again after the cool-down');
-});
-
-test('the DJ chooses the nearest new visitor regardless of array order and keeps attention locked', () => {
-    const run = reverse => {
-        const { dj } = loadDJPerformer();
-        const far = { x: -3.5, z: -14, id: 'far' };
-        const near = { x: 1.2, z: -16.5, id: 'near' };
-        const visitors = reverse ? [near, far] : [far, near];
-        perform(dj, 1, { visitors: visitors.map(v => ({ ...v, z: -8 })) });
-        perform(dj, 0.1, { visitors, t0: 1 });
-        assert.equal(dj.activity, 'point');
-        assert.equal(dj._visitor.id, 'near', 'array order won over visitor salience');
-        const lockedYaw = dj._goalYaw;
-        far.x = -0.2; far.z = -17.5;
-        near.x = 2.2;
-        perform(dj, 0.5, { visitors, t0: 1.1 });
-        assert.equal(dj._visitor.id, 'near', 'a later arrival stole attention during the point');
-        assert.ok(dj._goalYaw > lockedYaw, 'the DJ did not keep tracking the chosen visitor');
-        return dj._visitor.id;
-    };
-    assert.equal(run(false), run(true));
-});
-
-test('the DJ point duration is independent of tempo and frame rate, and a drop interrupts it', () => {
-    for (const fps of [30, 60, 90]) {
-        for (const bpm of [80, 175]) {
-            const { dj, DJPerformer } = loadDJPerformer();
-            const visitor = { x: 1, z: -16, id: 'guest' };
-            const music = { hasAudio: true, beatPhase: 0, bar: 0, energy: 0.6, drop: false, bpm };
-            let frames = 0;
-            do {
-                const beat = frames / fps * bpm / 60;
-                music.beatPhase = beat % 1;
-                music.bar = Math.floor(beat / 4);
-                dj.update(1 / fps, music, [visitor]);
-                frames++;
-            } while (dj.activity === 'point' && frames < fps * 3);
-            assert.ok(Math.abs((frames - 1) / fps - DJPerformer.POINT_DURATION) <= 1 / fps + 1e-6,
-                `${fps} Hz, ${bpm} BPM: unexpected point duration`);
-        }
-    }
+test('the DJ keeps mixing when a local or remote guest approaches the booth', () => {
     const { dj } = loadDJPerformer();
-    const visitor = { x: 1, z: -16, id: 'guest' };
-    const music = { hasAudio: true, beatPhase: 0, bar: 0, energy: 0.8, drop: false, bpm: 124 };
-    dj.update(1 / 60, music, [visitor]);
-    assert.equal(dj.activity, 'point');
-    music.drop = true;
-    dj.update(1 / 60, music, [visitor]);
-    assert.equal(dj.activity, 'handsUp');
-    assert.equal(dj._visitor.id, null);
+    const { window } = loadClassic('js/club/11-audio-crowd.js', {
+        BABYLON: makeBabylonStub(), VRClubUI: class {}
+    });
+    const local = { x: 2, z: -6 };
+    const remote = { id: 'remote', root: { position: { x: -2, z: -6 } } };
+    const club = Object.assign(Object.create(window.VRClubAudioCrowd.prototype), {
+        _playerCamera: () => ({ position: local }),
+        _unanalysedDanceMusic: () => null,
+        _djPerformer: dj,
+        _djRig: { ok: true, root: { isEnabled: () => true }, update() {} },
+        avatarManager: { remotes: new Map([[remote.id, remote]]) }
+    });
+    const tick = () => club._updateDJ(1 / 60, { hasAudio: true, energy: 0.6 });
+    tick();
+    local.z = -15;
+    tick();
+    assert.equal(dj.activity, 'mix', 'the local guest interrupted mixing');
+    local.z = -6;
+    remote.root.position.z = -15;
+    tick();
+    assert.equal(dj.activity, 'mix', 'the remote guest interrupted mixing');
+});
+
+test('VR refresh rate is a saved request on every tier: Auto keeps the headset rate, a choice is read back, refusals are reported', async () => {
+    const values = new Map();
+    let writeFails = false;
+    const storage = {
+        getItem: key => values.get(key) ?? null,
+        setItem(key, value) { if (writeFails) throw new Error('denied'); values.set(key, value); },
+        removeItem(key) { if (writeFails) throw new Error('denied'); values.delete(key); }
+    };
+    const { window } = loadClassic('js/club/01-core.js', { localStorage: storage });
+    const Core = window.VRClubCore;
+    const requests = [];
+    const session = {
+        frameRate: 72,
+        supportedFrameRates: new Float32Array([72, 90, 120]),
+        behaviour: 'accept',
+        async updateTargetFrameRate(rate) {
+            requests.push(rate);
+            if (this.behaviour === 'reject') throw new Error('refused');
+            if (this.behaviour === 'accept') this.frameRate = rate;
+        }
+    };
+    const messages = [];
+    const makeClub = tier => Object.assign(Object.create(Core.prototype), {
+        graphicsTier: tier, isInVRMode: true, showErrorMessage: message => messages.push(message),
+        vrHelper: { baseExperience: { sessionManager: { session } } }
+    });
+    const club = makeClub('balanced');
+    const settle = () => club._vrRefreshChain;
+
+    assert.deepEqual([...club.vrSupportedRefreshRates()], [72, 90, 120]);
+    assert.equal(club.canUseVRRefreshRate(), true, 'selectable on the weakest tier');
+    assert.equal(makeClub('ultra').canUseVRRefreshRate(), true, 'and on the strongest');
+
+    await club._applyVRRefreshRate();
+    assert.deepEqual(requests, [], 'Auto changes nothing on entry');
+
+    const walk = [];
+    for (let i = 0; i < 4; i++) {
+        assert.equal(club.cycleVRRefreshRate(), true);
+        await settle();
+        walk.push(values.get('vrclub.vrRefreshRate') ?? 'auto');
+    }
+    assert.deepEqual(walk, ['72', '90', '120', 'auto'], 'Auto, then each offered rate, then Auto again');
+    assert.deepEqual(requests, [90, 120, 72], 'a request is made only when the rate differs; Auto returns to the starting rate');
+    assert.equal(session.frameRate, 72);
+    assert.match(messages.at(-1), /Auto \(72 Hz\)/);
+
+    values.set('vrclub.vrRefreshRate', '90');
+    requests.length = 0;
+    await club._applyVRRefreshRate();
+    assert.deepEqual(requests, [90], 'the saved choice is requested on entry');
+    assert.equal(session.frameRate, 90);
+
+    session.behaviour = 'ignore';
+    session.frameRate = 72;
+    values.set('vrclub.vrRefreshRate', '72');
+    club.cycleVRRefreshRate();
+    await settle();
+    assert.equal(values.get('vrclub.vrRefreshRate'), '90');
+    assert.match(messages.at(-1), /Requested 90 Hz; the headset is using 72 Hz/, 'the real rate is reported');
+
+    session.behaviour = 'reject';
+    club.cycleVRRefreshRate();
+    await settle();
+    assert.match(messages.at(-1), /did not accept 120 Hz/);
+
+    values.set('vrclub.vrRefreshRate', '144');
+    session.behaviour = 'accept';
+    session.frameRate = 90;
+    requests.length = 0;
+    await club._applyVRRefreshRate();
+    assert.deepEqual(requests, [72], 'an unsupported saved rate falls back to the session rate');
+
+    writeFails = true;
+    assert.equal(club.cycleVRRefreshRate(), false);
+    assert.match(messages.at(-1), /Could not save/);
+    writeFails = false;
+
+    club.isInVRMode = false;
+    assert.equal(club.canUseVRRefreshRate(), false);
+    assert.equal(club.cycleVRRefreshRate(), false);
+    club.isInVRMode = true;
+    session.supportedFrameRates = new Float32Array([72]);
+    assert.equal(club.canUseVRRefreshRate(), false, 'one offered rate is no choice');
+    assert.equal(Core.readVRRefreshRate(), 144, 'a stored number is read as saved; support is checked when it is applied');
+});
+
+test('stage laser canopy toggles from the main VJ desk, steps patterns and dual/palette colours, respects exclusivity and resets with MATCH ALL COLOURS', () => {
+    const { club, press, button } = deskHarness();
+    club.spotColorIndex = 0;
+    club.spotColorList = Array.from({ length: 9 }, (_, i) => ({ r: i / 8, g: 1 - i / 8, b: 0.25 }));
+    club.currentSpotColor = { r: 1, g: 0, b: 0, copyFrom(src) { this.r = src.r; this.g = src.g; this.b = src.b; }, scale() { return this; } };
+    assert.equal(club._vjDeskButtonOnPage(button('laserCanopy')), true);
+    assert.equal(club._vjDeskButtonOnPage(button('canopyColour')), true);
+    assert.equal(club._vjDeskButtonOnPage(button('canopyPattern')), true);
+    assert.equal(club._vjDeskButtonState(button('laserCanopy')).value, 'OFF');
+    assert.equal(club._vjDeskButtonState(button('canopyColour')).value, 'FOLLOW LASER COLOUR');
+    assert.equal(club._vjDeskButtonState(button('canopyPattern')).value, 'FOLLOW SHOW');
+
+    press('laserCanopy');
+    assert.equal(club.laserCanopyActive, true);
+    assert.equal(club.vjManualMode, true);
+    assert.equal(club.lasersActive, false);
+    assert.equal(club.laserSheetActive, false);
+    assert.equal(club.mirrorBallActive, false);
+    assert.equal(club.smokeActive, true);
+    assert.equal(club._vjDeskButtonState(button('laserCanopy')).value, 'ON');
+
+    for (let i = 0; i < 7; i++) {
+        press('canopyPattern');
+        const expected = i === 6 ? -1 : i;
+        assert.equal(club.laserCanopyPattern, expected);
+    }
+    assert.equal(club._vjDeskButtonState(button('canopyPattern')).value, 'FOLLOW SHOW');
+
+    press('canopyColour');
+    assert.equal(club.laserCanopyColorIndex, -2);
+    assert.equal(club._vjDeskButtonState(button('canopyColour')).value, 'TWO COLOURS: BANK HARMONY');
+    for (let i = 0; i < 10; i++) {
+        club.colorLockActive = true;
+        press('canopyColour');
+        const expected = i === 9 ? -1 : i;
+        assert.equal(club.laserCanopyColorIndex, expected);
+        if (expected !== -1) assert.equal(club.colorLockActive, false, 'independent canopy colour releases MATCH ALL');
+    }
+    assert.equal(club._vjDeskButtonState(button('canopyColour')).value, 'FOLLOW LASER COLOUR');
+
+    press('canopyColour');
+    assert.equal(club.laserCanopyColorIndex, -2);
+    press('matchColours');
+    assert.equal(club.laserCanopyColorIndex, -1, 'MATCH ALL COLOURS resets canopy colour to follow the matched rig');
+
+    press('lasers');
+    assert.equal(club.lasersActive, true);
+    assert.equal(club.laserCanopyActive, false);
+
+    press('laserCanopy');
+    assert.equal(club.laserCanopyActive, true);
+    press('laserCanopy');
+    assert.equal(club.laserCanopyActive, false);
 });
 
 test('the DJ nods and bounces on the beat, deeper when the music is louder', () => {

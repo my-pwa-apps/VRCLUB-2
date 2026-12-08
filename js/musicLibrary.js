@@ -168,7 +168,8 @@ class MusicLibrary {
         }
         const feed = !soundcloud && MusicLibrary.isFeedUrl(parsed);
         const fallbackName = feed && MusicLibrary.isResidentUrl(parsed) ? 'Resident by Hernan Cattaneo'
-            : (soundcloud ? 'SoundCloud set' : parsed.hostname);
+            : (soundcloud && parsed.pathname.toLowerCase() === '/missmelera/latest' ? 'Colourizon by Miss Melera'
+                : (soundcloud ? 'SoundCloud set' : parsed.hostname));
         const item = {
             url: parsed.href,
             name: String(name || fallbackName).trim().slice(0, 60) || parsed.hostname,
@@ -284,7 +285,7 @@ class MusicLibrary {
         return relay.href.replace(/\/$/, '');
     }
 
-    /** The relay feed's episode for a Miss Melera page, or null when the feed does not list it. */
+    /** The relay feed's episode for a Miss Melera page (or newest when slug is 'latest'), or null when the feed does not list it. */
     async _resolveMelera(item) {
         const slug = this._meleraSlug(new URL(item.url));
         if (!slug) return null;
@@ -294,12 +295,14 @@ class MusicLibrary {
             timeoutMs: 30000,
             cache: 'no-cache'
         }));
+        const episodes = window.AudioUtils.parsePodcastEpisodes(xml);
+        if (slug === 'latest') return episodes[0] || null;
         // The feed's files are `<id>-missmelera-<permalink>.mp3`. A page may use the full permalink or just
         // `colourizon-168`, so the Colourizon number is also accepted.
         const number = /colourizon-(\d+)/.exec(slug);
         const wanted = [`-${slug}.mp3`];
         if (number) wanted.push(`-colourizon-${number[1]}.mp3`);
-        return window.AudioUtils.parsePodcastEpisodes(xml).find(candidate => {
+        return episodes.find(candidate => {
             try {
                 const file = decodeURIComponent(new URL(candidate.url).pathname).split('/').pop().toLowerCase();
                 return wanted.some(suffix => file.endsWith(suffix));

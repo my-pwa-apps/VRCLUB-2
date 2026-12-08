@@ -1,6 +1,11 @@
 'use strict';
 const VR_MUSIC_ACTIONS = new Set(['seek', 'playPause', 'play', 'pause', 'stop', 'sourceStep', 'folderMode',
     'savedSet', 'setStep', 'musicSetup']);
+const VR_SOUND_MODE_VALUES = Object.freeze({
+    realistic: 'REALISTIC \u2022 FULL ROOM ACOUSTICS',
+    comfortable: 'COMFORTABLE \u2022 LESS MUFFLING',
+    stream: 'STREAM \u2022 CLEAR DIRECT AUDIO'
+});
 
 class VRClubMenu extends window.VRClubControls {
 
@@ -67,6 +72,7 @@ class VRClubMenu extends window.VRClubControls {
         if (this.multiplayer?.hasLiveEvent && VR_MUSIC_ACTIONS.has(button.action)) return true;
         if (this.isFollowingHost() && this._isHostOwnedVRButton(button)) return true;
         if (button.action === 'vrMsaa4x') return !this.isVRMsaa4xEnabled() && !this.canUseVRMsaa4x();
+        if (button.action === 'vrRefreshRate') return !this.canUseVRRefreshRate();
         if (button.action === 'renderExperiment') {
             return !this.isRenderExperimentEnabled(button.experiment) && !this.canUseRenderExperiment(button.experiment);
         }
@@ -118,7 +124,8 @@ class VRClubMenu extends window.VRClubControls {
             return this._localPlaylist ? !!this._localPlaylist.shuffle : !!this._localPlaylistShuffle;
         }
         if (button.action === 'quality' || button.action === 'cycle' || button.action === 'nextSection' ||
-            button.action === 'holdMode' || button.action === 'holdTiming') return true;
+            button.action === 'holdMode' || button.action === 'holdTiming' || button.action === 'soundMode') return true;
+        if (button.action === 'vrRefreshRate') return VRClubCore.readVRRefreshRate() != null;
         if (button.control) return !!this[button.control];
         return false;
     }
@@ -135,9 +142,9 @@ class VRClubMenu extends window.VRClubControls {
 
     _vrQuickMenuButtonValue(button, active) {
         if (button.action === 'creditText') return button.detail;
+        if (button.action === 'roomInvite') return this.multiplayer?.connected ? 'SHARE LINK SEPARATELY' : 'JOIN A ROOM FIRST';
+        if (button.action === 'soundMode') return VR_SOUND_MODE_VALUES[this.getSoundMode?.()] || VR_SOUND_MODE_VALUES.realistic;
         if (button.action === 'voiceClarity') return this.getVoiceClarityMode?.() === 'nearby' ? 'NEARBY: GENTLE LOCAL DUCKING' : 'STANDARD: STRONGER DUCKING';
-        if (button.action === 'postcardCapture') return this._postcardCapturing ? 'CAPTURING...' : 'LOCAL STILL; NO NAMES OR CHAT';
-        if (button.action === 'postcardSave') return this._postcardUrl ? 'SAVE TO THIS DEVICE' : 'TAKE A PHOTO FIRST';
         if (button.action === 'showMood') return this.showDirector?.program === button.value && !this.vjManualMode ? 'PLAYING' : 'RESUME AUTOMATIC SHOW';
         if (['cycleShowProgram', 'cycleSheetSpeed', 'toggleReducedShowSmoke'].includes(button.control) ||
             Object.hasOwn(VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS, button.control)) {
@@ -208,6 +215,13 @@ class VRClubMenu extends window.VRClubControls {
             if (!this.canUseVRMsaa4x()) return active ? 'UNAVAILABLE \u2022 TAP TO CLEAR' : 'NOT AVAILABLE';
             return active ? 'ON \u2022 MAY REDUCE FPS' : 'OFF \u2022 MAY REDUCE FPS';
         }
+        if (button.action === 'vrRefreshRate') {
+            const actual = this.currentVRRefreshRate();
+            const saved = VRClubCore.readVRRefreshRate();
+            if (!this.canUseVRRefreshRate()) return actual ? `FIXED AT ${actual} HZ` : 'NOT AVAILABLE';
+            if (saved == null) return actual ? `AUTO \u2022 ${actual} HZ` : 'AUTO';
+            return actual && actual !== saved ? `${saved} HZ \u2022 USING ${actual}` : `${saved} HZ`;
+        }
         if (button.action === 'renderExperiment') {
             if (!this.canUseRenderExperiment(button.experiment)) return active ? 'UNAVAILABLE \u2022 TAP TO CLEAR' : 'NOT AVAILABLE';
             if (button.experiment !== 'anisotropy' && active !== this._renderExperiments[button.experiment]) {
@@ -223,6 +237,12 @@ class VRClubMenu extends window.VRClubControls {
         }
         if (button.action === 'cycle' && button.control === 'changeLaserColor') {
             return ['RED', 'GREEN', 'BLUE'][this.currentColorIndex || 0];
+        }
+        if (button.action === 'cycle' && button.control === 'changeCanopyColor') {
+            return this.laserCanopyColorValue ? this.laserCanopyColorValue() : 'FOLLOW LASER';
+        }
+        if (button.action === 'cycle' && button.control === 'cycleCanopyPattern') {
+            return this.laserCanopyPatternValue ? this.laserCanopyPatternValue() : 'FOLLOW SHOW';
         }
         if (button.action === 'cycle' && button.control === 'matchAllColors') {
             return this.colorLockActive ? 'MATCHED' : 'TAP TO MATCH';
@@ -317,8 +337,6 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'TRAVEL', action: 'page', target: 'travel' },
                 { label: 'COMFORT', action: 'page', target: 'comfort' },
                 { label: 'WARDROBE', action: 'page', target: 'me' },
-                ...(!social.length || !this._immersive?.needsAccess()
-                    ? [{ label: 'CAMERA', action: 'page', target: 'camera' }] : []),
                 // A headset in its free preview (or waiting to be paired) can always get back to its pairing code.
                 ...(this._immersive && this._immersive.needsAccess() ? [{ label: 'ACCESS', action: 'page', target: 'access' }] : []),
                 common.close
@@ -327,12 +345,6 @@ class VRClubMenu extends window.VRClubControls {
             welcome: [
                 { label: 'SAFE MODE', action: 'welcomeSafe' },
                 { label: 'FULL LIGHTS', action: 'welcomeFull' }
-            ],
-            camera: [
-                { label: 'TAKE PHOTO', action: 'postcardCapture' },
-                { label: 'SAVE PHOTO', action: 'postcardSave' },
-                { label: 'COPY ROOM INVITE', action: 'postcardInvite' },
-                common.back, common.close
             ],
             access: [
                 { label: 'NEW CODE', action: 'accessNewCode' },
@@ -406,14 +418,20 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'MEASURE EYE HEIGHT', action: 'measureHeight' },
                 { label: 'QUALITY', action: 'quality' },
                 { label: 'AUTO QUALITY', control: 'autoQuality' },
-                { label: 'CONVERSATION AUDIO', action: 'voiceClarity' },
+                { label: 'AUDIO', action: 'page', target: 'audio' },
                 { label: 'ADVANCED GRAPHICS', action: 'page', target: 'graphics' },
                 { label: 'CREDITS / LICENCES', action: 'page', target: 'credits' },
-                { label: 'CAMERA', action: 'page', target: 'camera' },
+                common.back,
+                common.close
+            ],
+            audio: [
+                { label: 'MUSIC SOUND', action: 'soundMode' },
+                { label: 'CONVERSATION AUDIO', action: 'voiceClarity' },
                 common.back,
                 common.close
             ],
             graphics: [
+                { label: 'REFRESH RATE', action: 'vrRefreshRate' },
                 { label: '4X EDGE SMOOTHING', action: 'vrMsaa4x' },
                 { label: 'HIGH PRECISION SHADERS', action: 'renderExperiment', experiment: 'precision' },
                 { label: 'SMOOTH SHINY SURFACES', action: 'renderExperiment', experiment: 'specular' },
@@ -468,6 +486,9 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'AUTO AESTHETIC', action: 'showMood', value: 'aesthetic' },
                 { label: 'DROP NOW', action: 'showPeak' },
                 { label: 'BLACKOUT', action: 'showBlackout' },
+                { label: 'LASER CANOPY', control: 'laserCanopyActive' },
+                { label: 'CANOPY COLOUR', control: 'changeCanopyColor', action: 'cycle' },
+                { label: 'CANOPY PATTERN', control: 'cycleCanopyPattern', action: 'cycle' },
                 { label: 'GO TO VJ BOOTH', control: 'djBooth', action: 'travel' },
                 common.back,
                 common.close
@@ -606,8 +627,8 @@ class VRClubMenu extends window.VRClubControls {
             context.textBaseline = 'middle';
             const titles = { home: 'VR CLUB', onlineSafety: 'BEFORE YOU GO ONLINE', room: 'JOIN ROOM', look: 'RANDOM LOOK', gestures: 'REACT', chat: 'CHAT', crowd: 'WHO IS HERE',
                 sheetSettings: 'FIXTURE BRIGHTNESS / SHEET',
-                me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', graphics: 'ADVANCED GRAPHICS',
-                camera: 'LOCAL POSTCARD', character: 'YOUR CHARACTER', uploadedSharing: 'SHARE YOUR UPLOADED MODEL',
+                me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', audio: 'AUDIO', graphics: 'ADVANCED GRAPHICS',
+                character: 'YOUR CHARACTER', uploadedSharing: 'SHARE YOUR UPLOADED MODEL',
                 appearanceEditor: 'PERSONAL WARDROBE', appearanceBase: 'BASE CHARACTER', appearanceHair: 'HAIR STYLE',
                 appearanceOutfit: 'OUTFIT STYLE', appearanceSkin: 'SKIN COLOR', appearanceHairColor: 'HAIR COLOR',
                 appearanceTop: 'TOP COLOR', appearanceBottom: 'BOTTOM COLOR',
@@ -638,11 +659,11 @@ class VRClubMenu extends window.VRClubControls {
                 show: 'QUICK MOODS; DETAILED CONTROLS AT THE VJ BOOTH',
                 showSections: 'JUMP TO A MOVEMENT AND KEEP IT BY YOUR HOLD RULE',
                 comfort: 'HOW YOU MOVE, WHAT YOU SEE AND FEEL',
+                audio: 'ROOM ACOUSTICS AND CONVERSATION DUCKING',
                 me: 'ONE WARDROBE FOR CLUB AND UPLOADED BODIES',
                 body: 'CHOOSE A CLUB CHARACTER OR YOUR OWN MODEL',
                 graphics: 'EXPERIMENTS MAY COST FRAME RATE OR REQUIRE RELOAD',
                 credits: 'PAGED ATTRIBUTION AND SOURCE LINKS; STAY IN VR',
-                camera: 'SAVED LOCALLY; NOTHING IS AUTOMATICALLY SHARED',
                 character: 'YOUR BODY, MIRROR AND ONLINE APPEARANCE',
                 appearanceEditor: this.isCustomAvatarSelected?.() ? 'FIT CLOTHING TO YOUR UPLOADED BODY; APPLY TO SAVE' : 'CUSTOMIZE YOUR CLUB CHARACTER',
                 uploadedSharing: 'ROOM GUESTS RECEIVE YOUR MODEL AND MAY KEEP A COPY',
@@ -926,14 +947,17 @@ class VRClubMenu extends window.VRClubControls {
             this._showVRQuickMenuPage('credits');
             return;
         }
+        if (button.action === 'soundMode') {
+            this.cycleSoundMode();
+            this._refreshVRQuickMenu();
+            return;
+        }
         if (button.action === 'voiceClarity') {
             this.toggleVoiceClarity();
             this._refreshVRQuickMenu();
             return;
         }
-        if (button.action === 'postcardCapture') { void this.capturePostcard(); return; }
-        if (button.action === 'postcardSave') { this.savePostcard(); return; }
-        if (button.action === 'postcardInvite') { this.copyPostcardInvite(); return; }
+        if (button.action === 'roomInvite') { this.copyRoomInvite(); return; }
         if (button.action === 'showMood' || button.action === 'showBlackout') {
             if (button.action === 'showMood') this.setShowMood(button.value);
             else this.blackOutShow();
@@ -1070,6 +1094,11 @@ class VRClubMenu extends window.VRClubControls {
         }
         if (button.action === 'vrMsaa4x') {
             this.toggleVRMsaa4x();
+            this._refreshVRQuickMenu();
+            return;
+        }
+        if (button.action === 'vrRefreshRate') {
+            this.cycleVRRefreshRate();
             this._refreshVRQuickMenu();
             return;
         }

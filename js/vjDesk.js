@@ -113,9 +113,11 @@ function vjDeskLayout() {
             light('prism', 'SPOT BEAM FILTER', 'spotPrismActive', 3, 2, '#39e0c8'),
             light('picture', 'WALL PICTURE', 'cycleLedPattern', 0, 3, '#3aa0ff', { step: true }),
             light('mono', 'LED MONO', 'ledMonochrome', 1, 3, '#d0d0d0'),
-            light('mirrorRays', 'MIRROR BEAMS', 'mirrorBallRaysActive', 2, 3, '#ffd23a'),
-            { id: 'strobePattern', panel: 'lights', kind: 'light', label: 'STROBE PATTERN', control: 'cycleStrobePattern', colour: '#f2f4ff', rect: lights(0, 4, 2), step: true },
-            { id: 'spotRigPage', panel: 'lights', kind: 'lightsPage', targetPage: 'rig', label: 'SPOT RIG', colour: '#ff8a1f', rect: lights(2, 4, 2) },
+            light('laserCanopy', 'LASER CANOPY', 'laserCanopyActive', 2, 3, '#38e870'),
+            { id: 'strobePattern', panel: 'lights', kind: 'light', label: 'STROBE PATTERN', control: 'cycleStrobePattern', colour: '#f2f4ff', rect: lights(0, 4), step: true },
+            { id: 'canopyColour', panel: 'lights', kind: 'light', label: 'CANOPY COLOUR', control: 'changeCanopyColor', colour: '#38e870', rect: lights(1, 4), step: true },
+            { id: 'canopyPattern', panel: 'lights', kind: 'light', label: 'CANOPY PATTERN', control: 'cycleCanopyPattern', colour: '#38e870', rect: lights(2, 4), step: true },
+            { id: 'spotRigPage', panel: 'lights', kind: 'lightsPage', targetPage: 'rig', label: 'SPOT RIG', colour: '#ff8a1f', rect: lights(3, 4) },
             { id: 'laserColour', panel: 'lights', kind: 'light', label: 'LASER COLOUR', control: 'changeLaserColor', colour: '#38e870', rect: lights(0, 5), step: true },
             { id: 'mirrorColour', panel: 'lights', kind: 'light', label: 'MIRROR COLOUR', control: 'changeMirrorBallColor', colour: '#ffd23a', rect: lights(1, 5), step: true },
             { id: 'matchColours', panel: 'lights', kind: 'light', label: 'MATCH ALL COLOURS', control: 'matchAllColors', colour: '#ffffff', rect: lights(2, 5), step: true },
@@ -126,7 +128,8 @@ function vjDeskLayout() {
             { id: 'laserBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleLaserBrightness', label: 'LASER BRIGHTNESS', colour: '#38e870', rect: lights(2, 0, 2) },
             { id: 'sheetBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetBrightness', label: 'SHEET BRIGHTNESS', colour: '#38e870', rect: lights(0, 1, 2) },
             { id: 'wallBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleLedBrightness', label: 'WALL BRIGHTNESS', colour: '#3aa0ff', rect: lights(2, 1, 2) },
-            { id: 'sheetSpeed', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetSpeed', label: 'SHEET SPEED', colour: '#38e870', rect: lights(0, 2, 4) },
+            { id: 'sheetSpeed', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetSpeed', label: 'SHEET SPEED', colour: '#38e870', rect: lights(0, 2, 2) },
+            { id: 'mirrorRays', panel: 'lights', page: 'sheet', kind: 'light', control: 'mirrorBallRaysActive', label: 'MIRROR BEAMS', colour: '#ffd23a', rect: lights(2, 2, 2) },
             { id: 'denseSmoke', panel: 'lights', page: 'sheet', kind: 'light', control: 'toggleReducedShowSmoke', label: 'DENSE SHOW SMOKE FOR ME', colour: '#b9b9ff', rect: lights(0, 3, 4) },
             { id: 'sheetBack', panel: 'lights', page: 'sheet', kind: 'lightsPage', targetPage: 'fixtures', label: 'BACK TO ALL LIGHTS', colour: '#ffffff', rect: lights(0, 5, 4) },
             { id: 'spotTarget', panel: 'lights', page: 'rig', kind: 'lightsPage', targetPage: 'rigGroups', control: 'cycleSpotTarget', label: 'CHOOSE SPOTS', colour: '#ff8a1f', rect: lights(0, 0, 4) },
@@ -1044,14 +1047,14 @@ const VJDesk = {
      * letting go of the squeeze lets go. The ray still works as before for anything out of reach; a hand that holds a
      * control keeps it, so the trigger is free for fine control while it is held.
      */
-    _updateVJDeskTouch() {
+    _updateVJDeskTouch(checkProximity = true) {
         const touch = this._vjDeskTouch || (this._vjDeskTouch = {
             hover: { left: null, right: null }, squeezed: { left: false, right: false }, spot: {}
         });
         const drag = this._vjDeskDrag;
         const desk = this._vjDesk;
         const panel = desk && desk.panels.find(item => item.id === 'transport');
-        const live = !!panel && this.isInVRMode && !!desk.playerVisible && this._vjDeskPlayerPage === 'fx' && !this._vjDeskEffectBlocked();
+        const live = checkProximity && !!panel && this.isInVRMode && !!desk.playerVisible && this._vjDeskPlayerPage === 'fx' && !this._vjDeskEffectBlocked();
         if (drag && drag.direct) {
             if (!live || !drag.hand || !this._vjDeskPressedComponent(drag.hand.controller, 'xr-standard-squeeze')) this.releaseVJDesk(true);
             return;
@@ -1150,6 +1153,26 @@ const VJDesk = {
         const desk = this._vjDesk;
         if (!desk) return;
         this._applyVJDeskPlayerVisibility();
+        const camera = this.scene?.activeCamera || this.camera;
+        const canCheckView = camera && typeof camera.isInFrustum === 'function';
+        const inView = !canCheckView || desk.panels.some(panel =>
+            panel.mesh && (!panel.mesh.isEnabled || panel.mesh.isEnabled()) && camera.isInFrustum(panel.mesh));
+        if (desk.inView !== inView) {
+            desk.inView = inView;
+            if (inView) desk.dirty = true;
+        }
+        const now = performance.now();
+        if (this.vjManualMode && this._operatorAtVJDesk()) this.lastVJInteraction = now / 1000;
+        if (this._vjDeskPressed && now > this._vjDeskPressed.until) {
+            this._vjDeskPressed = null;
+            desk.dirty = true;
+        }
+        if (!inView && !this._vjDeskDrag) {
+            this._updateVJDeskTouch(false);
+            this._updateVJDeskHands(ctx && ctx.dt);
+            desk.clock = VJ_DESK.redrawEvery;
+            return;
+        }
         // A knob held by a controller follows its wrist every frame, even when the ray itself barely moves.
         this._updateVJDeskTouch();
         if (this._vjDeskDrag && this._vjDeskDrag.controller && this._vjDeskTwistKnob()) desk.dirty = true;
@@ -1157,13 +1180,11 @@ const VJDesk = {
         if (this._vjDeskDrag && this._vjDeskDrag.direct && this._vjDeskFollowHand()) desk.dirty = true;
         this._syncVJDeskControls(ctx && ctx.dt);
         this._updateVJDeskHands(ctx && ctx.dt);
-        const now = performance.now();
-        if (this.vjManualMode && this._operatorAtVJDesk()) this.lastVJInteraction = now / 1000;
-        if (this._vjDeskPressed && now > this._vjDeskPressed.until) {
-            this._vjDeskPressed = null;
-            desk.dirty = true;
-        }
         desk.clock -= (ctx && ctx.dt) || 0;
+        if (!inView) {
+            desk.clock = VJ_DESK.redrawEvery;
+            return;
+        }
         if (desk.clock > 0 && !desk.dirty) return;
         desk.clock = VJ_DESK.redrawEvery;
         for (const panel of desk.panels) {
@@ -1401,6 +1422,8 @@ const VJDesk = {
                 switch (button.control) {
                     case 'changeColor': out.value = 'NEXT COLOUR'; out.swatch = deskCss(this.currentSpotColor); break;
                     case 'changeLaserColor': out.value = 'LASERS + SHEET'; out.swatch = typeof this._laserColor === 'function' ? deskCss(this._laserColor()) : null; break;
+                    case 'changeCanopyColor': out.value = this.laserCanopyColorValue?.() || 'FOLLOW LASER COLOUR'; out.swatch = typeof this._laserCanopyColor === 'function' ? deskCss(this._laserCanopyColor()) : null; break;
+                    case 'cycleCanopyPattern': out.value = this.laserCanopyPatternValue?.() || 'FOLLOW SHOW'; break;
                     case 'matchAllColors': out.value = 'ONE COLOUR'; out.swatch = deskCss(this.currentSpotColor); break;
                     case 'changeMirrorBallColor': out.value = 'NEXT COLOUR'; out.swatch = deskCss(this.mirrorBallSpotlightColor || (this.mirrorBallColors && this.mirrorBallColors[this.mirrorBallColorIndex || 0])); break;
                     case 'cycleSpotMode': out.value = VRClubUI.SPOT_MODE_NAMES[this.spotlightMode || 0] || ''; break;

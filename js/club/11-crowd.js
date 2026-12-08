@@ -42,6 +42,8 @@ class VRClubCrowd extends window.VRClubAvatars {
         await this._loadCrowdSources(required);
         if (this._disposed) return;
         const containers = this._crowdSourceContainers;
+        this._spawnLocalPlayerBody();
+        void this._restoreCustomAvatarGlb();
         if (!this._availableCrowdSources || this._availableCrowdSources.length === 0) {
             log.warn('⚠️ No avatar sources loaded — the club will be empty');
             return;
@@ -77,8 +79,6 @@ class VRClubCrowd extends window.VRClubAvatars {
             }
         }
 
-        this._spawnLocalPlayerBody();
-        void this._restoreCustomAvatarGlb();
         this._applyCrowdSize();
         this._refreshShadowCasters();
 
@@ -137,8 +137,14 @@ class VRClubCrowd extends window.VRClubAvatars {
      */
     _requiredCrowdSources(crowdSize = this.isPeopleVisible('dancers') ? this.tierSettings.crowdSize : 0,
         guestSize = this.isPeopleVisible('bystanders') ? this.tierSettings.guestSize : 0) {
-        const need = new Set(this.getCharacterStyle() === 'diverse' ? []
-            : [VRClubAudioCrowd.sourceIndex('dancerF'), VRClubAudioCrowd.sourceIndex('dancerM')]);
+        const localAvatarSource = VRClubAudioCrowd.sourceIndex(
+            this.getLocalAvatarStyle() === 'male' ? 'dancerM' : 'dancerF'
+        );
+        const need = new Set(localAvatarSource >= 0 ? [localAvatarSource] : []);
+        if (this.getCharacterStyle() !== 'diverse') {
+            need.add(VRClubAudioCrowd.sourceIndex('dancerF'));
+            need.add(VRClubAudioCrowd.sourceIndex('dancerM'));
+        }
         if (this.isPeopleVisible('bystanders')) need.add(VRClubAudioCrowd.sourceIndex('bartender'));
         (this._crowdSlots || []).slice(0, Math.max(0, crowdSize | 0)).forEach(slot => need.add(slot.src));
         this._guestSlots().slice(0, Math.max(0, guestSize | 0)).forEach(slot => need.add(slot.src));
@@ -332,6 +338,29 @@ class VRClubCrowd extends window.VRClubAvatars {
         const entries = shadows.entries;
         const buf = shadows.buffer;
         const { scale, translation, quat, matrix } = shadows;
+        const activeSpots = shadows.activeSpots || (shadows.activeSpots = []);
+        let activeSpotCount = 0;
+        if (spotsOn) {
+            const spots = this.spotlights;
+            for (let k = 0; k < spots.length; k++) {
+                const spot = spots[k];
+                if (!spot || spot.beamVisible === false) continue;
+                const level = spot._rigLevel == null ? 1 : spot._rigLevel;
+                if (level <= 0.01) continue;
+                const pos = spot._photoPos || spot.basePos;
+                if (!pos) continue;
+                const slot = activeSpots[activeSpotCount] || (activeSpots[activeSpotCount] = {});
+                slot.px = pos.x;
+                slot.py = pos.y;
+                slot.pz = pos.z;
+                const hit = spot._surfaceHit && spot._surfaceHit.surfaceIntersection;
+                slot.hasHit = !!hit;
+                slot.hx = hit ? hit.x : 0;
+                slot.hz = hit ? hit.z : 0;
+                slot.w = level * master;
+                activeSpotCount++;
+            }
+        }
         let changed = false;
 
         for (let i = 0; i < entries.length; i++) {
@@ -344,7 +373,8 @@ class VRClubCrowd extends window.VRClubAvatars {
             }
             const base = i * 16;
             // Outdoor street characters sit under overhead doorway/street light: keep isotropic grounding.
-            if (e.street || (!spotsOn && !mirrorOn && !strobeOn)) {
+            if (e.street || (!activeSpotCount && !mirrorOn && !strobeOn)) {
+                e._lastShadowKey = null;
                 const d = e.diameter;
                 if (!changed) {
                     changed = buf[base] !== Math.fround(d) || buf[base + 1] !== 0 || buf[base + 2] !== 0 ||
@@ -366,32 +396,22 @@ class VRClubCrowd extends window.VRClubAvatars {
 
             // Accumulate horizontal shadow throw vector (away from active overhead lights)
             let sx = 0, sz = 0, totalW = 0;
-            if (spotsOn) {
-                const spots = this.spotlights;
-                for (let k = 0; k < spots.length; k++) {
-                    const spot = spots[k];
-                    if (!spot || spot.beamVisible === false) continue;
-                    const level = spot._rigLevel == null ? 1 : spot._rigLevel;
-                    if (level <= 0.01) continue;
-                    const pos = spot._photoPos || spot.basePos;
-                    const hit = spot._surfaceHit && spot._surfaceHit.surfaceIntersection;
-                    if (!pos) continue;
-                    // Weight by proximity of the beam's floor pool to the character, plus direct overhead proximity
-                    let w = level * master;
-                    if (hit) {
-                        const pdx = e.x - hit.x, pdz = e.z - hit.z;
-                        w *= 1.8 / (1 + (pdx * pdx + pdz * pdz) * 0.14);
-                    } else {
-                        const ldx = e.x - pos.x, ldz = e.z - pos.z;
-                        w *= 1.0 / (1 + (ldx * ldx + ldz * ldz) * 0.04);
-                    }
-                    const dx = e.x - pos.x;
-                    const dz = e.z - pos.z;
-                    const dy = Math.max(2.2, pos.y - e.y);
-                    sx += (dx / dy) * w;
-                    sz += (dz / dy) * w;
-                    totalW += w;
+            for (let k = 0; k < activeSpotCount; k++) {
+                const spot = activeSpots[k];
+                let w = spot.w;
+                if (spot.hasHit) {
+                    const pdx = e.x - spot.hx, pdz = e.z - spot.hz;
+                    w *= 1.8 / (1 + (pdx * pdx + pdz * pdz) * 0.14);
+                } else {
+                    const ldx = e.x - spot.px, ldz = e.z - spot.pz;
+                    w *= 1.0 / (1 + (ldx * ldx + ldz * ldz) * 0.04);
                 }
+                const dx = e.x - spot.px;
+                const dz = e.z - spot.pz;
+                const dy = Math.max(2.2, spot.py - e.y);
+                sx += (dx / dy) * w;
+                sz += (dz / dy) * w;
+                totalW += w;
             }
             if (mirrorOn) {
                 const mdx = e.x - 0;
@@ -420,6 +440,20 @@ class VRClubCrowd extends window.VRClubAvatars {
                 sx /= totalW;
                 sz /= totalW;
             }
+            const cache = e._lastShadowKey;
+            if (cache && cache.d === e.diameter &&
+                cache.x === Math.fround(e.x) && cache.y === Math.fround(e.y) && cache.z === Math.fround(e.z) &&
+                Math.abs(cache.sx - sx) < 1e-5 && Math.abs(cache.sz - sz) < 1e-5 &&
+                buf[base + 12] === cache.x && buf[base + 13] === cache.y && buf[base + 14] === cache.z) {
+                continue;
+            }
+            const key = cache || (e._lastShadowKey = { d: 0, x: 0, y: 0, z: 0, sx: 0, sz: 0 });
+            key.d = e.diameter;
+            key.x = Math.fround(e.x);
+            key.y = Math.fround(e.y);
+            key.z = Math.fround(e.z);
+            key.sx = sx;
+            key.sz = sz;
             const throwMag = Math.min(0.85, Math.hypot(sx, sz));
             const stretch = 1 + throwMag * 0.68; // elongates up to ~1.58x away from the key light
             const width = e.diameter * (1 - throwMag * 0.08);
@@ -555,7 +589,7 @@ class VRClubCrowd extends window.VRClubAvatars {
 
     /** The DJ is not a crowd slot: an AvatarRig posed by DJPerformer, replaced on local selection. */
     _applyDJVisibility() {
-        const enabled = this.isPeopleVisible('dj') && !this.performingAsDJ;
+        const enabled = this.isPeopleVisible('dj') && !this.performingAsDJ && !this._eventPerformerPresent;
         if (typeof this._applyVJDeskPlayerVisibility === 'function') this._applyVJDeskPlayerVisibility();
         if (enabled && !this.isFollowingHost?.() && typeof this.resetDJEffects === 'function') this.resetDJEffects();
         if (enabled && this._djWanted && this._djWanted !== this._djId) {

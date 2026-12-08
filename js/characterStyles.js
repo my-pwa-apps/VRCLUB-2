@@ -107,6 +107,7 @@ window.CharacterStyles = {
             } finally {
                 state.loading = null;
                 this._characterStylesChanged();
+                if (!this._disposed) this._applyCrowdSize?.();
             }
         };
         state.queue = (state.queue || Promise.resolve()).then(change);

@@ -20,6 +20,29 @@ function loadMenuClass() {
     return window.VRClubUI;
 }
 
+test('playback offsets wait for reloaded metadata, including gesture retries with metadata already available', async () => {
+    const VRClubUI = loadMenuClass();
+    const listeners = new Map();
+    const audio = {
+        readyState: 4, duration: 7200, currentTime: 30,
+        addEventListener: (name, fn) => listeners.set(name, fn),
+        removeEventListener: (name, fn) => { if (listeners.get(name) === fn) listeners.delete(name); },
+        load() { this.currentTime = 0; },
+        play: () => Promise.resolve()
+    };
+    const club = Object.assign(Object.create(VRClubUI.prototype), {
+        _stopSoundCloudPlayer() {}, _ensureAudioElement: () => audio,
+        _setAudioSrc() {}, _connectAudioSourceOnce() {}, _shareAudioPosition() {}
+    });
+    await club._playAudio('https://audio.example/demo.mp3', 'stream', 'Demo', { resumeAt: 600 });
+    assert.equal(audio.currentTime, 0);
+    listeners.get('loadedmetadata')();
+    assert.equal(audio.currentTime, 600, 'load() must not discard the offset on a gesture retry');
+    await club._playAudio('https://audio.example/demo.mp3', 'stream', 'Demo', { resumeAt: 600 });
+    await club._playAudio('https://audio.example/other.mp3', 'stream', 'Other');
+    assert.equal(listeners.has('loadedmetadata'), false, 'a superseded pending seek must not move another source');
+});
+
 /** A canvas context that records the glass sheet's path. */
 function recordingContext() {
     const calls = [];
@@ -103,6 +126,17 @@ test('the Access button follows the corner-button pattern (icon over one word) a
     const css = read('css/styles.css');
     assert.match(css, /\.audio-source-hint\[hidden\]\s*\{\s*display:\s*none;/, 'a hidden hint must not render its bullet');
     assert.match(css, /\.audio-input-group \.audio-paste-button\s*\{/, 'the Paste button style must out-rank .audio-button');
+});
+
+test('dark select options and live-event sharing help stay in sync', () => {
+    const html = read('index.html');
+    const css = read('css/styles.css');
+    assert.match(css, /:root\s*\{\s*color-scheme:\s*dark;/);
+    assert.match(css, /select option,\s*select optgroup\s*\{[\s\S]*?background-color:\s*#121524;[\s\S]*?color:\s*#f4f6ff;/);
+    assert.match(css, /@media \(forced-colors: active\)[\s\S]*?background-color:\s*Canvas;[\s\S]*?color:\s*CanvasText;/);
+    assert.doesNotMatch(html, /legacy auto-cycler/);
+    assert.match(html, /admitted attendees across the event's rooms/);
+    assert.match(html, /Event avatar sharing is separate from room sharing/);
 });
 
 test('panel minimization and reopening keep glyph, accessible state and action labels consistent', () => {

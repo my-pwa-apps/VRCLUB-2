@@ -2,6 +2,7 @@
 /* GPU-accelerated, reduced blur/shadow complexity */
 
 :root {
+    color-scheme: dark;
     --blur-light: blur(8px);
     --blur-heavy: blur(12px);
     --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
@@ -206,16 +207,6 @@ html, body {
 }
 
 /* Enter VR - a top-level control, not a setting. Sits beside #vjToggle. */
-.postcard-toggle {
-    align-self: center;
-    padding: 10px 18px;
-    border: 1px solid #6f7787;
-    border-radius: 8px;
-    background: #16191f;
-    color: #fff;
-    cursor: pointer;
-}
-
 #vrButton {
     position: absolute;
     top: 20px;
@@ -2645,6 +2636,91 @@ button:active,
 
     .splash-content {
         padding: 20px 14px;
+    }
+}
+
+/* Compact 720p viewports (1280x720 desktop / Playwright / Quest window): tighten spacing
+   so the entire splash card fits without scrollbars while keeping every control and credit visible. */
+@media (min-width: 700px) and (max-height: 760px) {
+    .splash-screen {
+        padding: 10px 16px;
+    }
+
+    .splash-content {
+        padding: 20px 32px 18px;
+    }
+
+    .splash-logo {
+        margin-bottom: 12px;
+    }
+
+    .splash-wordmark {
+        max-height: 36px;
+    }
+
+    .splash-subtitle {
+        margin-top: 8px;
+    }
+
+    .photosensitivity-warning {
+        margin-bottom: 12px;
+        padding: 9px 14px;
+    }
+
+    .splash-toggles {
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+
+    .splash-toggle {
+        min-height: 44px;
+        padding: 8px 14px;
+    }
+
+    .splash-start-btn {
+        min-height: 52px;
+        padding: 12px 44px;
+        font-size: 16px;
+    }
+
+    .splash-loading {
+        margin-top: 8px;
+    }
+
+    .splash-controls {
+        margin-top: 10px;
+        padding-top: 8px;
+    }
+
+    .splash-credits {
+        margin-top: 6px;
+    }
+}
+
+/* Native dropdown popups inherit transparent/dark background only inconsistently across
+   Windows/Quest Chromium; explicit dark option colors keep unopened and opened menus readable. */
+select option,
+select optgroup {
+    background-color: #121524;
+    color: #f4f6ff;
+}
+
+select option:checked {
+    background: #304182 linear-gradient(0deg, #304182 0%, #304182 100%);
+    color: #ffffff;
+}
+
+select option:disabled {
+    color: #7c849f;
+}
+
+@media (forced-colors: active) {
+    select,
+    select option,
+    select optgroup {
+        background-color: Canvas;
+        color: CanvasText;
+        forced-color-adjust: auto;
     }
 }
 

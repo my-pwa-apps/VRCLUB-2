@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
-import { useQuestHarness } from './support.mjs';
+import { createHash } from 'node:crypto';
+import { uploadedAvatarFixture, useQuestHarness } from './support.mjs';
 
 useQuestHarness();
 const id = '842bc212-b941-48a1-bcf8-17172a7d47e5';
@@ -19,7 +20,7 @@ async function localIce(page) {
 }
 
 /** Test-only SFU: real Opus/WebRTC, no provider account, credentials or Internet ingest. */
-async function mediaBridge(publisher, audience) {
+async function mediaBridge(publisher, audience, serverUrl = relay) {
     const sockets = new Set(), replies = [], failures = [];
     let live = false, stopped = false;
     const sendCatalog = () => {
@@ -90,7 +91,7 @@ async function mediaBridge(publisher, audience) {
     };
     for (const page of [publisher, audience]) {
         await localIce(page);
-        await page.routeWebSocket(`${relay}/live/**`, socket => {
+        await page.routeWebSocket(`${serverUrl}/live/**`, socket => {
             const member = { socket, role: null };
             sockets.add(member);
             socket.onMessage(raw => {
@@ -276,6 +277,7 @@ test('standalone sound check works without an invitation and never connects to a
     page.on('websocket', socket => sockets.push(socket.url()));
     await page.goto('/broadcast/');
     await expect(page.locator('#status')).toContainText('Only you');
+    await expect(page.locator('#openClub')).toHaveAttribute('href', /[?&]liveInput=1/);
     await page.getByRole('button', { name: 'Test my input' }).click();
     await expect(page.locator('#status')).toContainText('not broadcast');
     await expect(page.locator('#leftValue')).not.toHaveText('Silent');
@@ -320,20 +322,191 @@ test('an ended broadcaster event releases input and leaves no apparently usable 
     await page.evaluate(() => { window.__inputSource.stop(); return window.__inputContext.close(); });
 });
 
-test('guided mixer setup tests privately in the club and publishes the same input only after Go live', async ({ page, context }) => {
-    const unusedListener = await context.newPage();
-    const bridge = await mediaBridge(page, unusedListener);
-    await syntheticInput(page);
+test('overflow displays the event performer without social membership and restores its resident DJ on loss', async ({ page, baseURL }) => {
+    const relay = baseURL.replace(/^http/, 'ws');
+    let mediaSocket, performer = null;
+    const appearanceErrors = [];
+    page.on('console', message => {
+        if (message.type() === 'error') appearanceErrors.push(message.text());
+    });
+    const uploaded = uploadedAvatarFixture();
+    const uploadedModel = { hash: createHash('sha256').update(uploaded).digest('hex'), bytes: uploaded.length, event: id,
+        appearance: { v: 1, outfit: 'casual', top: '#b94466', bottom: '#24344a', glasses: 'round', hat: 'none' } };
+    let downloads = 0;
+    await page.route(`**/live/${id}/avatar?**`, async route => {
+        downloads++;
+        expect(route.request().headers().authorization).toBe(`Bearer ${listenerToken}`);
+        await route.fulfill({ contentType: 'model/gltf-binary', body: uploaded });
+    });
     await page.addInitScript(relay => localStorage.setItem('vrclub.networkServerUrl', relay), relay);
-    const roomRequests = [];
     await page.routeWebSocket(`${relay}/?*`, socket => {
-        roomRequests.push(true);
-        socket.send(JSON.stringify({ type: 'welcome', id: 'owner', pid: '2'.repeat(16), hostId: 'owner', peers: [],
-            room: 'private-guided-live-test', capacity: 32, mediaTransport: 'sfu', liveEvents: true, serverTime: Date.now() }));
+        socket.send(JSON.stringify({ type: 'welcome', id: 'audience', pid: '1'.repeat(16), hostId: 'audience', peers: [],
+            room: 'private-live-overflow', capacity: 32, mediaTransport: 'sfu', liveEvents: true, serverTime: Date.now(),
+            liveEvent: { ...event, live: true, roomIndex: 1, canManage: false, listenerToken, uploadedAvatars: true } }));
+        socket.onMessage(raw => {
+            const message = JSON.parse(String(raw));
+            if (message.type === 'ping') socket.send(JSON.stringify({ type: 'pong', time: message.time, serverTime: Date.now() }));
+        });
+    });
+    await page.routeWebSocket(`${relay}/live/**`, socket => {
+        mediaSocket = socket;
+        socket.onMessage(raw => {
+            if (JSON.parse(String(raw)).type === 'event-auth') socket.send(JSON.stringify({
+                type: 'live-welcome', id: 'listener', role: 'listener', event: { ...event, live: true }
+            }));
+        });
+    });
+    const timer = setInterval(() => {
+        if (mediaSocket && performer) mediaSocket.send(JSON.stringify({ type: 'event-performer', performer, ttlMs: 3000 }));
+    }, 100);
+    try {
+        await page.goto(`/?event=${id}`);
+        await page.locator('#enterClubBtn').click();
+        await page.waitForFunction(() => window.vrClub?.ready, null, { timeout: 180000 });
+        const desk = await page.evaluate(() => {
+            const club = window.vrClub;
+            club.engine.stopRenderLoop();
+            club.engine.getDeltaTime = () => 1000 / 60;
+            window.__eventTicker = setInterval(() => { club.updateAnimations(); club.scene.animate(); }, 1000 / 60);
+            return club._djDesk();
+        });
+        await expect.poll(() => page.evaluate(() => window.vrClub._djRig?.root?.isEnabled()), { timeout: 60000 }).toBe(true);
+        performer = { id: 'event-dj', pid: '2'.repeat(16), name: 'Live DJ', avatar: 'm1', appearance: null,
+            state: { x: desk.cx, y: desk.groundY + 1.7, z: desk.near - 0.18, floorY: desk.groundY, eh: 1.7, rotY: 0,
+                hands: { left: { x: -0.22, y: -0.3, z: 0.3, fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 } } } };
+        await expect.poll(() => page.evaluate(() => !!window.vrClub.avatarManager.remotes.get('event-dj')?.person), { timeout: 60000 }).toBe(true);
+        const rendered = await page.evaluate(() => {
+            const club = window.vrClub, mp = club.multiplayer, peer = club.avatarManager.remotes.get('event-dj');
+            return { avatar: peer.avatarId, x: peer.root.position.x, y: peer.root.position.y, z: peer.root.position.z,
+                trackedLeft: !!peer.hands.left, arms: !!peer.person.arms, enabled: peer.root.isEnabled(),
+                meshes: peer.person.meshes.filter(mesh => mesh.isEnabled()).length, collider: peer.body.checkCollisions,
+                people: mp.people().length, peers: mp.client.peerCount, resident: club._djRig.root.isEnabled() };
+        });
+        expect(rendered.avatar).toBe('m1');
+        expect(rendered.x).toBeCloseTo(performer.state.x);
+        expect(rendered.y).toBeCloseTo(desk.groundY);
+        expect(rendered.z).toBeCloseTo(performer.state.z);
+        expect(rendered.trackedLeft && rendered.arms && rendered.enabled).toBe(true);
+        expect(rendered.meshes).toBeGreaterThan(0);
+        expect(rendered.collider).toBe(false);
+        expect(rendered.people).toBe(0);
+        expect(rendered.peers).toBe(0);
+        expect(rendered.resident).toBe(false);
+        performer.uploadedAvatar = uploadedModel;
+        await expect.poll(() => page.evaluate(() => {
+            const peer = window.vrClub.avatarManager.remotes.get('event-dj');
+            return peer?.loadErrorShown ? 'failed' : !!peer?.person?.rig?.ok;
+        }), { timeout: 90000, message: `Event uploaded-avatar rendering: ${appearanceErrors.join('; ')}` }).toBe(true);
+        expect(await page.evaluate(() => {
+            const peer = window.vrClub.avatarManager.remotes.get('event-dj');
+            return { appearance: peer.uploadedAvatar.appearance, event: peer.uploadedAvatar.event,
+                hand: !!peer.person.pose.left, social: window.vrClub.multiplayer.people().length,
+                collider: peer.body.checkCollisions };
+        })).toEqual({ appearance: uploadedModel.appearance, event: id, hand: true, social: 0, collider: false });
+        expect(downloads).toBe(1);
+        performer.uploadedAvatar = null;
+        await expect.poll(() => page.evaluate(() => {
+            const peer = window.vrClub.avatarManager.remotes.get('event-dj');
+            return !!peer?.person && !peer.person.rig && peer.uploadedAvatar === null;
+        }), { timeout: 60000 }).toBe(true);
+        await page.evaluate(() => window.vrClub.setPeopleVisible('dj', false));
+        await expect.poll(() => page.evaluate(() => window.vrClub.avatarManager.remotes.get('event-dj').root.isEnabled())).toBe(false);
+        await page.evaluate(() => window.vrClub.setPeopleVisible('dj', true));
+        await expect.poll(() => page.evaluate(() => window.vrClub.avatarManager.remotes.get('event-dj').root.isEnabled())).toBe(true);
+        performer = null;
+        await expect.poll(() => page.evaluate(() => window.vrClub.avatarManager.remotes.has('event-dj'))).toBe(false);
+        expect(await page.evaluate(() => window.vrClub._djRig.root.isEnabled())).toBe(true);
+        expect(await page.evaluate(() => window.vrClub.multiplayer.hasLiveEvent)).toBe(true);
+    } finally {
+        clearInterval(timer);
+        await page.evaluate(() => { clearInterval(window.__eventTicker); window.vrClub?.multiplayer?.disconnect(); });
+    }
+});
+
+test('Online live event controls work independently of room invitations', async ({ page }) => {
+    const requests = [];
+    await page.addInitScript(() => {
+        window.__copiedLinks = [];
+        Object.defineProperty(navigator, 'clipboard', {
+            value: { writeText: async text => { window.__copiedLinks.push(text); } }
+        });
+    });
+    await page.routeWebSocket(`${relay}/?*`, socket => {
+        socket.send(JSON.stringify({ type: 'welcome', id: 'owner', pid: '2'.repeat(16), hostId: 'owner', avatar: 'f1',
+            peers: [], room: 'private-live-controls', capacity: 32, mediaTransport: 'sfu',
+            liveEvents: true, serverTime: Date.now() }));
         socket.onMessage(raw => {
             const message = JSON.parse(String(raw));
             if (message.type === 'event') {
-                const liveEvent = { ...event, canManage: true, roomIndex: 1, listenerToken };
+                requests.push(message.action);
+                const liveEvent = { ...event, title: message.title, ended: message.action === 'end',
+                    canManage: true, roomIndex: 1, listenerToken };
+                socket.send(JSON.stringify({ type: 'event-state', event: liveEvent }));
+                socket.send(JSON.stringify({ type: 'event-result', request: message.request, event: liveEvent, publisherToken }));
+            } else if (message.type === 'ping') {
+                socket.send(JSON.stringify({ type: 'pong', time: message.time, serverTime: Date.now() }));
+            }
+        });
+    });
+    await page.goto('/');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready, null, { timeout: 180000 });
+    await page.evaluate(serverUrl => {
+        window.vrClub.multiplayer.acceptOnlineSafety();
+        window.vrClub.multiplayer.connect({ serverUrl, room: 'private-live-controls', name: 'Host' });
+    }, relay);
+    await page.locator('#networkToggle').click();
+    await expect(page.locator('#networkLiveCreate')).toBeVisible();
+    await page.locator('#networkLiveTitle').fill('Test DJ set');
+    await page.locator('#networkLiveCreate').click();
+    await expect(page.locator('#networkLiveStatus')).toContainText('Test DJ set - Waiting for the DJ');
+    await expect(page.locator('#networkLiveCreate')).toBeHidden();
+    await expect(page.locator('#networkLiveDJ')).toBeVisible();
+    expect(requests).toEqual(['create']);
+
+    await page.locator('#networkLiveInvite').click();
+    await page.locator('#networkLiveDJ').click();
+    const links = await page.evaluate(() => window.__copiedLinks);
+    expect(new URL(links[0]).searchParams.get('event')).toBe(id);
+    expect(new URL(links[1]).hash).toBe(`#${publisherToken}`);
+
+    await page.locator('#networkInviteBtn').click();
+    await page.locator('#networkInviteBtn').click();
+    await page.locator('#networkLiveRotate').click();
+    expect(requests).toEqual(['create']);
+    await page.locator('#networkLiveRotate').click();
+    await expect.poll(() => requests).toEqual(['create', 'rotate']);
+    await page.locator('#networkLiveEnd').click();
+    expect(requests).toEqual(['create', 'rotate']);
+    await page.locator('#networkLiveEnd').click();
+    await expect.poll(() => requests).toEqual(['create', 'rotate', 'end']);
+});
+
+test('guided mixer setup tests privately and publishes only after Go live', async ({ page, context, baseURL }) => {
+    const relay = baseURL.replace(/^http/, 'ws');
+    const unusedListener = await context.newPage();
+    const bridge = await mediaBridge(page, unusedListener, relay);
+    await syntheticInput(page);
+    await page.addInitScript(relay => localStorage.setItem('vrclub.networkServerUrl', relay), relay);
+    const roomRequests = [], showFrames = [], poses = [];
+    const avatarRequests = [];
+    await page.route(`**/live/${id}/avatar`, async route => {
+        const request = route.request();
+        avatarRequests.push(request.method());
+        expect(request.headers().authorization).toBe(`Bearer ${listenerToken}`);
+        await route.fulfill({ json: request.method() === 'DELETE' ? { model: null } : { model: { hash: 'a'.repeat(64) } } });
+    });
+    await page.routeWebSocket(`${relay}/?*`, socket => {
+        roomRequests.push(true);
+        socket.send(JSON.stringify({ type: 'welcome', id: 'owner', pid: '2'.repeat(16), hostId: 'owner', avatar: 'f1',
+            peers: [{ id: 'guest', pid: '3'.repeat(16), name: 'Guest', avatar: 'f1' }],
+            room: 'private-guided-live-test', capacity: 32, mediaTransport: 'sfu', liveEvents: true, serverTime: Date.now() }));
+        socket.onMessage(raw => {
+            const message = JSON.parse(String(raw));
+            if (message.type === 'show') showFrames.push(message);
+            if (message.type === 'state') poses.push(message.state);
+            if (message.type === 'event') {
+                const liveEvent = { ...event, canManage: true, roomIndex: 1, listenerToken, uploadedAvatars: true };
                 socket.send(JSON.stringify({ type: 'event-state', event: liveEvent }));
                 socket.send(JSON.stringify({ type: 'event-result', request: message.request, event: liveEvent, publisherToken }));
             } else if (message.type === 'ping') {
@@ -350,7 +523,6 @@ test('guided mixer setup tests privately in the club and publishes the same inpu
             club.engine.stopRenderLoop();
             club.engine.getDeltaTime = () => 1000 / 60;
             window.__eventTicker = setInterval(() => { club.updateAnimations(); club.scene.animate(); }, 1000 / 60);
-            club.multiplayer.acceptOnlineSafety();
             window.__inputOnsets = club.vjDirector.realOnsetCount;
         });
         await expect(page.locator('#audioSourceLive')).toBeVisible();
@@ -377,6 +549,14 @@ test('guided mixer setup tests privately in the club and publishes the same inpu
         await page.locator('#liveInputMonitor').click();
         await page.evaluate(() => window.vrClub.moveCameraToPreset('danceFloor'));
         await page.locator('#liveInputGo').click();
+        await expect(page.locator('#networkSafetyGate')).toBeVisible();
+        expect(roomRequests).toEqual([]);
+        await page.locator('#networkSafetyContinue').click();
+        await expect(page.locator('#audioSourceLive')).toBeVisible();
+        await expect(page.locator('#liveInputGo')).toBeEnabled();
+        expect(roomRequests).toEqual([]);
+        expect(await page.evaluate(() => window.__captureRequests.length)).toBe(1);
+        await page.locator('#liveInputGo').click();
         await expect(page.locator('#liveInputStatus')).toContainText('Live - guests', { timeout: 45000 });
         const view = await page.evaluate(() => {
             const club = window.vrClub;
@@ -387,20 +567,46 @@ test('guided mixer setup tests privately in the club and publishes the same inpu
         expect(view.x).toBeCloseTo(0);
         expect(view.y).toBeCloseTo(2.2);
         expect(view.z).toBeCloseTo(-19.4);
-        expect(view.forwardZ).toBeGreaterThan(0.9);
         expect(view.level).toBe(0.5);
+        expect(view.forwardZ).toBeGreaterThan(0.9);
         expect(view.performing).toBe(true);
         await expect(page.locator('#liveInputInvite')).toBeEnabled();
         expect(roomRequests).toHaveLength(1);
         expect(bridge.replies.some(reply => reply.slot === 'musicPub' && reply.action === 'publish')).toBe(true);
         expect(bridge.replies.every(reply => reply.slot !== 'musicRx')).toBe(true);
         expect(await page.evaluate(() => window.__captureRequests.length)).toBe(1);
+        await expect.poll(() => showFrames.some(frame => frame.dj === false)).toBe(true);
+        await expect.poll(() => page.evaluate(() => {
+            const club = window.vrClub;
+            return !!club._mirrorDouble?.meshes.length && club._mirrorDouble.meshes.every(mesh => mesh.layerMask === 0);
+        })).toBe(true);
+        await expect.poll(() => poses.some(state => state?.hands?.left && state?.hands?.right)).toBe(true);
+        await page.locator('#liveInputViewBooth').click();
+        await expect(page.locator('#audioMenu')).toHaveClass(/hidden/);
+        await page.locator('#audioToggle').click();
+        await expect(page.locator('#liveInputInvite')).toBeEnabled();
         await page.locator('#liveInputPause').click();
         await expect(page.locator('#liveInputStatus')).toContainText('Only you');
         expect(await page.evaluate(() => window.__capturedStream.getTracks().every(track => track.readyState === 'live'))).toBe(true);
         await page.locator('#liveInputStop').click();
         expect(await page.evaluate(() => window.__capturedStream.getTracks().every(track => track.readyState === 'ended'))).toBe(true);
         expect(await page.evaluate(() => window.vrClub.performingAsDJ)).toBe(false);
+        await expect.poll(() => showFrames.some(frame => frame.dj === true)).toBe(true);
+        await expect.poll(() => page.evaluate(() =>
+            window.vrClub._mirrorDouble?.meshes.some(mesh => mesh.layerMask !== 0))).toBe(true);
+        await expect(page.locator('#liveInputShareAvatar')).toBeDisabled();
+        await page.locator('#customAvatarGlbInput').setInputFiles({
+            name: 'event-performer.glb', mimeType: 'model/gltf-binary', buffer: uploadedAvatarFixture()
+        });
+        await expect(page.locator('#liveInputShareAvatar')).toBeEnabled({ timeout: 60000 });
+        expect(avatarRequests).toEqual([]);
+        await page.locator('#liveInputShareAvatar').check();
+        await expect(page.locator('#liveInputShareAvatarStatus')).toContainText('They may retain a copy.');
+        expect(avatarRequests).toEqual(['PUT']);
+        expect(await page.evaluate(() => window.vrClub.customAvatarSharingStatus().enabled)).toBe(false);
+        await page.locator('#liveInputShareAvatar').uncheck();
+        await expect(page.locator('#liveInputShareAvatarStatus')).toContainText('not shared');
+        expect(avatarRequests).toEqual(['PUT', 'DELETE']);
         expect(bridge.failures).toEqual([]);
     } finally {
         await page.evaluate(() => {
@@ -429,8 +635,8 @@ test('a custom avatar is saved locally, survives reload and can be removed', asy
     await expect.poll(() => page.evaluate(() => window.vrClub.getCustomAvatarName()), { timeout: 60000 })
         .toBe(path.basename(avatar));
     await expect.poll(() => page.evaluate(() => window.vrClub._customAvatarPersisted), { timeout: 60000 }).toBe(true);
-    await expect(page.locator('#customAvatarStatus')).toContainText('Only you see this model');
-    await expect(page.locator('#customAvatarStatus')).toContainText('Clothing must be included');
+    await expect(page.locator('#customAvatarStatus')).toContainText('Select it and use Edit my character for fitted clothing');
+    await expect(page.locator('#customAvatarStatus')).toContainText('The face stays original');
     await expect.poll(() => page.evaluate(() => {
         const club = window.vrClub;
         const sources = club._customAvatarContainer.materials.filter(mat => mat.albedoTexture);
@@ -462,7 +668,7 @@ test('a custom avatar is saved locally, survives reload and can be removed', asy
     await expect(page.locator('#customAvatarStatus')).toContainText('Saved');
     await page.evaluate(() => document.getElementById('toggleCustomAvatarBtn').click());
     expect(await page.evaluate(() => window.vrClub.isCustomAvatarSelected())).toBe(true);
-    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPageDefinitions('me')
+    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPageDefinitions('body')
         .some(button => button.action === 'customAvatar'))).toBe(true);
     await page.evaluate(() => document.getElementById('toggleCustomAvatarBtn').click());
     expect(await page.evaluate(() => window.vrClub.isCustomAvatarSelected())).toBe(false);

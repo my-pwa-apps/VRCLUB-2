@@ -118,7 +118,7 @@ test('aesthetic show and independent sheet controls use shared desktop, VR and d
         out.program = club.showDirector.program;
         out.manual = club.vjManualMode;
         out.pages = {
-            show: club._vrQuickMenuPageDefinitions('show').some(b => b.control === 'cycleShowProgram'),
+            show: club._vrQuickMenuPageDefinitions('show').some(b => b.action === 'showMood' && b.value === 'aesthetic'),
             sheet: club._vrQuickMenuPageDefinitions('sheetSettings').map(b => b.control).filter(Boolean)
         };
         club.showDirector.forceMovement('pulse');
@@ -371,9 +371,11 @@ test('the VJ desk: every button is where it is drawn, and presses hand the light
         const pageOnReturn = club._vjDeskPlayerPage;
         const effectsOnReturn = { ...club._djEffectsState() };
         const mirrorRaysBefore = club.mirrorBallRaysActive;
+        press('sheetSettings');
         press('mirrorRays');
         const mirrorRaysAfter = club.mirrorBallRaysActive;
         press('mirrorRays');
+        press('sheetBack');
         const transport = club._vjDesk.panels.find(item => item.id === 'transport').mesh.getBoundingInfo().boundingBox;
         const show = club._vjDesk.panels.find(item => item.id === 'show').mesh.getBoundingInfo().boundingBox;
         const lights = club._vjDesk.panels.find(item => item.id === 'lights').mesh.getBoundingInfo().boundingBox;

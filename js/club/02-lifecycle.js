@@ -786,6 +786,8 @@ class VRClubLifecycle extends VRClubCore {
                         
                         // Apply VR-optimized settings
                         this.applyVRSettings(xrCamera);
+                        // Capture the session's own rate, then request the saved choice (Auto changes nothing).
+                        this._applyVRRefreshRate();
                         this._xrTransitioning = false;
                         log.info('🥽 VR mode activated with optimized settings');
                     }
@@ -987,6 +989,7 @@ class VRClubLifecycle extends VRClubCore {
         this._avatarSharing?.dispose();
         this._customAvatarBytes = null;
         if (this._disposed) return;
+        this._disposeLaserCanopy?.();
         this.liveInput?.dispose();
         this.lightingPresets?.dispose();
         this.avatarEditor?.dispose();
@@ -1055,7 +1058,7 @@ class VRClubLifecycle extends VRClubCore {
         }
         // Per-frame observers registered against the scene during an XR session.
         if (this.scene && this.scene.onBeforeRenderObservable) {
-            for (const key of ['_jumpObserver', 'vrYLockObserver', '_xrPointerVisibilityObserver']) {
+            for (const key of ['_jumpObserver', 'vrYLockObserver', '_xrPointerVisibilityObserver', '_walkSurfaceObserver']) {
                 if (this[key]) {
                     try { this.scene.onBeforeRenderObservable.remove(this[key]); } catch (_) { /* ignore */ }
                     this[key] = null;
@@ -1142,6 +1145,8 @@ class VRClubLifecycle extends VRClubCore {
         this.audioContext = null;
         this.audioAnalyser = null;
         this.audioSource = null;
+        this.audioPeakLimiter = null;
+        this.audioOutputGain = null;
         this._djEffects = null;
         this.djFxInput = null;
         this.djFxOutput = null;

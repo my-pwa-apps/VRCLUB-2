@@ -173,13 +173,13 @@ const UI_TIMING = Object.freeze({
  */
 const TOGGLE_CONTROLS = Object.freeze(new Set([
     'lightsActive', 'lasersActive', 'ledWallActive', 'ledMonochrome',
-    'strobesActive', 'mirrorBallActive', 'mirrorBallRaysActive', 'laserSheetActive',
+    'strobesActive', 'mirrorBallActive', 'mirrorBallRaysActive', 'laserSheetActive', 'laserCanopyActive',
     'smokeActive', 'spotStrobeActive', 'spotPrismActive'
 ]));
 
 /** The panel's step/cycle buttons that change a light: pressing one takes the lights by hand (see takeLightControl). */
 const HAND_CONTROLS = Object.freeze(new Set([
-    'changeColor', 'changeLaserColor', 'matchAllColors', 'changeMirrorBallColor',
+    'changeColor', 'changeLaserColor', 'changeCanopyColor', 'cycleCanopyPattern', 'matchAllColors', 'changeMirrorBallColor',
     'cycleSpotMode', 'cyclePattern', 'cycleStrobePattern'
 ]));
 
@@ -821,6 +821,10 @@ function initVJMenu() {
             if (patBtn) patBtn.textContent = `AIM PATH: ${SPOT_PATTERN_NAMES[vrClubInstance.spotlightPattern]}`;
             const strobeBtn = document.querySelector('.vj-button[data-control="cycleStrobePattern"]');
             if (strobeBtn) strobeBtn.textContent = `STROBE PATTERN: ${vrClubInstance.strobePatternName()}`;
+            const canopyColorBtn = document.querySelector('.vj-button[data-control="changeCanopyColor"]');
+            if (canopyColorBtn && vrClubInstance.laserCanopyColorValue) canopyColorBtn.textContent = `CANOPY COLOUR: ${vrClubInstance.laserCanopyColorValue()}`;
+            const canopyPatternBtn = document.querySelector('.vj-button[data-control="cycleCanopyPattern"]');
+            if (canopyPatternBtn && vrClubInstance.laserCanopyPatternValue) canopyPatternBtn.textContent = `CANOPY PATTERN: ${vrClubInstance.laserCanopyPatternValue()}`;
             updateButtonStates();
             if (vrClubInstance.showErrorMessage) vrClubInstance.showErrorMessage('VJ controls reset to defaults');
         });
@@ -865,6 +869,20 @@ function initVJMenu() {
             } else if (control === 'changeLaserColor') {
                 const color = vrClubInstance.cycleLaserColor();
                 if (color) flashButton(button, `rgba(${color.r * 255}, ${color.g * 255}, ${color.b * 255}, 0.8)`);
+
+            } else if (control === 'changeCanopyColor') {
+                const color = vrClubInstance.cycleLaserCanopyColor();
+                vrClubInstance.laserCanopyActive = true;
+                button.textContent = `CANOPY COLOUR: ${vrClubInstance.laserCanopyColorValue()}`;
+                updateButtonStates();
+                if (color) flashButton(button, `rgba(${color.r * 255}, ${color.g * 255}, ${color.b * 255}, 0.8)`);
+
+            } else if (control === 'cycleCanopyPattern') {
+                vrClubInstance.cycleLaserCanopyPattern();
+                vrClubInstance.laserCanopyActive = true;
+                button.textContent = `CANOPY PATTERN: ${vrClubInstance.laserCanopyPatternValue()}`;
+                updateButtonStates();
+                flashButton(button);
 
             } else if (control === 'matchAllColors') {
                 const color = vrClubInstance.matchAllLightColors();
@@ -1143,6 +1161,14 @@ function initVJMenu() {
         vjButtons.forEach(button => {
             const control = button.getAttribute('data-control');
             if (!control) return;
+            if (control === 'changeCanopyColor' && vrClubInstance.laserCanopyColorValue) {
+                button.textContent = `CANOPY COLOUR: ${vrClubInstance.laserCanopyColorValue()}`;
+                return;
+            }
+            if (control === 'cycleCanopyPattern' && vrClubInstance.laserCanopyPatternValue) {
+                button.textContent = `CANOPY PATTERN: ${vrClubInstance.laserCanopyPatternValue()}`;
+                return;
+            }
             if (['cycleShowProgram', 'cycleSheetSpeed'].includes(control) ||
                 Object.hasOwn(VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS, control)) {
                 const label = VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS[control]?.label ||
@@ -1350,7 +1376,7 @@ function initAudioMenu() {
         const club = vrClubInstance;
         const root = document.getElementById('audioSourceLive');
         if (!root || !club.multiplayer) return;
-        const el = Object.fromEntries(['Device', 'Discover', 'Test', 'Stop', 'Status', 'Signal', 'Format', 'Left', 'Right', 'Monitor', 'PerformDJ', 'Title', 'Go', 'Pause', 'Invite']
+        const el = Object.fromEntries(['Device', 'Discover', 'Test', 'Stop', 'Status', 'Signal', 'Format', 'Left', 'Right', 'Monitor', 'PerformDJ', 'Title', 'Go', 'Pause', 'Invite', 'ViewBooth']
             .map(key => [key, document.getElementById(`liveInput${key}`)]));
         let discovering = false, discoveryRevision = 0;
         const setText = (element, value) => {
@@ -1386,6 +1412,7 @@ function initAudioMenu() {
             setText(el.Go, input.goingLive ? 'Connecting...' : input.live ? 'You are live' : 'Go live');
             el.Pause.disabled = !input.publisher || input.goingLive;
             el.Invite.disabled = !input.live || !mp.hasLiveEvent;
+            if (el.ViewBooth) el.ViewBooth.disabled = !input.stream || !input.performAsDJ || club.isInVRMode;
         };
         const input = club.liveInput = new window.LiveInput(club, render);
         const report = error => {
@@ -1440,11 +1467,18 @@ function initAudioMenu() {
             catch (error) {
                 report(error);
                 if (error.code === 'online-safety' && document.getElementById('networkMenu').classList.contains('hidden')) {
+                    club._returnToLiveInputAfterSafety = true;
                     document.getElementById('networkToggle').click();
                 }
             }
         });
         el.Pause.addEventListener('click', () => input.stopBroadcast());
+        if (el.ViewBooth) {
+            el.ViewBooth.addEventListener('click', () => {
+                club._showPerformingDJView();
+                closeAudioMenu();
+            });
+        }
         el.Invite.addEventListener('click', async () => {
             try {
                 await navigator.clipboard.writeText(club.multiplayer.inviteUrl());
@@ -1649,6 +1683,25 @@ function initAudioMenu() {
             if (vrClubInstance.setCrowdAmbienceLevel) vrClubInstance.setCrowdAmbienceLevel(v);
             setSliderText(ambience, ambienceValue, v);
         });
+    }
+
+    // Music sound: realistic room, comfortable (less delay and echo) or the plain stream. Personal, never host-gated.
+    const soundMode = document.getElementById('soundMode');
+    const soundModeHelp = document.getElementById('soundModeHelp');
+    if (soundMode && typeof vrClubInstance.getSoundMode === 'function') {
+        const help = {
+            realistic: 'Realistic places the music in the room, with the speakers\u2019 travel time, reflections and echo.',
+            comfortable: 'Comfortable keeps the room and its direction but lines the speakers up and drops the echoes, so there is less delay and echo.',
+            stream: 'Audio stream plays the music as it is, in stereo, with no room, no delay and no distance change.'
+        };
+        const show = mode => {
+            soundMode.value = mode;
+            if (soundModeHelp) soundModeHelp.textContent = help[mode] || '';
+        };
+        show(vrClubInstance.getSoundMode());
+        soundMode.addEventListener('change', () => vrClubInstance.setSoundMode(soundMode.value));
+        const stop = vrClubInstance.onSoundModeChange(show);
+        teardowns.push(stop);
     }
 
     // Play stream URL
@@ -1883,6 +1936,8 @@ function initAudioMenu() {
     const customAvatarStatus = document.getElementById('customAvatarStatus');
     const customAvatarShare = document.getElementById('customAvatarShare');
     const customAvatarShareStatus = document.getElementById('customAvatarShareStatus');
+    const liveInputShareAvatar = document.getElementById('liveInputShareAvatar');
+    const liveInputShareAvatarStatus = document.getElementById('liveInputShareAvatarStatus');
     const sharingStatus = () => {
         const value = vrClubInstance.customAvatarSharingStatus?.();
         return typeof value === 'string' ? { message: value } : value || {
@@ -1894,6 +1949,17 @@ function initAudioMenu() {
         const personalDJ = document.getElementById('personalDJOption');
         if (personalDJ) personalDJ.hidden = !activeName;
         const share = sharingStatus();
+        const event = vrClubInstance.multiplayer?.liveEvent;
+        if (liveInputShareAvatar) {
+            liveInputShareAvatar.checked = share.eventEnabled === true;
+            liveInputShareAvatar.disabled = !share.eventEnabled && (!activeName || !vrClubInstance.isCustomAvatarSelected?.() ||
+                !event || event.ended || !event.canManage || !event.uploadedAvatars);
+        }
+        if (liveInputShareAvatarStatus) liveInputShareAvatarStatus.textContent =
+            (!event || event.ended ? 'Create a live event to share your performer avatar.'
+                : !event.uploadedAvatars ? 'This relay needs an update before event avatars can be shared.'
+                    : !event.canManage ? 'Only the event creator can share its performer avatar.'
+                        : share.eventMessage || 'Event sharing is off. Select an uploaded avatar to enable it.');
         if (customAvatarShare) {
             customAvatarShare.checked = share.enabled === true;
             customAvatarShare.disabled = !activeName || !vrClubInstance.setCustomAvatarSharing;
@@ -1931,6 +1997,7 @@ function initAudioMenu() {
     window.addEventListener('customavatarsharingchange', renderCustomAvatarUi);
     teardowns.push(() => window.removeEventListener('customavatarchange', renderCustomAvatarUi));
     teardowns.push(() => window.removeEventListener('customavatarsharingchange', renderCustomAvatarUi));
+    if (vrClubInstance.multiplayer) teardowns.push(vrClubInstance.multiplayer.onChange(renderCustomAvatarUi));
     customAvatarShare?.addEventListener('change', async () => {
         customAvatarShare.disabled = true;
         try {
@@ -1939,6 +2006,14 @@ function initAudioMenu() {
             const message = error.message || 'Could not change uploaded-avatar sharing.';
             showStatus(message, 'error');
             vrClubInstance.showErrorMessage?.(message);
+        } finally { renderCustomAvatarUi(); }
+    });
+    liveInputShareAvatar?.addEventListener('change', async () => {
+        liveInputShareAvatar.disabled = true;
+        try {
+            await vrClubInstance.setEventAvatarSharing(liveInputShareAvatar.checked);
+        } catch (error) {
+            vrClubInstance.showErrorMessage(error.message || 'Could not change event avatar sharing.');
         } finally { renderCustomAvatarUi(); }
     });
     if (uploadCustomAvatarBtn && customAvatarGlbInput) {
@@ -2248,7 +2323,7 @@ function initRoomGuestLock(mp) {
     const club = vrClubInstance;
     const panels = [
         { id: 'vjMenu', what: 'show controls', keep: '#reducedShowSmoke, #vjSafeModeBtn, #vjVRComfortBtn, #vjMinimize, #vjClose, [data-open-panel], [data-vj-tab-target], [data-control="cycleGraphicsQuality"], [data-control="cycleSpotTarget"], #spotRigSelection, [data-people], [data-hold], #vjHoldTiming, #djStyle, #myCharacter, #editPersonalAvatar, #uploadCustomAvatarBtn, #toggleCustomAvatarBtn, #clearCustomAvatarBtn, #customAvatarGlbInput, #customAvatarShare, #vjAutoQualityBtn, #lightweightCharacters, #retryCharacterStyle' },
-        { id: 'audioMenu', what: 'music', keep: '#audioMinimize, #audioClose, #audioVolume, #crowdAmbience, #retrySavedSets, #resetSavedSets, [data-open-panel], #audioSourceTabLive, #audioSourceLive button, #audioSourceLive input, #audioSourceLive select' }
+        { id: 'audioMenu', what: 'music', keep: '#audioMinimize, #audioClose, #audioVolume, #crowdAmbience, #soundMode, #retrySavedSets, #resetSavedSets, [data-open-panel], #audioSourceTabLive, #audioSourceLive button, #audioSourceLive input, #audioSourceLive select' }
     ];
     const renders = [];
     for (const panel of panels) {
@@ -2898,14 +2973,23 @@ function initNetworkMenu() {
         mp.acceptOnlineSafety();
         safetyReviewing = false;
         render();
+        if (vrClubInstance._returnToLiveInputAfterSafety) {
+            vrClubInstance._returnToLiveInputAfterSafety = false;
+            window.openMusicSetup();
+            document.getElementById('audioSourceTabLive').click();
+            document.getElementById('liveInputGo').focus();
+            return;
+        }
         if (nameInput) nameInput.focus();
     });
     if (safetyPrivate) safetyPrivate.addEventListener('click', () => {
+        vrClubInstance._returnToLiveInputAfterSafety = false;
         mp.acceptOnlineSafety();
         safetyReviewing = false;
         if (mp.joinNewPrivateRoom() && roomInput) roomInput.value = mp.currentRoom;
     });
     if (safetyCancel) safetyCancel.addEventListener('click', () => {
+        vrClubInstance._returnToLiveInputAfterSafety = false;
         safetyReviewing = false;
         render();
         closeNetworkMenu();
@@ -2975,34 +3059,34 @@ function initNetworkMenu() {
             } catch (_) {
                 vrClubInstance.showErrorMessage(`Could not copy. Share the room code instead: ${mp.currentRoom}`);
             }
-            let liveArmed = null;
-            const liveAction = async action => {
-                try {
-                    if (action === 'create' || action === 'rotate' || action === 'end') {
-                        if (action !== 'create') {
-                            if (liveArmed?.action !== action || liveArmed.until < Date.now()) {
-                                liveArmed = { action, until: Date.now() + 4000 };
-                                vrClubInstance.showErrorMessage(action === 'end'
-                                    ? 'Press End live event again within four seconds to disconnect its audio.'
-                                    : 'Press Replace DJ invitation again within four seconds to disconnect the current broadcaster.');
-                                return;
-                            }
-                            liveArmed = null;
-                        }
-                        await mp.manageLiveEvent(action, live.Title?.value || 'Live DJ set');
-                        vrClubInstance.showErrorMessage(action === 'end' ? 'Live event ended.' : 'Ready. Copy the private DJ link and send it only to your DJ.');
-                    } else if (action === 'listen') mp.retryLiveEventAudio();
-                    else {
-                        const url = action === 'dj' ? mp.publisherInviteUrl() : mp.inviteUrl();
-                        await navigator.clipboard.writeText(url);
-                        vrClubInstance.showErrorMessage(action === 'dj' ? 'Private DJ link copied. Do not send it to the audience.' : 'Live event audience link copied.');
-                    }
-                } catch (error) { vrClubInstance.showErrorMessage(error.message || 'The live event action failed.'); }
-            };
-            for (const [key, action] of Object.entries({ Create: 'create', Listen: 'listen', Invite: 'invite', DJ: 'dj', Rotate: 'rotate', End: 'end' })) {
-                live[key]?.addEventListener('click', () => { void liveAction(action); });
-            }
         });
+    }
+    let liveArmed = null;
+    const liveAction = async action => {
+        try {
+            if (action === 'create' || action === 'rotate' || action === 'end') {
+                if (action !== 'create') {
+                    if (liveArmed?.action !== action || liveArmed.until < Date.now()) {
+                        liveArmed = { action, until: Date.now() + 4000 };
+                        vrClubInstance.showErrorMessage(action === 'end'
+                            ? 'Press End live event again within four seconds to disconnect its audio.'
+                            : 'Press Replace DJ invitation again within four seconds to disconnect the current broadcaster.');
+                        return;
+                    }
+                    liveArmed = null;
+                }
+                await mp.manageLiveEvent(action, live.Title?.value || 'Live DJ set');
+                vrClubInstance.showErrorMessage(action === 'end' ? 'Live event ended.' : 'Ready. Copy the private DJ link and send it only to your DJ.');
+            } else if (action === 'listen') mp.retryLiveEventAudio();
+            else {
+                const url = action === 'dj' ? mp.publisherInviteUrl() : mp.inviteUrl();
+                await navigator.clipboard.writeText(url);
+                vrClubInstance.showErrorMessage(action === 'dj' ? 'Private DJ link copied. Do not send it to the audience.' : 'Live event audience link copied.');
+            }
+        } catch (error) { vrClubInstance.showErrorMessage(error.message || 'The live event action failed.'); }
+    };
+    for (const [key, action] of Object.entries({ Create: 'create', Listen: 'listen', Invite: 'invite', DJ: 'dj', Rotate: 'rotate', End: 'end' })) {
+        live[key]?.addEventListener('click', () => { void liveAction(action); });
     }
     // The music and the lights are the host's, and the host's alone: the panels tell a guest so and stand down.
     initRoomGuestLock(mp);

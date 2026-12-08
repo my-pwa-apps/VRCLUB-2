@@ -126,6 +126,7 @@ class VRClubSocialUI extends window.VRClubMenu {
                 net('LOCK ROOM', 'lock'),
                 net('NOD TO NOD', 'autoNod'),
                 net('UNBLOCK ALL', 'unblockAll'),
+                ...(mp.connected ? [{ label: 'COPY ROOM INVITE', action: 'roomInvite' }] : []),
                 net('REVIEW SAFETY GUIDE', 'reviewSafety'),
                 net('LEAVE ROOM', 'leave', { danger: true }),
                 back('online'),

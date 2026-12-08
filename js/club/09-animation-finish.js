@@ -130,7 +130,7 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
             this._writeExposure(this._preStrobeExposure);
             this._preStrobeExposure = undefined;
         }
-        const ambient = this.scene?.getLightByName('ambient');
+        const ambient = this._ambientLight || (this._ambientLight = this.scene?.getLightByName('ambient'));
         if (this._preStrobeAmbientIntensity !== undefined) {
             if (ambient) ambient.intensity = this._preStrobeAmbientIntensity;
             this._preStrobeAmbientIntensity = undefined;
@@ -144,7 +144,7 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
         if (this.strobeRetinalFlash?.color) this.strobeRetinalFlash.color.a = 0;
         if (this.strobes && this.strobes.length > 0) {
             // Photosensitive Safe Mode hard-disables strobes regardless of VJ state
-            if (this.strobesActive && !this.photosensitiveSafeMode) {
+            if (this.strobesActive && !this.photosensitiveSafeMode && master > 0) {
                 // Get audio data for reactive strobing
                 const bass = audioData.bass || 0;
                 
@@ -453,7 +453,8 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
                     grill.unfreezeWorldMatrix();
                 }
             }
-            grill.position.z = grill._basePosZ + bassExcursion;
+            const targetZ = grill._basePosZ + bassExcursion;
+            if (grill.position.z !== targetZ) grill.position.z = targetZ;
         }
     }
 
@@ -641,9 +642,9 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
         } else if (target >= 0.999) {
             this._ledFade = target;
         } else {
-            const relit = this._ledFadeT === undefined || time - this._ledFadeT > 0.25;
+            const relit = this._ledFadeT === undefined || time < this._ledFadeT || time - this._ledFadeT > 2.5;
             if (relit) this._ledFade = 0;
-            const dtFade = relit ? 0 : Math.min(0.1, Math.max(0, time - this._ledFadeT));
+            const dtFade = relit ? 0 : Math.min(0.25, Math.max(0, time - this._ledFadeT));
             this._ledFade += (target - this._ledFade) * (1 - Math.exp(-dtFade * 2.5));
         }
         this._ledFadeT = time;

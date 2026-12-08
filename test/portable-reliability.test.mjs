@@ -78,6 +78,7 @@ test('complete legacy brightness presets migrate only missing trims to neutral w
     fx.spotSequenceRate = 2;
     fx.laserSheetBrightness = 2.5;
     fx.spotHead2Color = 2;
+    for (const key of Object.keys(ClubMultiplayer.CANOPY_DEFAULTS)) delete fx[key];
     const original = JSON.stringify(fx);
     for (const key of ['spotBrightness', 'laserBrightness', 'ledWallBrightness']) delete fx[key];
     const slots = Array(12).fill(null);

@@ -302,6 +302,9 @@
                     <button class="vj-button" type="button" aria-pressed="false" data-control="mirrorBallActive">MIRROR BALL</button>
                     <button class="vj-button" type="button" aria-pressed="false" data-control="laserSheetActive">LASER SHEET</button>
                 </div>
+                <button class="vj-button vj-button-wide" type="button" aria-pressed="false" data-control="laserCanopyActive" title="Multi-projector stage laser canopy fans sweeping over the floor.">LASER CANOPY</button>
+                <button class="vj-button vj-button-wide" type="button" data-control="changeCanopyColor" title="Cycle stage laser canopy colour: follow laser colour, dual bank harmony, or 9 diode colours.">CANOPY COLOUR: FOLLOW LASER COLOUR</button>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleCanopyPattern" title="Cycle stage laser canopy choreography: follow show, crown bloom, liquid wave, cathedral ribs, lotus tunnel, call &amp; response, or prism vortex.">CANOPY PATTERN: FOLLOW SHOW</button>
             </div>
 
             <div class="vj-section" data-vj-tab-panel="effects" id="vjTabPanelEffects" role="tabpanel" aria-labelledby="vjTabEffects" hidden>
@@ -399,7 +402,7 @@
             <div class="vj-section" data-vj-tab-panel="show" id="vjTabPanelShow" role="tabpanel" aria-labelledby="vjTabShow">
                 <div class="vj-section-title">Automatic show</div>
                 <p class="vj-help">When on, the lights change by themselves with the music. Pick a section to jump to it and keep it; what happens next is set under <em>After I change something</em>.</p>
-                <button class="vj-button vj-button-wide" type="button" aria-pressed="true" data-control="toggleShow" title="NOCTURNE — the composed, beat-locked light show. When on, cues advance on musical bars and phrases instead of a wall-clock timer. Turn off to hand the rig back to the legacy auto-cycler.">SHOW: ON</button>
+                <button class="vj-button vj-button-wide" type="button" aria-pressed="true" data-control="toggleShow" title="NOCTURNE — the composed, beat-locked light show. When on, cues advance on musical bars and phrases. Turn off to freeze the current moving look.">SHOW: ON</button>
                 <div class="vj-button-grid" id="vjSections" role="group" aria-label="Show sections">
                     <button class="vj-button" type="button" data-section="arrival" title="The opening: the room reveals itself.">ARRIVAL</button>
                     <button class="vj-button" type="button" data-section="pulse" title="A steady groove.">PULSE</button>
@@ -565,6 +568,7 @@
                     <p class="network-help">Play from your mixer or audio interface. Test on your own first, then invite guests when you are ready.</p>
                     <h3 class="vj-section-title">1. Choose your sound</h3>
                     <p class="network-help">Connect your mixer to this computer. Your browser calls audio access “microphone permission”; we never use a camera.</p>
+                    <p class="network-help">Tribe XR on PC: in Tribe Settings, set Master Output to an interface loopback or virtual audio cable; select its recording input below. Keep Master + Cue Output on your headphones so guests do not hear your cue. The browser cannot capture an ASIO-only output directly.</p>
                     <label for="liveInputDevice">Mixer or audio input</label>
                     <select id="liveInputDevice" class="audio-input"><option value="">Default audio input</option></select>
                     <button id="liveInputDiscover" class="audio-button" type="button">Find my audio inputs</button>
@@ -584,9 +588,12 @@
                     <button id="liveInputMonitor" class="audio-button" type="button" aria-pressed="false" disabled>Hear test audio: OFF</button>
                     <p class="network-help">Use headphones before switching this on to avoid feedback. It only changes what you hear, not what guests receive.</p>
                     <button id="liveInputPerformDJ" class="audio-button" type="button" aria-pressed="true">Perform as DJ in booth: ON</button>
-                    <p class="network-help">During input testing and broadcasting, this places your avatar behind the decks and hides the resident DJ on your device. On desktop, going live returns to the booth view of the dance floor.</p>
+                    <p class="network-help">While performing in a room, your avatar is hidden from your view and appears behind the decks to room guests. During a live event, it can also appear to admitted attendees across the event's rooms. The avatar uses club animation, not Tribe controller tracking.</p>
                     <button id="liveInputUploadGlb" class="audio-button" type="button">Upload custom .GLB avatar</button>
-                    <p class="network-help">Custom .glb files stay on this device unless you enable Share uploaded avatar in Show &amp; Lights &gt; Club. Room guests then receive your customized body and may keep a copy; their resident DJ choice stays unchanged. Compatible rigs vary; a Tribe avatar export has not been verified.</p>
+                    <label class="audio-source-hint"><input id="liveInputShareAvatar" type="checkbox"> Share my performer avatar with this event</label>
+                    <p class="network-help">Uploads your selected model for admitted event attendees, including overflow rooms. They can retain a copy. Off by default for each event; turning it off revokes further downloads. Room sharing is a separate choice.</p>
+                    <p id="liveInputShareAvatarStatus" class="network-help" role="status"></p>
+                    <p class="network-help">Event avatar sharing is separate from room sharing in Show &amp; Lights &gt; Club. Event sharing is limited to admitted event attendees; room sharing is limited to room guests. Recipients may keep a copy. Compatible rigs vary; a Tribe avatar export has not been verified.</p>
                     <h3 class="vj-section-title">3. Share your live set</h3>
                     <label for="liveInputTitle">Name of your set</label>
                     <input id="liveInputTitle" class="audio-input" maxlength="80" value="My live DJ set">
@@ -595,7 +602,9 @@
                         <button id="liveInputGo" class="audio-button audio-primary-button" type="button" disabled>Go live</button>
                         <button id="liveInputPause" class="audio-button" type="button" disabled>Stop broadcast</button>
                         <button id="liveInputInvite" class="audio-button" type="button" disabled>Copy guest link</button>
+                        <button id="liveInputViewBooth" class="audio-button" type="button" disabled>View booth and close Music</button>
                     </div>
+                    <p class="network-help">Keep the club visible in a separate window or overlay while performing. A hidden tab pauses the venue and may interrupt show and avatar updates for guests; browsers can also throttle audio. Reopen Music for the guest link and broadcast controls.</p>
                     <details class="audio-help">
                         <summary>No sound or need help?</summary>
                         <p class="network-help">Choose the mixer or interface, not the laptop microphone. Check its USB cable and turn up its recording output. If your DJ software offers “loopback”, select that output. Some interfaces need a virtual audio cable; the browser cannot directly capture an ASIO-only output.</p>
@@ -689,6 +698,16 @@
                         <span id="crowdAmbienceValue">100%</span>
                     </div>
                 </div>
+            </div>
+
+            <div class="audio-section">
+                <label class="vj-field-label" for="soundMode">Music sound</label>
+                <select class="audio-input" id="soundMode" aria-describedby="soundModeHelp">
+                    <option value="realistic">Realistic: the full room</option>
+                    <option value="comfortable">Comfortable: less delay and echo</option>
+                    <option value="stream">Audio stream: no room acoustics</option>
+                </select>
+                <p class="network-help" id="soundModeHelp">Realistic places the music in the room, with the speakers' travel time, reflections and echo.</p>
             </div>
             
             <!-- Status -->
@@ -1131,6 +1150,7 @@
          MUST load before textureLoader.js and modelLoader.js, which depend on it. -->
     <script src="js/assetCache.js?v=20261021-5"></script>
     <script src="js/audioUtils.js?v=20261021-5"></script>
+    <script src="js/roomAcoustics.js?v=20261021-5"></script>
     <!-- Saved music links and Colourizon relay resolution (needs audioUtils + assetCache). -->
     <script src="js/musicLibrary.js?v=20261021-5"></script>
 

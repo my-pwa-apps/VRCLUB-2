@@ -19,6 +19,10 @@ database_id = "7a2d7b25-4f80-4df3-bba5-8895b11e4877"
 name = "EMAIL"
 allowed_sender_addresses = ["access@mitwee.nl"]
 
+[[r2_buckets]]
+binding = "AVATAR_ASSETS"
+bucket_name = "nocturne-production-avatars"
+
 # One Durable Object instance per room name (see `idFromName` in src/index.js).
 # It holds the room's connected WebSocket sessions, the current host id and the
 # last known shared music state in memory. SFU cleanup allocations alone persist

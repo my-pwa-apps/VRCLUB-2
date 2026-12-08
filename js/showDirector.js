@@ -71,7 +71,20 @@ class ShowDirector {
     static BUILD_TREND_MIN_RISE = 0.035;
 
     /** Look keys that describe the cue itself and must never be written onto the club. */
-    static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel']);
+    static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel',
+        'canopyMode', 'canopyHarmony']);
+    static NOCTURNE_PROGRAMS = Object.freeze(['nocturne', 'aesthetic']);
+    static PROGRAM_LABELS = Object.freeze({
+        nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC'
+    });
+
+    static programsForVenue() {
+        return ShowDirector.NOCTURNE_PROGRAMS;
+    }
+
+    static remoteProgram(_venueId, program) {
+        return ShowDirector.NOCTURNE_PROGRAMS.includes(program) ? program : 'nocturne';
+    }
     // Names only; VJDirector.LED_HARMONIES owns the hue maths (a unit test keeps them in step).
     static LED_HARMONY_NAMES = new Set(['match', 'analogous', 'complement', 'triad', 'follow']);
 
@@ -195,6 +208,9 @@ class ShowDirector {
                 aestheticSheet: { hue: 0.46, laserSheetActive: true, laserSheetOrigin: 'both',
                     laserSheetMotion: 'lateral', laserSpeed: [0.25, 0.65], lightsActive: true,
                     fogIntensity: 2, fogImmersion: 1, fogBurstMode: 'auto', ledLevel: 0.55 },
+                aestheticCanopy: { hue: 0.36, laserCanopyActive: true, canopyMode: 1,
+                    laserSpeed: [0.35, 0.72], lightsActive: true,
+                    fogIntensity: 2, fogImmersion: 0.85, fogBurstMode: 'auto', ledLevel: 0.45 },
                 aestheticPeak: { hue: 0.9, intensity: 1, punch: 0.25, lightsActive: true,
                     spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: 1, spotPrismActive: true,
                     ledPattern: 19, ledLevel: 0.9, lasersActive: true, strobesActive: true,
@@ -215,10 +231,10 @@ class ShowDirector {
             };
             const phrases = {
                 arrival: [['aestheticStill', 24], ['aestheticSheet', 16]],
-                pulse: [['aestheticRows', 24], ['aestheticFill', 24], ['aestheticSweepRows', 16], ['aestheticStill', 16], ['aestheticSheet', 16]],
-                ascent: [['aestheticFill', 16], ['aestheticSweepFill', 16], ['aestheticRows', 16], ['aestheticSheet', 16]],
-                ignition: [['aestheticPeak', 8], ['aestheticRows', 16], ['aestheticSweepRows', 16], ['aestheticFill', 16], ['aestheticSheet', 16]],
-                afterglow: [['aestheticSheet', 16], ['aestheticFade', 32]]
+                pulse: [['aestheticRows', 24], ['aestheticFill', 24], ['aestheticCanopy', 16], ['aestheticSweepRows', 16], ['aestheticStill', 16], ['aestheticSheet', 16]],
+                ascent: [['aestheticFill', 16], ['aestheticSweepFill', 16], ['aestheticCanopy', 16], ['aestheticRows', 16], ['aestheticSheet', 16]],
+                ignition: [['aestheticPeak', 8], ['aestheticRows', 16], ['aestheticCanopy', 16], ['aestheticSweepRows', 16], ['aestheticFill', 16], ['aestheticSheet', 16]],
+                afterglow: [['aestheticSheet', 16], ['aestheticCanopy', 16], ['aestheticFade', 32]]
             };
             for (const [name, cues] of Object.entries(phrases)) {
                 this.movements[name] = { ...this.movements[name], cues: cues.map(([look, bars]) => ({ look, bars })) };
@@ -533,8 +549,20 @@ class ShowDirector {
         const safe = club.photosensitiveSafeMode;
 
         if (typeof club.resetSpotRig === 'function') club.resetSpotRig();
+        else {
+            club.spotSequence = 0;
+            club.spotSequenceRate = 2;
+            for (let i = 0; i < 6; i++) {
+                club[`spotHead${i}Enabled`] = true;
+                club[`spotHead${i}Color`] = -1;
+                club[`spotHead${i}Motion`] = 0;
+            }
+        }
         // Specialized cue modes must not leak into the next look when omitted.
+        club.laserCanopyActive = !!look.laserCanopyActive;
         club.laserSheetActive = !!look.laserSheetActive;
+        club.laserSheetOrigin = look.laserSheetOrigin || 'both';
+        club.laserSheetMotion = look.laserSheetMotion || 'vertical';
         club.strobePattern = look.strobePattern || 'all';
         club.strobeSync = look.strobeSync || 'free';
         club.fogBurstMode = look.fogBurstMode || 'continuous';
@@ -564,7 +592,7 @@ class ShowDirector {
 
         if (safe && look.strobesActive === true &&
             !look.lightsActive && !look.lasersActive && !look.laserSheetActive &&
-            !look.mirrorBallActive && !look.ledWallActive) {
+            !look.laserCanopyActive && !look.mirrorBallActive && !look.ledWallActive) {
             club.ledWallActive = true;
             club.ledMonochrome = false;
             club.ledMulti = false;
@@ -858,7 +886,7 @@ class ShowDirector {
      */
     applyRemote(frame, force = false) {
         if (!this.follower || !frame || frame.m !== 'show') return false;
-        const program = frame.fx?.showProgram === 'aesthetic' ? 'aesthetic' : 'nocturne';
+        const program = ShowDirector.remoteProgram(this.club.venueId, frame.fx?.showProgram);
         if (program !== this.program) { this.setProgram(program); force = true; }
         this._alignBeat(frame.bib);
 
@@ -940,7 +968,7 @@ class ShowDirector {
             const look = this.looks[name];
             for (const key in look) {
                 if (ShowDirector.META_KEYS.has(key)) continue;
-                if (!(key in club)) unknown.add(`${name}.${key}`);
+                if (!(key in club) && !/^spotHead[0-5](Enabled|Color|Motion)$/.test(key)) unknown.add(`${name}.${key}`);
             }
             if (look.ledLevel !== undefined && !(look.ledLevel >= 0 && look.ledLevel <= 1)) unknown.add(`${name}.ledLevel=${look.ledLevel}`);
             if (look.ledHarmony !== undefined && !ShowDirector.LED_HARMONY_NAMES.has(look.ledHarmony)) {
@@ -1080,7 +1108,7 @@ class ShowDirector {
                 intensity: [0.66, 0.82], punch: 0.18, palette: 'analogous', hue: 0.08, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: 0.5, ledLevel: 0.55,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 1, ledWallSpeed: 0.65, ledLevel: 0.55,
                 spotlightPattern: 5, spotlightMode: 1, spotlightSpeed: 1,
                 fogIntensity: 1.2
             },
@@ -1090,7 +1118,7 @@ class ShowDirector {
                 intensity: 0.78, punch: 0.20, palette: 'analogous', hue: 0.58, ledHarmony: 'analogous',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 12, ledWallSpeed: 0.5, ledLevel: 0.55,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 2, ledWallSpeed: 0.6, ledLevel: 0.55,
                 spotlightPattern: 7, spotlightMode: 1, spotlightSpeed: 1,
                 spotHead1Color: 8, spotHead4Color: 8, spotHead1Motion: 2, spotHead4Motion: 2,
                 fogIntensity: 1.2
@@ -1100,7 +1128,7 @@ class ShowDirector {
                 intensity: [0.72, 0.94], punch: 0.30, palette: 'analogous', hue: 0.82, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: 0.65, ledLevel: 0.65,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 0, ledWallSpeed: 0.75, ledLevel: 0.65,
                 spotlightPattern: 6, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 4, spotSequenceRate: 4, spotPrismActive: true,
                 fogIntensity: 1.4
             },
@@ -1109,7 +1137,7 @@ class ShowDirector {
                 intensity: [0.68, 0.84], punch: 0.20, palette: 'analogous', hue: 0.10, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 12, ledWallSpeed: 0.5, ledLevel: 0.55,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 8, ledWallSpeed: 0.55, ledLevel: 0.55,
                 spotlightPattern: 1, spotlightMode: 3, spotlightSpeed: 1, spotSequence: 5, spotSequenceRate: 4,
                 fogIntensity: 1.2
             },
@@ -1118,7 +1146,7 @@ class ShowDirector {
                 intensity: [0.74, 0.94], punch: 0.28, palette: 'analogous', hue: 0.82, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: 0.6, ledLevel: 0.60,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 6, ledWallSpeed: 0.7, ledLevel: 0.60,
                 spotlightPattern: 2, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 5, spotSequenceRate: 4,
                 fogIntensity: 1.4
             },
@@ -1153,7 +1181,7 @@ class ShowDirector {
                 lightsActive: false, lasersActive: false, laserSheetActive: true,
                 strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
                 mirrorBallActive: false,
-                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 5, ledLevel: 0.75,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 9, ledWallSpeed: 0.65, ledLevel: 0.72,
                 laserSheetOrigin: 'both', laserSheetMotion: 'lateral',
                 laserSpeed: [0.30, 0.55], fogIntensity: 1.8
             },
@@ -1163,9 +1191,38 @@ class ShowDirector {
                 lightsActive: false, lasersActive: false, laserSheetActive: true,
                 strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
                 mirrorBallActive: false,
-                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 5, ledLevel: 0.75,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 7, ledWallSpeed: 0.7, ledLevel: 0.72,
                 laserSheetOrigin: 'both', laserSheetMotion: 'vertical',
                 laserSpeed: [0.32, 0.60], fogIntensity: 1.9
+            },
+
+            canopySilk: {
+                intensity: 0.84, punch: 0.20, palette: 'complementary', canopyMode: 1, canopyHarmony: true,
+                lightsActive: false, lasersActive: false, laserSheetActive: false, laserCanopyActive: true,
+                strobesActive: false, mirrorBallActive: false,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 14,
+                ledHarmony: 'complement', ledLevel: 0.55, ledWallSpeed: 0.55,
+                laserSpeed: [0.55, 0.85], fogIntensity: 1.5
+            },
+
+            canopyLotus: {
+                intensity: [0.76, 0.94], punch: 0.26, palette: 'triad', canopyMode: 2, canopyHarmony: true,
+                lightsActive: false, lasersActive: false, laserSheetActive: false, laserCanopyActive: true,
+                strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
+                mirrorBallActive: false,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 3,
+                ledHarmony: 'triad', ledLevel: 0.65, ledWallSpeed: [0.65, 1.05],
+                laserSpeed: [0.65, 1.15], fogIntensity: 1.6
+            },
+
+            canopyVortex: {
+                intensity: 0.94, punch: 0.34, palette: 'triad', canopyMode: 3, canopyHarmony: true,
+                lightsActive: false, lasersActive: false, laserSheetActive: false, laserCanopyActive: true,
+                strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.3,
+                mirrorBallActive: false,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 11,
+                ledHarmony: 'follow', ledLevel: 0.70, ledWallSpeed: 1.4,
+                laserSpeed: 1.3, fogIntensity: 1.7, fogBurstMode: 'auto'
             },
 
             // ---------------------------------------------------------------
@@ -1295,7 +1352,7 @@ class ShowDirector {
                 strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
                 mirrorBallActive: false,
                 smokeActive: true, ledWallActive: true, ledMonochrome: false,
-                ledPattern: 5, ledWallSpeed: 0.65,
+                ledPattern: 3, ledWallSpeed: 0.85,
                 spotlightPattern: 6, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 3, spotSequenceRate: 4,
                 laserSpeed: 0.55, mirrorBallSpeed: 0.3,
                 fogIntensity: 1.5
@@ -1368,7 +1425,7 @@ class ShowDirector {
                 intensity: [0.62, 1.0], punch: 0.30, palette: 'complementary', colorLock: true, hue: 0.90,
                 lightsActive: true, lasersActive: false, strobesActive: false,
                 mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: [0.6, 1.0], ledLevel: 0.70,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 0, ledWallSpeed: [0.6, 1.15], ledLevel: 0.70,
                 spotlightPattern: 6, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 4, spotSequenceRate: 2,
 
                 fogIntensity: [1.5, 1.9]
@@ -1461,6 +1518,7 @@ class ShowDirector {
                 cues: [
                     { look: 'theWave',   bars: 38 },
                     { look: 'rowWave',   bars: 16 },
+                    { look: 'canopySilk', bars: 12 },
                     { look: 'columnFill', bars: 12 },
                     { look: 'deepBlue',  bars: 8 },
                     { look: 'crossfire', bars: 4 },
@@ -1475,6 +1533,7 @@ class ShowDirector {
                 minBars: 16,
                 cues: [
                     { look: 'rowBuild',   bars: 16 },
+                    { look: 'canopyLotus', bars: 8 },
                     { look: 'columnFillSweep', bars: 12 },
                     { look: 'heldBreath', bars: 8 },
                     { look: 'strobeHeartbeat', bars: 4 },
@@ -1490,6 +1549,7 @@ class ShowDirector {
                 cues: [
                     { look: 'detonation', bars: 2 },
                     { look: 'rowConversation', bars: 12 },
+                    { look: 'canopyVortex', bars: 8 },
                     { look: 'columnFillSweep', bars: 12 },
                     { look: 'chromaticRoom', bars: 2 },
                     { look: 'laserStorm', bars: 4 },

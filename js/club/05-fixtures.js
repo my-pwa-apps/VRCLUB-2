@@ -345,6 +345,61 @@ class VRClubFixtures extends VRClubEnvironment {
         this.lastBPMUpdate = 0;
     }
 
+    _paintSmokePuffPixels(pixels, size) {
+        const makeNoiseGrid = (cells, seed) => {
+            const values = new Float32Array(cells * cells);
+            let state = seed >>> 0;
+            for (let i = 0; i < values.length; i++) {
+                state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+                values[i] = state / 4294967296;
+            }
+            return values;
+        };
+        const sample = (grid, cells, u, v) => {
+            const gx = u * (cells - 1);
+            const gy = v * (cells - 1);
+            const x0 = Math.min(cells - 2, Math.floor(gx));
+            const y0 = Math.min(cells - 2, Math.floor(gy));
+            const tx = gx - x0;
+            const ty = gy - y0;
+            const sx = tx * tx * (3 - 2 * tx);
+            const sy = ty * ty * (3 - 2 * ty);
+            const a = grid[y0 * cells + x0];
+            const b = grid[y0 * cells + x0 + 1];
+            const c = grid[(y0 + 1) * cells + x0];
+            const d = grid[(y0 + 1) * cells + x0 + 1];
+            return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+        };
+        const coarse = makeNoiseGrid(5, 0x51f15e);
+        const medium = makeNoiseGrid(9, 0x2ad09b);
+        const detail = makeNoiseGrid(17, 0x73c4a1);
+        const warpX = makeNoiseGrid(7, 0x19a6d3);
+        const warpY = makeNoiseGrid(7, 0x4b82ef);
+        const clamp = value => Math.min(1, Math.max(0, value));
+
+        for (let y = 0; y < size; y++) {
+            const v = (y + 0.5) / size;
+            for (let x = 0; x < size; x++) {
+                const u = (x + 0.5) / size;
+                const low = sample(coarse, 5, u, v);
+                const mid = sample(medium, 9, u, v);
+                const high = sample(detail, 17, u, v);
+                const shapeX = (u - 0.5) * 2 + (sample(warpX, 7, u, v) - 0.5) * 0.3;
+                const shapeY = (v - 0.5) * 2 + (sample(warpY, 7, u, v) - 0.5) * 0.24;
+                const radius = Math.hypot(shapeX * 0.88, shapeY * 0.74);
+                const edge = 0.73 + (low - 0.5) * 0.3 + (mid - 0.5) * 0.12;
+                const coverage = clamp((edge + 0.16 - radius) / 0.32);
+                const softened = coverage * coverage * (3 - 2 * coverage);
+                const density = 0.42 + 0.58 * (low * 0.5 + mid * 0.32 + high * 0.18);
+                const offset = (y * size + x) * 4;
+                pixels[offset] = 255;
+                pixels[offset + 1] = 255;
+                pixels[offset + 2] = 255;
+                pixels[offset + 3] = Math.round(255 * softened * density);
+            }
+        }
+    }
+
     createHyperrealisticSmoke() {
         // === HYPERREALISTIC FOG MACHINE SYSTEM ===
         // Two fog machines mounted on trusses that blow fog into the room
@@ -352,25 +407,34 @@ class VRClubFixtures extends VRClubEnvironment {
         
         log.info('💨 Creating hyperrealistic fog machine system...');
         
-        // Create a soft particle texture using Canvas
-        const smokeCanvas = document.createElement('canvas');
-        smokeCanvas.width = 128;
-        smokeCanvas.height = 128;
-        const ctx = smokeCanvas.getContext('2d');
-        
-        // Create soft radial gradient for smoke puff
-        const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+        // Keep dust glints round; smoke needs a broken-up, irregular silhouette.
+        const dustCanvas = document.createElement('canvas');
+        dustCanvas.width = 128;
+        dustCanvas.height = 128;
+        const dustContext = dustCanvas.getContext('2d');
+        const grad = dustContext.createRadialGradient(64, 64, 0, 64, 64, 64);
         grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
         grad.addColorStop(0.3, 'rgba(255, 255, 255, 0.6)');
         grad.addColorStop(0.6, 'rgba(255, 255, 255, 0.25)');
         grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
         
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 128, 128);
+        dustContext.fillStyle = grad;
+        dustContext.fillRect(0, 0, 128, 128);
         
-        const particleTexture = new BABYLON.Texture(smokeCanvas.toDataURL(), this.scene);
-        particleTexture.name = "proceduralSmokeTexture";
-        this._fogParticleTexture = particleTexture; // Store for reuse
+        const dustTexture = new BABYLON.Texture(dustCanvas.toDataURL(), this.scene);
+        dustTexture.name = "proceduralDustTexture";
+
+        const smokeCanvas = document.createElement('canvas');
+        smokeCanvas.width = 128;
+        smokeCanvas.height = 128;
+        const smokeContext = smokeCanvas.getContext('2d');
+        const smokeImage = smokeContext.createImageData(128, 128);
+        this._paintSmokePuffPixels(smokeImage.data, 128);
+        smokeContext.putImageData(smokeImage, 0, 0);
+
+        const smokeTexture = new BABYLON.Texture(smokeCanvas.toDataURL(), this.scene);
+        smokeTexture.name = "proceduralSmokeTexture";
+        this._fogParticleTexture = smokeTexture;
         
         // === FOG MACHINE POSITIONS ===
         // Mounted on front truss (z=-8) on left and right sides, turned inward toward the dance floor (-Z, z=-12)
@@ -380,6 +444,11 @@ class VRClubFixtures extends VRClubEnvironment {
         ];
         
         this.fogMachines = [];
+        const sharedLedMat = this.materialFactory.createStandardMaterial('fogMachineLEDShared', {
+            mutable: true, // colour written at runtime
+            emissiveColor: [0, 0.3, 0], // Subtle green when ready
+            disableLighting: true
+        });
         
         fogMachinePositions.forEach((pos, i) => {
             // === CREATE FOG MACHINE 3D MODEL ===
@@ -387,6 +456,8 @@ class VRClubFixtures extends VRClubEnvironment {
             const machineParent = new BABYLON.TransformNode(`fogMachine${i}_parent`, this.scene);
             machineParent.position = new BABYLON.Vector3(pos.x, pos.y, pos.z);
             machineParent.rotation.y = pos.rotY;
+            machineParent.computeWorldMatrix(true);
+            machineParent.freezeWorldMatrix();
             
             // Main body (rectangular housing)
             // UPGRADE: Shared material for all fog machine bodies
@@ -405,6 +476,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 }, this.scene);
             body.position = new BABYLON.Vector3(0, 0, 0);
             body.parent = machineParent;
+            body.isPickable = false;
             if (!i) body.material = bodyMat;
             // UPGRADE: Freeze static fog machine hardware
             body.freezeWorldMatrix();
@@ -421,6 +493,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 }, this.scene);
             bracket.position = new BABYLON.Vector3(0, 0.22, 0);
             bracket.parent = machineParent;
+            bracket.isPickable = false;
             if (!i) bracket.material = bracketMat;
             bracket.freezeWorldMatrix();
             bracket.doNotSyncBoundingInfo = true;
@@ -443,23 +516,23 @@ class VRClubFixtures extends VRClubEnvironment {
             nozzle.position = new BABYLON.Vector3(0, -0.25, 0.1);
             nozzle.rotation.x = Math.PI / 2 + 0.3; // Angled slightly downward
             nozzle.parent = machineParent;
+            nozzle.isPickable = false;
             if (!i) nozzle.material = nozzleMat;
             nozzle.freezeWorldMatrix();
             nozzle.doNotSyncBoundingInfo = true;
             
             // Status LED
-            const ledMat = this.materialFactory.createStandardMaterial(`fogMachineLED${i}`, {
-                mutable: true, // colour written at runtime
-                emissiveColor: [0, 0.3, 0], // Subtle green when ready
-                disableLighting: true
-            });
-            const led = BABYLON.MeshBuilder.CreateSphere(`fogMachineLED${i}`, {
-                diameter: 0.03,
-                segments: 8
-            }, this.scene);
+            const led = i
+                ? this.fogMachines[0].led.createInstance(`fogMachineLED${i}`)
+                : BABYLON.MeshBuilder.CreateSphere(`fogMachineLED${i}`, {
+                    diameter: 0.03,
+                    segments: this.isQuestBrowser ? 4 : 8
+                }, this.scene);
             led.position = new BABYLON.Vector3(0.25, 0.1, 0.21);
             led.parent = machineParent;
-            led.material = ledMat;
+            led.isPickable = false;
+            if (!i) led.material = sharedLedMat;
+            led.computeWorldMatrix(true);
             led.freezeWorldMatrix();
             led.doNotSyncBoundingInfo = true;
             
@@ -467,7 +540,7 @@ class VRClubFixtures extends VRClubEnvironment {
             // Directional plume from nozzle on the dance-floor side of the front truss (z = -8.15)
             const fogEmitter = new BABYLON.ParticleSystem(
                 `fogEmitter${i}`, this.tierSettings.fogParticleCapacity, this.scene);
-            fogEmitter.particleTexture = particleTexture;
+            fogEmitter.particleTexture = smokeTexture;
             
             // World position of the angled nozzle mouth (turned toward -Z dance floor)
             const nozzleWorldPos = new BABYLON.Vector3(
@@ -545,7 +618,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 bracket: bracket,
                 nozzle: nozzle,
                 led: led,
-                ledMat: ledMat,
+                ledMat: sharedLedMat,
                 emitter: fogEmitter,
                 position: pos,
                 burstTimer: 0,
@@ -556,7 +629,7 @@ class VRClubFixtures extends VRClubEnvironment {
         // === AMBIENT HAZE (residual fog in air) ===
         // Light dispersed particles from accumulated fog - makes beams visible
         this.haze = new BABYLON.ParticleSystem("haze", this.tierSettings.hazeCapacity, this.scene);
-        this.haze.particleTexture = particleTexture;
+        this.haze.particleTexture = smokeTexture;
         
         // Emitter covers dance floor area
         this.haze.emitter = new BABYLON.Vector3(0, 4, -12);
@@ -615,7 +688,7 @@ class VRClubFixtures extends VRClubEnvironment {
         const moteCapacity = this.graphicsTier === 'ultra' ? 1400
             : this.graphicsTier === 'high' ? 900 : 400;
         this.dustMotes = new BABYLON.ParticleSystem("dustMotes", moteCapacity, this.scene);
-        this.dustMotes.particleTexture = particleTexture;
+        this.dustMotes.particleTexture = dustTexture;
         this.dustMotes.emitter = new BABYLON.Vector3(0, 4, -12);
         this.dustMotes.minEmitBox = new BABYLON.Vector3(-11, -3.5, -8);
         this.dustMotes.maxEmitBox = new BABYLON.Vector3(11, 3.5, 8);
@@ -724,6 +797,8 @@ class VRClubFixtures extends VRClubEnvironment {
             // Root Transform Node (for positioning the whole unit)
             const root = new BABYLON.TransformNode("lightRoot" + i, this.scene);
             root.position = new BABYLON.Vector3(pos.x, 7.8, pos.z);
+            root.computeWorldMatrix(true);
+            root.freezeWorldMatrix();
             
             // C-Clamp body (wraps around truss tube at Y=8)
             const clamp = BABYLON.MeshBuilder.CreateTorus("clamp" + i, {
@@ -786,6 +861,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 yokeMesh = this.trussLights[0].yokeMesh.createInstance("yokeMesh" + i);
                 yokeMesh.parent = yoke;
                 yokeMesh.position.set(0, 0, 0);
+                yokeMesh.isPickable = false;
             } else {
                 const yokeCrossbar = BABYLON.MeshBuilder.CreateBox("yokeCross" + i, {
                     width: 0.5,
@@ -830,10 +906,11 @@ class VRClubFixtures extends VRClubEnvironment {
                     diameterTop: 0.3,
                     diameterBottom: 0.38,
                     height: 0.5,
-                    tessellation: 20
+                    tessellation: this.isQuestBrowser ? 12 : 20
                 }, this.scene);
             fixture.parent = head;
             fixture.position.y = 0;
+            fixture.isPickable = false;
             if (!i) fixture.material = lightFixtureMat;
             
             // Recessed front rim keeps the aperture readable without a separate bulb or billboard flare.
@@ -842,10 +919,11 @@ class VRClubFixtures extends VRClubEnvironment {
                 : BABYLON.MeshBuilder.CreateTorus("bezel" + i, {
                     diameter: 0.37,
                     thickness: 0.025,
-                    tessellation: 20
+                    tessellation: this.isQuestBrowser ? 12 : 20
                 }, this.scene);
             bezel.parent = head;
             bezel.position.y = -0.255;
+            bezel.isPickable = false;
             if (!i) bezel.material = bezelMat;
             
             // Light lens
@@ -856,6 +934,7 @@ class VRClubFixtures extends VRClubEnvironment {
             }, this.scene);
             lens.parent = head;
             lens.position.y = -0.26;
+            lens.isPickable = false;
             
             const lensMat = this.materialFactory.createStandardMaterial("lensMat" + i, {
                 mutable: true,
@@ -1105,6 +1184,19 @@ class VRClubFixtures extends VRClubEnvironment {
             { x: 0, z: -8, trussY: 7.55, type: 'multi' },        // centre, under the front truss
             { x: sideX, z: -14, trussY: 7.55, type: 'multi' }    // right cross beam
         ];
+        const clampMat = this.materialFactory.createPBRMaterial("laserClampMat", {
+            mutable: true, // colour written at runtime
+            baseColor: [0.3, 0.3, 0.3],
+            metallic: 1.0,
+            roughness: 0.4
+        }, true);
+        const housingMat = this.materialFactory.createPBRMaterial("projectorHousingMat", {
+            baseColor: [0.05, 0.05, 0.05],
+            metallic: 0.8,
+            roughness: 0.3
+        }, true);
+        const emitterMat = this.materialFactory.getPreset('laserEmitter');
+        emitterMat.backFaceCulling = false;
         
         laserPositions.forEach((pos, i) => {
 
@@ -1133,12 +1225,14 @@ class VRClubFixtures extends VRClubEnvironment {
                 localZ = pos.z - (-12); // Relative to truss z position (-14 - (-12) = -2)
             }
             
-            // Mounting clamp connecting to truss
-            const clamp = BABYLON.MeshBuilder.CreateBox("laserClamp" + i, {
-                width: 0.3,
-                height: 0.15,
-                depth: 0.3
-            }, this.scene);
+            // Mounting clamp connecting to truss (instanced across units)
+            const clamp = i
+                ? this.lasers[0].clamp.createInstance("laserClamp" + i)
+                : BABYLON.MeshBuilder.CreateBox("laserClamp" + i, {
+                    width: 0.3,
+                    height: 0.15,
+                    depth: 0.3
+                }, this.scene);
             
             if (parentTruss) {
                 clamp.position = new BABYLON.Vector3(localX, -0.2, localZ);
@@ -1146,20 +1240,17 @@ class VRClubFixtures extends VRClubEnvironment {
             } else {
                 clamp.position = new BABYLON.Vector3(pos.x, pos.trussY + 0.25, pos.z);
             }
-            const clampMat = this.materialFactory.createPBRMaterial("laserClampMat", {
-                mutable: true, // colour written at runtime
-                baseColor: [0.3, 0.3, 0.3],
-                metallic: 1.0,
-                roughness: 0.4
-            }, true); // UPGRADE: shared across all laser clamps
-            clamp.material = clampMat;
+            clamp.isPickable = false;
+            if (!i) clamp.material = clampMat;
             
-            // Laser housing UNDER truss (hanging from clamp)
-            const housing = BABYLON.MeshBuilder.CreateBox("laserHousing" + i, {
-                width: 0.25,
-                height: 0.2,
-                depth: 0.35
-            }, this.scene);
+            // Laser housing UNDER truss (hanging from clamp, instanced across units)
+            const housing = i
+                ? this.lasers[0].housing.createInstance("laserHousing" + i)
+                : BABYLON.MeshBuilder.CreateBox("laserHousing" + i, {
+                    width: 0.25,
+                    height: 0.2,
+                    depth: 0.35
+                }, this.scene);
             
             if (parentTruss) {
                 housing.position = new BABYLON.Vector3(localX, -0.45, localZ);
@@ -1168,22 +1259,17 @@ class VRClubFixtures extends VRClubEnvironment {
                 housing.position = new BABYLON.Vector3(pos.x, pos.trussY, pos.z);
             }
             housing.isPickable = false;
-            
-            const housingMat = this.materialFactory.createPBRMaterial("projectorHousingMat", {
-                baseColor: [0.05, 0.05, 0.05],
-                metallic: 0.8,
-                roughness: 0.3
-            }, true); // shared across all laser housings; a projector's body does not glow
-            housing.material = housingMat;
-            housing.isPickable = false;
+            if (!i) housing.material = housingMat;
             
             // Exit aperture on the underside: these units hang inverted under the truss and fan their
             // beams downward, so the beams must leave the bottom face, not the housing's centre.
-            const emitter = BABYLON.MeshBuilder.CreateCylinder("laserEmitter" + i, {
-                diameter: 0.07,
-                height: 0.012,
-                tessellation: 16
-            }, this.scene);
+            const emitter = i
+                ? this.lasers[0].emitter.createInstance("laserEmitter" + i)
+                : BABYLON.MeshBuilder.CreateCylinder("laserEmitter" + i, {
+                    diameter: 0.07,
+                    height: 0.012,
+                    tessellation: 16
+                }, this.scene);
             
             if (parentTruss) {
                 emitter.position = new BABYLON.Vector3(localX, -0.556, localZ + 0.06);
@@ -1192,18 +1278,12 @@ class VRClubFixtures extends VRClubEnvironment {
                 emitter.position = new BABYLON.Vector3(pos.x, pos.trussY - 0.106, pos.z + 0.06);
             }
             emitter.isPickable = false;
-            
-            // Shared across all laser emitters. createStandardMaterial has no cache path,
-            // so this must go through the memoised preset - passing a third `shared`
-            // argument silently produced one fresh material (and GPU program) per emitter.
-            const emitterMat = this.materialFactory.getPreset('laserEmitter');
-            emitterMat.backFaceCulling = false;
-            emitter.material = emitterMat;
+            if (!i) emitter.material = emitterMat;
             emitter.renderingGroupId = 2; // Render on top for visibility
             if (this.glowLayer) this.glowLayer.addIncludedOnlyMesh(emitter);
             
             // Logical beams. Geometry lives in one shared camera-facing ribbon batch built after the loop
-            // (see _createLaserBeamBatch), so 15 beams cost one draw call, plus one for their surface dots.
+            // (see _createLaserBeamBatch), so 15 beams cost one draw call.
             const beams = [];
             // No real lights: 15 SpotLights would overflow every PBR material's light budget.
             const lights = [];
@@ -1211,6 +1291,14 @@ class VRClubFixtures extends VRClubEnvironment {
             for (let j = 0; j < beamCount; j++) beams.push({ beamIndex: j, length: 0 });
             
             const actualWorldPos = emitter.computeWorldMatrix(true).getTranslation();
+            clamp.computeWorldMatrix(true);
+            clamp.freezeWorldMatrix();
+            clamp.doNotSyncBoundingInfo = true;
+            housing.computeWorldMatrix(true);
+            housing.freezeWorldMatrix();
+            housing.doNotSyncBoundingInfo = true;
+            emitter.freezeWorldMatrix();
+            emitter.doNotSyncBoundingInfo = true;
             
             this.lasers.push({
                 beams: beams,
@@ -1229,18 +1317,10 @@ class VRClubFixtures extends VRClubEnvironment {
                 type: pos.type,
                 colorIndex: 0
             });
-            
-            // UPGRADE: Freeze static laser hardware (clamp, housing, emitter don't animate)
-            clamp.freezeWorldMatrix();
-            clamp.doNotSyncBoundingInfo = true;
-            housing.freezeWorldMatrix();
-            housing.doNotSyncBoundingInfo = true;
-            emitter.freezeWorldMatrix();
-            emitter.doNotSyncBoundingInfo = true;
         });
 
         const totalBeams = this.lasers.reduce((sum, laser) => sum + laser.beams.length, 0);
-        this.laserBeamBatch = this._createLaserBeamBatch(totalBeams);
+        this.laserBeamBatch = this._createLaserBeamBatch(totalBeams, 1);
         let slot = 0;
         for (const laser of this.lasers) {
             for (const beam of laser.beams) {
@@ -1248,6 +1328,12 @@ class VRClubFixtures extends VRClubEnvironment {
                 beam.mesh = this.laserBeamBatch.mesh;
                 beam.material = this.laserBeamBatch.material;
             }
+        }
+        if (typeof this._createLaserCoreAndFlares === 'function') {
+            this._createLaserCoreAndFlares(totalBeams);
+        }
+        if (typeof this._ensureLaserCanopyStageHardware === 'function') {
+            this._ensureLaserCanopyStageHardware();
         }
         
         // Initialize lighting mode control
@@ -1299,7 +1385,7 @@ class VRClubFixtures extends VRClubEnvironment {
      * brightness divided by the widening so a distant beam does not turn into a bright bar
      * (updateLasers()). Brightness lives in vertex alpha, which the glow layer reads too.
      */
-    _createLaserBeamBatch(count) {
+    _createLaserBeamBatch(count, segments = 1) {
         const profile = (name, w, h, alphaAt) => {
             const tex = new BABYLON.DynamicTexture(name, { width: w, height: h }, this.scene, false);
             const ctx = tex.getContext();
@@ -1325,12 +1411,13 @@ class VRClubFixtures extends VRClubEnvironment {
         });
         const build = (name, texture) => {
             const mesh = new BABYLON.Mesh(name, this.scene);
-            const positions = new Float32Array(count * 12);
-            const colors = new Float32Array(count * 16);
-            const normals = new Float32Array(count * 12);
-            const uvs = new Float32Array(count * 8);
-            const indices = new Uint16Array(count * 6);
-            for (let i = 0; i < count; i++) {
+            const quadCount = count * segments;
+            const positions = new Float32Array(quadCount * 12);
+            const colors = new Float32Array(quadCount * 16);
+            const normals = new Float32Array(quadCount * 12);
+            const uvs = new Float32Array(quadCount * 8);
+            const indices = new Uint16Array(quadCount * 6);
+            for (let i = 0; i < quadCount; i++) {
                 uvs.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8);
                 for (let k = 0; k < 4; k++) {
                     normals[(i * 4 + k) * 3 + 1] = 1;
@@ -1369,16 +1456,18 @@ class VRClubFixtures extends VRClubEnvironment {
             // that hides them. Blooming a whole beam there therefore makes it visible through walls.
             // The ribbon already carries its own scatter halo and remains correctly depth-tested.
             if (this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(mesh);
-            return { mesh, material: mat, positions, colors };
+            return { mesh, material: mat, positions, colors, cpuGeometry: data };
         };
 
         const beams = build('laser_beams', beamTex);
         return {
             count,
+            segments,
             mesh: beams.mesh,
             material: beams.material,
             positions: beams.positions,
             colors: beams.colors,
+            cpuGeometry: beams.cpuGeometry,
             hit: { t: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0 }
         };
     }

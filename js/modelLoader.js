@@ -90,6 +90,7 @@ class ModelLoader {
                     centerZ: -18.62,
                     bottomY: 1.42    // djTable top surface: the gear SITS on the plinth
                 },
+                pickable: false,
                 attribution: 'Pioneer DJ Console by TwoPixels.studio (CC BY 4.0)'
             },
             pa_speaker_left: {
@@ -115,6 +116,7 @@ class ModelLoader {
                 applyExternalTextures: true, // Enable external textures
                 textureBasePath: './js/models/paspeakers/source/authored/textures/',
                 hangFromTruss: true,
+                pickable: false,
                 attribution: 'Stage Speaker - black by Sousinho (CC BY 4.0; optimized textures)'
             },
             pa_speaker_right: {
@@ -134,6 +136,7 @@ class ModelLoader {
                 applyExternalTextures: true, // Enable external textures
                 textureBasePath: './js/models/paspeakers/source/authored/textures/',
                 hangFromTruss: true,
+                pickable: false,
                 attribution: 'Stage Speaker - black by Sousinho (CC BY 4.0; optimized textures)'
             },
             // Bass Bin 3 by darksoundlab (CC BY 4.0), one under each flown PA. Placed from the speaker's real underside
@@ -149,6 +152,7 @@ class ModelLoader {
                 placement: { fitAxis: 'x', fitSize: 1.2 },
                 emissiveFloor: 0.03,
                 albedoTint: 0.55,
+                pickable: false,
                 attribution: 'Bass Bin 3 - Subwoofer by darksoundlab (CC BY 4.0; optimized textures)'
             },
             bass_bin_right: {
@@ -161,6 +165,7 @@ class ModelLoader {
                 placement: { fitAxis: 'x', fitSize: 1.2 },
                 emissiveFloor: 0.03,
                 albedoTint: 0.55,
+                pickable: false,
                 attribution: 'Bass Bin 3 - Subwoofer by darksoundlab (CC BY 4.0; optimized textures)'
             },
             // Bar stool: Poly Haven "Metal Stool 03" (CC0, Flo Tasser). Only the first stool is placed here; the
@@ -574,9 +579,10 @@ class ModelLoader {
             
             // CRITICAL: Configure all meshes for optimal VR and desktop visibility
             result.meshes.forEach(mesh => {
-                // Ensure mesh is visible and pickable
+                // Ensure mesh is visible; decorative high-poly gear opts out of per-frame XR ray picking.
                 mesh.isVisible = true;
                 mesh.visibility = 1.0;
+                mesh.isPickable = config.pickable !== false;
                 mesh.renderingGroupId = 0; // Default rendering group
                 
                 // Apply external textures for PA speakers (PBR materials with proper textures)

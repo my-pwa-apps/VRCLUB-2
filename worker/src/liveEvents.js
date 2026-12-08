@@ -1,4 +1,5 @@
 import { RoomMedia, mediaTransport } from './sfu.js';
+import { AVATAR_ASSET_MAX_BYTES, readAvatarBody, sanitizeUploadedAppearance, validateAvatarGlb } from './avatarAssets.js';
 
 export const LIVE_EVENT_LIMITS = Object.freeze({
     rooms: 8, lifetimeMs: 12 * 60 * 60 * 1000, reservationMs: 15000,
@@ -67,6 +68,10 @@ export class LiveAudioEvent {
         this.event = null;
         this.sessions = new Map();
         this.hostId = null;
+        this.performer = null;
+        this.sharedAvatar = null;
+        this.avatarRevision = 0;
+        this.avatarBusy = false;
         this.mediaRequestDeadlineMs = 15000;
         this.queue = Promise.resolve();
         this.ready = state.storage.get('event').then(async value => {
@@ -92,7 +97,8 @@ export class LiveAudioEvent {
             !this.event.ended && this.hostId === publisher.id;
     }
     _summary() {
-        return { id: this.event.id, title: this.event.title, live: !!this.event.live, ended: !!this.event.ended };
+        return { id: this.event.id, title: this.event.title, live: !!this.event.live, ended: !!this.event.ended,
+            uploadedAvatars: !!this.env.AVATAR_ASSETS };
     }
     _mediaChanged() {
         if (!this.event) return;
@@ -130,6 +136,8 @@ export class LiveAudioEvent {
     }
     _room(room) { return this.env.CLUB_ROOM.get(this.env.CLUB_ROOM.idFromName(room)); }
     _notify() {
+        if (!this.event.live || this.event.ended) this.performer = null;
+        this._notifyPerformer();
         const event = this._summary();
         for (const [ws] of this.sessions) this._send(ws, { type: 'event-status', event });
         for (const room of this.event.rooms) {
@@ -137,6 +145,22 @@ export class LiveAudioEvent {
                 method: 'POST', body: JSON.stringify({ event }), signal: AbortSignal.timeout(5000)
             })).catch(() => {}));
         }
+    }
+    _sendPerformer(ws, session) {
+        if (session.role !== 'listener') return;
+        const ticket = this.event.members[session.member];
+        const ttlMs = this.performer ? this.performer.at + 3000 - Date.now() : 0;
+        const visible = ticket && ticket.expires > Date.now() && this.event.live && !this.event.ended &&
+            ttlMs > 0 && !ticket.blocked.includes(this.event.owner) &&
+            !this.event.ownerBlocks.includes(ticket.pid) && !this.event.denied.includes(ticket.pid);
+        this._send(ws, { type: 'event-performer', performer: visible ? {
+            ...this.performer.actor,
+            uploadedAvatar: this.sharedAvatar?.member === this.performer.actor.id ? this.sharedAvatar.model : null
+        } : null,
+            ttlMs: visible ? ttlMs : 0 });
+    }
+    _notifyPerformer() {
+        for (const [ws, session] of this.sessions) this._sendPerformer(ws, session);
     }
     async _ticket(member, pid, room, blocked = []) {
         if (!PID.test(pid) || typeof member !== 'string' || member.length > 64) throw new Error('Invalid event member.');
@@ -147,6 +171,13 @@ export class LiveAudioEvent {
     }
     _revoke(member) {
         delete this.event.members[member];
+        if (this.sharedAvatar?.member === member) {
+            this.state.waitUntil(this._removeAvatar());
+        }
+        if (this.performer?.actor.id === member) {
+            this.performer = null;
+            this._notifyPerformer();
+        }
         for (const [ws, session] of [...this.sessions]) {
             if (session.member === member) this._close(ws, 4010, 'Event membership ended');
         }
@@ -159,6 +190,8 @@ export class LiveAudioEvent {
         try { ws.close(code, reason); } catch { /* already closed */ }
         if (session?.role === 'publisher') {
             this.hostId = null;
+            this.performer = null;
+            this._notifyPerformer();
             if (this.event?.live) {
                 this.event.live = false;
                 this.state.waitUntil(this._run(async () => { await this._save(); this._notify(); }));
@@ -171,6 +204,7 @@ export class LiveAudioEvent {
         this.event.publisherHash = null;
         this.event.reservations = {};
         await this._save();
+        await this._removeAvatar();
         this._notify();
         for (const [ws] of [...this.sessions]) this._close(ws);
     }
@@ -188,6 +222,7 @@ export class LiveAudioEvent {
         await this.ready;
         const path = new URL(request.url).pathname;
         if (path.endsWith('/media')) return this._upgrade(request);
+        if (path.endsWith('/avatar')) return this._avatar(request);
         if (request.method !== 'POST') return Response.json({ error: 'Not found.' }, { status: 404 });
         return this._run(async () => {
             try {
@@ -200,6 +235,126 @@ export class LiveAudioEvent {
             }
         });
     }
+
+    async _retireAvatar(key) {
+        if (!key) return;
+        try { await this.env.AVATAR_ASSETS.delete(key); }
+        catch (error) { console.error('Event avatar cleanup failed', { message: error.message }); }
+    }
+
+    async _removeAvatar() {
+        this.avatarRevision++;
+        const key = this.sharedAvatar?.key;
+        this.sharedAvatar = null;
+        if (key) this._notifyPerformer();
+        await this._retireAvatar(key);
+    }
+
+    _avatarMember(member, ticket) {
+        return ticket && this.event && !this.event.ended && this.event.expires > Date.now() &&
+            this.event.members[member] === ticket && ticket.expires > Date.now() &&
+            !this.event.denied.includes(ticket.pid) && !ticket.blocked.includes(this.event.owner) &&
+            !this.event.ownerBlocks.includes(ticket.pid);
+    }
+
+    async _checkAvatarMember(member, ticket) {
+        const denied = () => Object.assign(new Error('Event avatar access has ended.'), { status: 403 });
+        if (!this._avatarMember(member, ticket)) throw denied();
+        const response = await this._room(ticket.room).fetch(new Request('https://room.internal/live-member', {
+            method: 'POST', body: JSON.stringify({ event: this.event.id, member, pid: ticket.pid }),
+            signal: AbortSignal.timeout(5000)
+        }));
+        if (!response.ok || !this._avatarMember(member, ticket)) throw denied();
+    }
+
+    async _avatar(request) {
+        const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+        const reply = (message, status) => Response.json({ message }, { status, headers });
+        if (!this.env.AVATAR_ASSETS) return reply('This relay does not support event avatar sharing.', 503);
+        let pendingKey = null, ownsUpload = false;
+        try {
+            const token = request.headers.get('Authorization')?.replace(/^Bearer /, '');
+            if (!SECRET.test(token || '')) return reply('Join this event before loading or sharing its avatar.', 403);
+            const hash = await liveTokenHash('listener', token);
+            const entry = Object.entries(this.event?.members || {}).find(([, ticket]) => ticket.hash === hash);
+            if (!entry) return reply('Join this event before loading or sharing its avatar.', 403);
+            const [member, ticket] = entry;
+            const url = new URL(request.url);
+            const available = () => this.sharedAvatar && this.event.live && this.hostId &&
+                this.performer?.actor.id === this.sharedAvatar.member && this.performer.at + 3000 > Date.now() &&
+                this.sharedAvatar.model.hash === url.searchParams.get('hash') &&
+                this.sharedAvatar.member === url.searchParams.get('id');
+            if (request.method === 'GET') {
+                const now = Date.now();
+                if (!ticket.avatarReads || now - ticket.avatarReads.at >= 60000) ticket.avatarReads = { at: now, count: 0 };
+                if (++ticket.avatarReads.count > 64) return reply('Avatar download rate exceeded. Try again shortly.', 429);
+                await this._checkAvatarMember(member, ticket);
+                if (!available()) return reply('This event avatar is no longer available.', 404);
+                const shared = this.sharedAvatar, owner = this.event.members[shared.member];
+                await this._checkAvatarMember(shared.member, owner);
+                const object = await this.env.AVATAR_ASSETS.get(shared.key);
+                if (this.sharedAvatar !== shared || !available() || !this._avatarMember(member, ticket) ||
+                    !this._avatarMember(shared.member, owner)) {
+                    await object?.body?.cancel();
+                    return reply('This event avatar is no longer available.', 404);
+                }
+                if (!object) return reply('The event avatar could not be found.', 404);
+                return new Response(object.body, { headers: { ...headers, 'content-type': 'model/gltf-binary',
+                    'content-length': String(object.size) } });
+            }
+            if (!['PUT', 'POST', 'DELETE'].includes(request.method)) return reply('Method not allowed.', 405);
+            if (ticket.pid !== this.event.owner) return reply('Only the event creator can share its performer avatar.', 403);
+            await this._checkAvatarMember(member, ticket);
+            if (request.method === 'DELETE') {
+                await this._removeAvatar();
+                return Response.json({ model: null }, { headers });
+            }
+            const now = Date.now();
+            if (this.avatarBusy || now - (this.avatarMutationAt || 0) < 1000) return reply('Wait a moment before changing the event avatar.', 429);
+            if (request.method === 'PUT' && now - (this.avatarUploadAt || 0) < 30000) return reply('Wait 30 seconds before uploading another model.', 429);
+            this.avatarBusy = ownsUpload = true;
+            this.avatarMutationAt = now;
+            const revision = ++this.avatarRevision;
+            const shared = this.sharedAvatar;
+            let model;
+            if (request.method === 'POST') {
+                if (shared?.member !== member) return reply('Share your event model before changing its appearance.', 409);
+                const bytes = await readAvatarBody(request, 512);
+                const appearance = sanitizeUploadedAppearance(JSON.parse(new TextDecoder().decode(bytes)));
+                model = { ...shared.model, appearance };
+            } else {
+                this.avatarUploadAt = now;
+                if (request.headers.get('content-type') !== 'model/gltf-binary') throw new TypeError('Upload a binary GLB model.');
+                const descriptor = request.headers.get('X-Avatar-Appearance') || 'null';
+                if (descriptor.length > 512) throw new TypeError('Avatar clothing descriptor is too large.');
+                const appearance = sanitizeUploadedAppearance(JSON.parse(descriptor));
+                const bytes = await readAvatarBody(request, AVATAR_ASSET_MAX_BYTES);
+                validateAvatarGlb(bytes);
+                const digest = await crypto.subtle.digest('SHA-256', bytes);
+                const hash = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+                pendingKey = `live/${this.event.id}/${crypto.randomUUID()}/${hash}`;
+                await this.env.AVATAR_ASSETS.put(pendingKey, bytes, { httpMetadata: { contentType: 'model/gltf-binary' } });
+                model = { hash, bytes: bytes.byteLength, appearance, event: this.event.id };
+            }
+            await this._checkAvatarMember(member, ticket);
+            if (revision !== this.avatarRevision) return reply('Event avatar sharing was cancelled.', 409);
+            const previous = this.sharedAvatar?.key;
+            this.sharedAvatar = { member, key: pendingKey || previous, model };
+            pendingKey = null;
+            this._notifyPerformer();
+            if (previous !== this.sharedAvatar.key) await this._retireAvatar(previous);
+            return Response.json({ model }, { headers });
+        } catch (error) {
+            const invalid = error instanceof TypeError || error instanceof SyntaxError;
+            const status = error.status === 403 ? 403 : invalid ? 400 : 503;
+            if (status === 503) console.error('Event avatar operation failed', { message: error.message });
+            return reply(status === 503 ? 'Event avatar sharing is temporarily unavailable. Try again.' : error.message, status);
+        } finally {
+            if (ownsUpload) this.avatarBusy = false;
+            await this._retireAvatar(pendingKey);
+        }
+    }
+
     async _action(action, body) {
         if (action === 'create') {
             if (this.event || !LIVE_EVENT_ID.test(body.id) || !PID.test(body.owner) ||
@@ -223,6 +378,22 @@ export class LiveAudioEvent {
         }
         if (!this.event) throw new Error('Unknown live event.');
         if (action === 'info') return { event: this._info(body.pid, body.room) };
+        if (action === 'performer') {
+            const ticket = this.event.members[body.member];
+            if (!ticket || ticket.pid !== body.pid || ticket.room !== body.room ||
+                ticket.pid !== this.event.owner || ticket.expires <= Date.now()) {
+                throw new Error('Only the admitted event creator can share a performer.');
+            }
+            if (!Number.isFinite(body.at) || Math.abs(Date.now() - body.at) > 2000) return {};
+            const actor = body.performer;
+            if (actor && (actor.id !== body.member || actor.pid !== ticket.pid || !actor.state?.performing)) {
+                throw new Error('Invalid event performer.');
+            }
+            this.performer = actor && this.event.live && !this.event.ended && this.hostId
+                ? { actor, at: body.at } : null;
+            this._notifyPerformer();
+            return {};
+        }
         if (action === 'rotate' || action === 'end') {
             if (body.pid !== this.event.owner) throw new Error('Only the event creator can manage it.');
             if (this.event.ended) throw new Error('This event has ended.');
@@ -241,15 +412,25 @@ export class LiveAudioEvent {
             return {};
         }
         if (action === 'heartbeat') {
+            let policyChanged = false;
             for (const member of (body.members || []).slice(0, 32)) {
                 const ticket = this.event.members[member.id];
                 if (!ticket || ticket.room !== body.room || ticket.pid !== member.pid) continue;
                 ticket.expires = Date.now() + LIVE_EVENT_LIMITS.membershipMs;
-                ticket.blocked = member.blocked.slice(0, 64);
-                if (ticket.pid === this.event.owner) this.event.ownerBlocks = ticket.blocked;
+                const blocked = Array.isArray(member.blocked)
+                    ? member.blocked.filter(pid => PID.test(pid)).slice(0, 64) : [];
+                const previous = ticket.blocked || [];
+                if (blocked.length !== previous.length || blocked.some((pid, index) => pid !== previous[index])) {
+                    ticket.blocked = blocked;
+                    if (ticket.pid === this.event.owner) this.event.ownerBlocks = blocked;
+                    policyChanged = true;
+                }
             }
-            this.media.refresh();
-            this.media.reconcile();
+            if (policyChanged) {
+                this.media.refresh();
+                this.media.reconcile();
+                this._notifyPerformer();
+            }
             await this._save();
             return {};
         }
@@ -369,6 +550,7 @@ export class LiveAudioEvent {
                     session.pid = ticket.pid;
                 }
                 this._send(ws, { type: 'live-welcome', id: session.id, role: session.role, event: this._summary() });
+                this._sendPerformer(ws, session);
                 clearTimeout(session.authTimer);
                 this.media.add(session);
             }); } catch (error) {

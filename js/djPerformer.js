@@ -12,8 +12,7 @@
  *   cue      one hand holding a headphone cup to the ear, the other on the mixer: listening to the next track
  *   tweak    both hands on the mixer, alternating deliberate knob turns during a build
  *   crowd    looking up and out over the floor, scanning it, hands resting on the console
- *   handsUp  one four-bar staggered lift, hold and return on a drop, never repeated beat pumping
- *   point    a brief point and look toward a visitor who has just walked up to the booth
+ *   handsUp  one five-beat staggered lift, hold and return on a drop, never repeated beat pumping
  * Throughout, shaped head nods and knee bounces land just after the beat and grow with the music. Slow gaze and breath
  * offsets keep held poses alive. Without music it keeps a slow internal tempo and a calm repertoire.
  *
@@ -27,13 +26,10 @@ class DJPerformer {
         cue: { bars: 2, weight: 2 },
         tweak: { bars: 2, weight: 1 },
         crowd: { bars: 2, weight: 1.5 },
-        handsUp: { bars: 4, weight: 0 },
-        point: { bars: 1, weight: 0 }
+        handsUp: { bars: 1, weight: 0 }
     });
 
-    /** A visitor is acknowledged once, then not again for this long (seconds). */
-    static POINT_COOLDOWN = 45;
-    static POINT_DURATION = 1.8;
+    static CELEBRATION_BEATS = 5;
     static CELEBRATION_COOLDOWN = 24;
 
     /**
@@ -56,15 +52,11 @@ class DJPerformer {
         this._gestureBeats = 0;
         this._knob = { left: 0, right: 0, at: -1 };
         this._deckSide = -1;
-        this._activityStartedAt = 0;
         this._activityBeats = 0;
         this._lastCelebrationAt = -Infinity;
         this._dropActive = false;
-        this._pointed = new Map();     // visitor id -> time of the last acknowledgement
-        this._visitor = { x: 0, z: 0, id: null }; // locked target while pointing
-        this._wasInZone = new Map();
         // Eased state: hand positions (and their facing), head angles, lean, bounce.
-        const hand = () => ({ x: 0, y: 0, z: 0, fx: 0, fy: -0.5, fz: 0.86, ux: 1, uy: 0, uz: 0, point: 0 });
+        const hand = () => ({ x: 0, y: 0, z: 0, fx: 0, fy: -0.5, fz: 0.86, ux: 1, uy: 0, uz: 0 });
         this.left = hand();
         this.right = hand();
         this._goalL = hand();
@@ -102,48 +94,11 @@ class DJPerformer {
 
     _begin(name, bars) {
         this.activity = name;
+        this._activityPinned = bars !== undefined;
         this.barsLeft = bars || DJPerformer.ACTIVITIES[name].bars;
-        this._activityStartedAt = this.time;
         this._activityBeats = 0;
         if (name === 'mix') this._deckSide = this.rng() < 0.5 ? -1 : 1;
         if (name === 'handsUp') this._lastCelebrationAt = this.time;
-    }
-
-    _inVisitorZone(v) {
-        return Math.abs(v.x - this.home.x) < 5 && v.z > this.home.z + 1.4 && v.z < this.home.z + 8;
-    }
-
-    /** Someone has just walked up to the front of the booth: acknowledge the nearest eligible arrival. */
-    _noticeVisitors(visitors) {
-        if (!visitors) return null;
-        let best = null, bestScore = Infinity;
-        for (let i = 0; i < visitors.length; i++) {
-            const v = visitors[i];
-            const inZone = this._inVisitorZone(v);
-            const was = this._wasInZone.get(v.id) || false;
-            this._wasInZone.set(v.id, inZone);
-            if (!inZone || was) continue;
-            const last = this._pointed.get(v.id);
-            if (last !== undefined && this.time - last < DJPerformer.POINT_COOLDOWN) continue;
-            const dx = v.x - this.home.x, dz = v.z - this.home.z;
-            // Distance is primary; the slight centre-line preference breaks near-ties
-            // in favour of the person most visibly addressing the booth.
-            const score = dx * dx + dz * dz + Math.abs(dx) * 0.15;
-            if (score < bestScore) { best = v; bestScore = score; }
-        }
-        return best;
-    }
-
-    /** Keep looking at the chosen visitor for the whole gesture instead of flicking to a later arrival. */
-    _trackVisitor(visitors) {
-        if (!visitors || this._visitor.id === null) return;
-        for (let i = 0; i < visitors.length; i++) {
-            const v = visitors[i];
-            if (v.id !== this._visitor.id) continue;
-            this._visitor.x = v.x;
-            this._visitor.z = v.z;
-            return;
-        }
     }
 
     // ───────────────────────── per frame ─────────────────────────
@@ -152,11 +107,10 @@ class DJPerformer {
      * @param {number} dt seconds
      * @param {{hasAudio:boolean, beatPhase:number, bar:number, energy:number, drop:boolean, bpm:number}} music
      *   beatPhase 0..1 inside the beat (0 = on the beat), bar: a counter that changes on each bar line, energy 0..1,
-     *   drop: true on the frame a drop lands.
-     * @param {Array<{x:number, z:number, id:string}>} [visitors] people on the floor the DJ could notice
+     *   drop: a one-frame cue to begin the celebration gesture.
      * @returns {object} the AvatarRig pose (the same object every frame)
      */
-    update(dt, music, visitors) {
+    update(dt, music) {
         dt = Math.min(0.1, Math.max(0, dt || 0));
         this.time += dt;
         const audio = !!music.hasAudio;
@@ -186,26 +140,14 @@ class DJPerformer {
         this._activityBeats += dt * beatRate;
         this._gestureBeats += dt * beatRate;
 
-        // Events that cut in: a drop puts the hands up; a new visitor gets a point.
+        // A drop can cut in between bar lines.
         if (audio && music.drop && !this._dropActive &&
             this.time - this._lastCelebrationAt >= DJPerformer.CELEBRATION_COOLDOWN) {
-            this._visitor.id = null;
             this._begin('handsUp');
         }
         this._dropActive = audio && !!music.drop;
-        this._trackVisitor(visitors);
-        // A point is attention-locked. New arrivals are still recorded as being in the
-        // zone, but cannot steal the DJ's gaze halfway through the gesture.
-        const noticed = this._noticeVisitors(visitors);
-        const visitor = this.activity !== 'handsUp' && this.activity !== 'point' ? noticed : null;
-        if (visitor) {
-            this._visitor.x = visitor.x;
-            this._visitor.z = visitor.z;
-            this._visitor.id = visitor.id;
-            this._pointed.set(visitor.id, this.time);
-            this._begin('point');
-        } else if (this.activity === 'point' && this.time - this._activityStartedAt >= DJPerformer.POINT_DURATION) {
-            this._visitor.id = null;
+        if (this.activity === 'handsUp' && !this._activityPinned &&
+            this._activityBeats >= DJPerformer.CELEBRATION_BEATS) {
             this._begin(this._pick({ hasAudio: audio, energy }));
         }
 
@@ -213,8 +155,8 @@ class DJPerformer {
         if (bar !== this._lastBar) {
             if (this._lastBar !== null) this.barsLeft = Math.max(0, this.barsLeft - 1);
             this._lastBar = bar;
-            const gestureComplete = this.activity !== 'point' && (this.activity !== 'handsUp' ||
-                this._activityBeats >= DJPerformer.ACTIVITIES.handsUp.bars * 4);
+            const gestureComplete = this.activity !== 'handsUp' ||
+                this._activityBeats >= DJPerformer.CELEBRATION_BEATS;
             if (this.barsLeft <= 0 && gestureComplete) {
                 this._begin(this._pick({ hasAudio: audio, energy }));
             }
@@ -223,7 +165,7 @@ class DJPerformer {
         this._targets(beatPhase, energy);
 
         // Ease toward the goals: hands travel in a few tenths of a second, the head a little slower.
-        const kh = 1 - Math.exp(-dt * (this.activity === 'handsUp' || this.activity === 'point' ? 8 : 7.5));
+        const kh = 1 - Math.exp(-dt * (this.activity === 'handsUp' ? 8 : 7.5));
         const ka = 1 - Math.exp(-dt * 5.5);
         if (!this._started) { this._started = true; DJPerformer._copyHand(this._goalL, this.left); DJPerformer._copyHand(this._goalR, this.right); }
         DJPerformer._easeHand(this.left, this._goalL, kh);
@@ -257,7 +199,6 @@ class DJPerformer {
     _targets(beatPhase, energy) {
         const d = this.desk, t = this.time, L = this._goalL, R = this._goalR;
         const beats = this._gestureBeats;
-        L.point = R.point = 0;
         const top = d.top + 0.035;
         const depth = d.far - d.near;
         // Hand positions on the controller (the DJ faces +z, so its left is -x).
@@ -342,26 +283,6 @@ class DJPerformer {
                 yaw = 0.04 * Math.sin(t * 0.8); pitch = 0.15; lean = 0.02;
                 break;
             }
-            case 'point': {
-                const v = this._visitor;
-                const dx = v.x - this.home.x, dz = v.z - this.home.z;
-                yaw = Math.max(-0.8, Math.min(0.8, Math.atan2(dx, dz)));
-                pitch = Math.max(-0.3, Math.min(0.15, Math.atan2(1.6 - (this.home.groundY + this.eye), Math.hypot(dx, dz))));
-                const distance = Math.hypot(dx, dz);
-                R.x = this.home.x + 0.2 + 0.24 * dx / distance;
-                R.y = this.home.groundY + this.eye - 0.25;
-                R.z = this.home.z + 0.34;
-                const hx = v.x - R.x, hy = 1.6 - R.y, hz = v.z - R.z;
-                const length = Math.hypot(hx, hy, hz);
-                R.fx = hx / length; R.fy = hy / length; R.fz = hz / length;
-                const horizontal = Math.hypot(hx, hz);
-                R.ux = -hz / horizontal; R.uy = 0; R.uz = hx / horizontal;
-                R.point = 1;
-                L.x = d.cx - 0.22; L.z = d.near + 0.06; L.y = top;
-                palmDown(L, -1, 0);
-                lean = 0.05;
-                break;
-            }
             default: break;
         }
         DJPerformer._orthogonalHand(L);
@@ -373,7 +294,7 @@ class DJPerformer {
 
     static _celebrationLift(beats) {
         const rise = Math.max(0, Math.min(1, beats / 0.8));
-        const fall = Math.max(0, Math.min(1, (DJPerformer.ACTIVITIES.handsUp.bars * 4 - 0.3 - beats) / 1.1));
+        const fall = Math.max(0, Math.min(1, (DJPerformer.CELEBRATION_BEATS - 0.3 - beats) / 1.1));
         return rise * rise * (3 - 2 * rise) * fall * fall * (3 - 2 * fall);
     }
 
@@ -407,14 +328,12 @@ class DJPerformer {
         to.x = from.x; to.y = from.y; to.z = from.z;
         to.fx = from.fx; to.fy = from.fy; to.fz = from.fz;
         to.ux = from.ux; to.uy = from.uy; to.uz = from.uz;
-        to.point = from.point;
     }
 
     static _easeHand(h, g, k) {
         h.x += (g.x - h.x) * k; h.y += (g.y - h.y) * k; h.z += (g.z - h.z) * k;
         h.fx += (g.fx - h.fx) * k; h.fy += (g.fy - h.fy) * k; h.fz += (g.fz - h.fz) * k;
         h.ux += (g.ux - h.ux) * k; h.uy += (g.uy - h.uy) * k; h.uz += (g.uz - h.uz) * k;
-        h.point += (g.point - h.point) * k;
         DJPerformer._orthogonalHand(h);
     }
 
