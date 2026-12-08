@@ -31,39 +31,44 @@ const rms = (data, from, to) => {
     return Math.sqrt(sum / Math.max(1, to - from));
 };
 
-test('impulse responses are deterministic, finite, bounded and decay faster at the top end', () => {
+test('impulse responses are deterministic, finite, venue specific and decay faster at the top end', () => {
     const rate = 24000;
-    const profile = RA.roomProfile('nocturne');
-    const length = Math.floor(rate * profile.lengthSeconds);
-    const a = new Float32Array(length), b = new Float32Array(length);
-    RA.fillImpulseResponse(a, rate, profile, 0);
-    RA.fillImpulseResponse(b, rate, profile, 0);
-    assert.deepEqual(a, b, 'nocturne impulse response is the same every session');
-    assert.ok(a.every(Number.isFinite));
-    assert.ok(a[length - 1] === 0, 'fades to silence');
-    const other = new Float32Array(length);
-    RA.fillImpulseResponse(other, rate, profile, 1);
-    assert.notDeepEqual(a, other, 'the two ears are decorrelated');
+    for (const venue of ['nocturne', 'gashouder']) {
+        const profile = RA.roomProfile(venue);
+        const length = Math.floor(rate * profile.lengthSeconds);
+        const a = new Float32Array(length), b = new Float32Array(length);
+        RA.fillImpulseResponse(a, rate, profile, 0);
+        RA.fillImpulseResponse(b, rate, profile, 0);
+        assert.deepEqual(a, b, `${venue} impulse response is the same every session`);
+        assert.ok(a.every(Number.isFinite));
+        assert.ok(a[length - 1] === 0, 'fades to silence');
+        const other = new Float32Array(length);
+        RA.fillImpulseResponse(other, rate, profile, 1);
+        assert.notDeepEqual(a, other, 'the two ears are decorrelated');
 
-    const high = new Float32Array(length), low = new Float32Array(length);
-    let mean = 0;
-    for (let i = 1; i < length; i++) {
-        high[i] = a[i] - a[i - 1];
-        mean += (a[i] - mean) * 0.03;
-        low[i] = mean;
+        // First-difference energy is a high-pass proxy; the running mean is a low-pass one.
+        const high = new Float32Array(length), low = new Float32Array(length);
+        let mean = 0;
+        for (let i = 1; i < length; i++) {
+            high[i] = a[i] - a[i - 1];
+            mean += (a[i] - mean) * 0.03;
+            low[i] = mean;
+        }
+        const early = [Math.floor(rate * 0.2), Math.floor(rate * 0.5)];
+        const late = [Math.floor(rate * 1.2), Math.floor(rate * 1.5)];
+        const highRatio = rms(high, ...late) / rms(high, ...early);
+        const lowRatio = rms(low, ...late) / rms(low, ...early);
+        assert.ok(highRatio < lowRatio, `${venue}: the top end dies first (${highRatio.toFixed(3)} < ${lowRatio.toFixed(3)})`);
     }
-    const early = [Math.floor(rate * 0.2), Math.floor(rate * 0.5)];
-    const late = [Math.floor(rate * 1.2), Math.floor(rate * 1.5)];
-    const highRatio = rms(high, ...late) / rms(high, ...early);
-    const lowRatio = rms(low, ...late) / rms(low, ...early);
-    assert.ok(highRatio < lowRatio, `the top end dies first (${highRatio.toFixed(3)} < ${lowRatio.toFixed(3)})`);
-    assert.ok(profile.lengthSeconds <= 3, 'convolver cost is bounded');
+    assert.ok(RA.roomProfile('gashouder').lengthSeconds > RA.roomProfile('nocturne').lengthSeconds,
+        'the big hall rings longer than the warehouse');
+    assert.ok(RA.roomProfile('gashouder').lengthSeconds <= 3, 'convolver cost is bounded');
 });
 
 test('early reflections mirror the PA across each surface and arrive after the direct sound', () => {
-    const paSource = { x: 0, y: 7.1, z: -16 };
+    const source = { x: 0, y: 7.1, z: -16 };
     const interior = { x: { min: -12.25, max: 12.25 }, y: { min: 0, max: 9.85 }, z: { min: -20, max: -0.25 } };
-    const plan = RA.earlyReflectionPlan('nocturne', interior, paSource);
+    const plan = RA.earlyReflectionPlan('nocturne', interior, source);
     assert.deepEqual([...plan.map(p => p.name)], ['wallLeft', 'wallRight', 'ceiling', 'wallFront']);
     const byName = Object.fromEntries(plan.map(p => [p.name, p]));
     assert.equal(byName.wallLeft.x, -24.5);
@@ -73,23 +78,29 @@ test('early reflections mirror the PA across each surface and arrive after the d
     for (const p of plan) {
         assert.ok(p.reflect > 0 && p.reflect < 1);
         for (const listener of [{ x: 0, y: 1.7, z: -8 }, { x: -9, y: 1.7, z: -3 }, { x: 5, y: 3, z: -18 }]) {
-            const delay = RA.reflectionDelay(listener, p, paSource);
+            const delay = RA.reflectionDelay(listener, p, source);
             assert.ok(delay >= 0 && delay < 0.3, `${p.name} delay ${delay} fits the 0.3 s delay line`);
         }
     }
-    const onAxis = RA.reflectionDelay({ x: -6, y: 7.1, z: -16 }, byName.wallLeft, paSource);
+    // A listener standing on the line between PA and wall hears the reflection exactly 2 * gap / c late.
+    const onAxis = RA.reflectionDelay({ x: -6, y: 7.1, z: -16 }, byName.wallLeft, source);
     assert.ok(Math.abs(onAxis - (2 * 6.25) / RA.SPEED_OF_SOUND) < 1e-9);
-    assert.equal(RA.earlyReflectionPlan('nocturne', null, paSource).length, 0);
+
+    const hall = { x: { min: -26.4, max: 26.4 }, y: { min: 0, max: 14.5 }, z: { min: -26.4, max: 26.4 } };
+    const gash = RA.earlyReflectionPlan('gashouder', hall, { x: 0, y: 10.6, z: -11.85 });
+    assert.deepEqual([...gash.map(p => p.name)], ['wallLeft', 'wallRight', 'wallRear', 'roof']);
+    for (const p of gash) assert.ok(RA.reflectionDelay({ x: 20, y: 1.7, z: 20 }, p, { x: 0, y: 10.6, z: -11.85 }) < 0.3);
+    assert.equal(RA.earlyReflectionPlan('nocturne', null, source).length, 0);
 });
 
 test('propagation delays are relative to the nearest stack and slew at no more than 2 % of real time', () => {
-    const stacks = [{ x: -6, y: 7.1, z: -16 }, { x: 6, y: 7.1, z: -16 }];
-    const out = [0, 0];
-    RA.relativeDelays({ x: -5.5, y: 1.7, z: -12 }, stacks, out);
+    const stacks = [{ x: -10, y: 10, z: -12 }, { x: 10, y: 10, z: -12 }, { x: -10, y: 10, z: 12 }, { x: 10, y: 10, z: 12 }];
+    const out = [0, 0, 0, 0];
+    RA.relativeDelays({ x: -9, y: 1.7, z: 10 }, stacks, out);
     assert.equal(Math.min(...out), 0, 'the nearest stack is never delayed');
-    assert.equal(out[0], 0);
-    assert.ok(out[1] > 0.015, 'the far stack arrives later');
-    RA.relativeDelays({ x: 0, y: 1.7, z: -12 }, stacks, out);
+    assert.equal(out[2], 0);
+    assert.ok(out[0] > out[1] * 0 && out[0] > 0.04, 'the far front stack arrives well after the near rear one');
+    RA.relativeDelays({ x: 0, y: 1.7, z: 0 }, stacks, out);
     assert.ok(out.every(value => Math.abs(value - out[0]) < 1e-9), 'symmetric listener hears every stack together');
 
     let current = 0;
@@ -141,7 +152,11 @@ test('foley is finite, deterministic and peak normalised', () => {
     }
 });
 
-function createGraph(venueId = 'nocturne', storage) {
+// ---------------------------------------------------------------------------------------------------------------------
+// Graph wiring
+// ---------------------------------------------------------------------------------------------------------------------
+
+function createGraph(venueId, storage) {
     const edges = [];
     const sources = [];
     class Param {
@@ -203,15 +218,24 @@ function createGraph(venueId = 'nocturne', storage) {
         resume() { return Promise.resolve(); }
     }
 
+    const gashouder = venueId === 'gashouder';
     const { window, context } = load(['js/audioUtils.js', 'js/roomAcoustics.js', 'js/cityDistrict.js', 'js/venueDressing.js'], {
         CLUB_POSITIONS: { paSpeakers: { left: { x: -6, y: 7.1, z: -16 }, right: { x: 6, y: 7.1, z: -16 } }, danceFloor: { x: 0, y: 0, z: -12 } },
         ...(storage ? { localStorage: storage } : {})
     });
     vm.runInContext('class VRClubUI {}', context);
     window.AudioContext = FakeAudioContext;
+    if (gashouder) {
+        window.GASHOUDER_VENUE = {
+            rig: { centreY: 10.6 },
+            stage: { x: 0, z: -19.5, width: 18, depth: 9, height: 1.8, consoleZ: -19.2 }
+        };
+    }
     vm.runInContext(`${source('js/club/11-audio.js')}\nwindow.VRClubAudio = VRClubAudio;`, context, { filename: 'js/club/11-audio.js' });
     const camera = { globalPosition: { x: 0, y: 1.65, z: -12 }, getForwardRay: () => ({ direction: { x: 0, y: 0, z: -1 } }) };
-    const interior = { x: { min: -12.25, max: 12.25 }, y: { min: 0, max: 9.85 }, z: { min: -20, max: -0.25 } };
+    const interior = gashouder
+        ? { x: { min: -26.4, max: 26.4 }, y: { min: 0, max: 14.5 }, z: { min: -26.4, max: 26.4 } }
+        : { x: { min: -12.25, max: 12.25 }, y: { min: 0, max: 9.85 }, z: { min: -20, max: -0.25 } };
     const club = Object.assign(Object.create(window.VRClubAudio.prototype), {
         venueId, scene: { activeCamera: camera }, roomInterior: interior, crowdAmbienceLevel: 1,
         audioElement: {}, _audioFrameData: { average: 0 },
@@ -238,19 +262,21 @@ function createGraph(venueId = 'nocturne', storage) {
 }
 
 test('every music mode reaches final peak protection only after ducking and master gain', () => {
-    const g = createGraph('nocturne');
-    const { club } = g;
-    for (const mode of ['realistic', 'comfortable', 'stream']) {
-        club.setSoundMode(mode, { persist: false, notify: false });
-        for (const input of [club.spatialInput, club.streamInput, club.voiceDuckGain]) {
-            assert.ok(g.downstream(input).has(club.audioPeakLimiter), `nocturne/${mode}: unprotected music`);
+    for (const venue of ['nocturne', 'gashouder']) {
+        const g = createGraph(venue);
+        const { club } = g;
+        for (const mode of ['realistic', 'comfortable', 'stream']) {
+            club.setSoundMode(mode, { persist: false, notify: false });
+            for (const input of [club.spatialInput, club.streamInput, club.voiceDuckGain]) {
+                assert.ok(g.downstream(input).has(club.audioPeakLimiter), `${venue}/${mode}: unprotected music`);
+            }
+            assert.deepEqual(g.edges.filter(([from]) => from === club.audioMasterGain).map(([, to]) => to),
+                [club.audioPeakLimiter], 'the master has exactly one route, into protection');
+            assert.ok(g.connected(club.audioPeakLimiter, club.audioOutputGain));
+            assert.ok(g.connected(club.audioOutputGain, club.audioContext.destination));
+            assert.equal(g.downstream(club.audioPeakLimiter).has(club.audioAnalyser), false,
+                'output compression must not change musical detection');
         }
-        assert.deepEqual(g.edges.filter(([from]) => from === club.audioMasterGain).map(([, to]) => to),
-            [club.audioPeakLimiter], 'the master has exactly one route, into protection');
-        assert.ok(g.connected(club.audioPeakLimiter, club.audioOutputGain));
-        assert.ok(g.connected(club.audioOutputGain, club.audioContext.destination));
-        assert.equal(g.downstream(club.audioPeakLimiter).has(club.audioAnalyser), false,
-            'output compression must not change musical detection');
     }
 });
 
@@ -331,6 +357,27 @@ test('the DJ monitors stop being fed after 1.5 s of silence and resume near the 
     assert.equal(g.edges.filter(([a, b]) => a === club.paMonoInput && b === club.monitorPannerLeft).length, 1, 'no duplicate edges');
 });
 
+test('Gashouder: stacks and reflections use the hall, the tail is its own and the stage deck covers the listener beneath it', () => {
+    const g = createGraph('gashouder');
+    const { club } = g;
+    assert.equal(club._paStackDelays.length, 4);
+    assert.deepEqual([...club._earlyReflections.map(r => r.name)], ['wallLeft', 'wallRight', 'wallRear', 'roof']);
+    assert.equal(club.roomConvolver.buffer.length, Math.floor(8000 * RA.roomProfile('gashouder').lengthSeconds));
+    g.stepTo(0, 1.65, 18);
+    const [frontLeft, , rearLeft] = club._paStackDelays.map(s => s.node.delayTime.value);
+    assert.equal(rearLeft, 0, 'the rear stacks are nearest at the back of the hall');
+    assert.ok(Math.abs(frontLeft - 0.0524) < 0.002, `front arrives ${(frontLeft * 1000).toFixed(1)} ms after the rear stack`);
+
+    g.stepTo(0, 1.65, -14);
+    const open = club.occlusionFilter.frequency.value;
+    assert.ok(open > 18000, 'in front of the stage the air is open');
+    g.stepTo(0, 1.65, -19.5);
+    const covered = club.occlusionFilter.frequency.value;
+    assert.ok(covered > 1500 && covered < 4000, `under the open-fronted deck the top end closes partly (${Math.round(covered)} Hz)`);
+    g.stepTo(0, 3.45, -19.5);
+    assert.ok(club.occlusionFilter.frequency.value > 18000, 'on the deck there is nothing above the listener');
+});
+
 test('footfalls: only on a present kick, at most two a beat, near the listener, and silent when Ambience is off', () => {
     const g = createGraph('nocturne');
     const { club } = g;
@@ -391,6 +438,10 @@ test('the crowd bed follows the dancers and scales with how many there are', () 
     g.stepTo(0, 1.65, -12, 1);
     assert.ok(bedLevel() < full * 0.6, 'with nobody dancing the bed halves');
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Remote voices
+// ---------------------------------------------------------------------------------------------------------------------
 
 test('remote voices pass through the room: mute silences reverb too, walls dull them, and talkers face where they look', () => {
     const g = createGraph('nocturne');
@@ -463,6 +514,10 @@ test('walking guests footstep at a cadence that follows their speed, and not whe
     assert.equal(calls.length, 0);
 });
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Sound modes: Realistic (the room), Comfortable (the room without its delays and echoes), Audio stream (no room)
+// ---------------------------------------------------------------------------------------------------------------------
+
 test('sound modes: Realistic is the default; Comfortable lines the stacks up and drops the echoes; Audio stream bypasses the room', () => {
     const values = new Map();
     let writeFails = false;
@@ -471,13 +526,13 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
         setItem(key, value) { if (writeFails) throw new Error('denied'); values.set(key, value); },
         removeItem(key) { if (writeFails) throw new Error('denied'); values.delete(key); }
     };
-    const g = createGraph('nocturne', storage);
+    const g = createGraph('gashouder', storage);
     const { club } = g;
     const toasts = [];
     club.showErrorMessage = message => toasts.push(message);
     const seen = [];
     const stop = club.onSoundModeChange(mode => seen.push(mode));
-    const settle = (x = -5.5, z = -12) => { for (let i = 0; i < 60; i++) g.stepTo(x, 1.65, z, 0.25); };
+    const settle = (x = 0, z = 18) => { for (let i = 0; i < 60; i++) g.stepTo(x, 1.65, z, 0.25); };
     const delays = () => club._paStackDelays.map(s => s.node.delayTime.value);
 
     assert.equal(club.getSoundMode(), 'realistic', 'nothing saved means Realistic');
@@ -486,10 +541,11 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
     assert.ok(g.connected(club.spatialInput, club.paMonoInput));
     settle();
     const realistic = {
-        delays: delays(), tap: club.roomDelayGain.gain.value,
+        delays: delays(), align: club._rearAlign.node.delayTime.value, tap: club.roomDelayGain.gain.value,
         wet: club.reverbSend.gain.value, reflections: club._earlyReflections.map(r => r.gain.gain.value), master: club.audioMasterGain.gain.value
     };
-    assert.ok(Math.max(...realistic.delays) > 0.015, 'the stacks arrive at different times off-centre');
+    assert.ok(Math.max(...realistic.delays) > 0.04, 'the stacks arrive at different times in the room');
+    assert.ok(Math.abs(realistic.align - 0.028) < 1e-9);
     assert.ok(realistic.reflections.every(value => value > 0) && realistic.tap > 0 && realistic.wet > 0);
 
     assert.equal(club.setSoundMode('nonsense'), 'realistic', 'an unknown mode changes nothing');
@@ -498,6 +554,7 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
     assert.match(toasts.at(-1), /comfortable/i);
     settle();
     assert.ok(delays().every(value => Math.abs(value) < 1e-9), 'every stack arrives together');
+    assert.ok(Math.abs(club._rearAlign.node.delayTime.value) < 1e-9, 'the rear stacks lose their fixed 28 ms');
     assert.ok(club._earlyReflections.every(r => r.gain.gain.value === 0) && club.roomDelayGain.gain.value === 0,
         'no reflections and no mono echo tap');
     assert.equal(g.connected(club.airAbsorptionFilter, club.erFilter), false);
@@ -511,8 +568,8 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
     assert.equal(club.spatialInput.gain.value, 0);
     assert.equal(club.streamInput.gain.value, 1);
     assert.equal(club.audioMasterGain.gain.value, 1, 'a flat level wherever the listener stands');
-    const mediaSource = [...g.edges].find(([a]) => a.kind === 'mediaSource')[0];
-    assert.ok(g.connected(mediaSource, club.streamInput) && g.connected(mediaSource, club.spatialInput));
+    const source = [...g.edges].find(([a]) => a.kind === 'mediaSource')[0];
+    assert.ok(g.connected(source, club.streamInput) && g.connected(source, club.spatialInput));
     const reach = g.downstream(club.streamInput);
     assert.ok(reach.has(club.voiceDuckGain) && reach.has(club.audioMasterGain) && reach.has(club.audioContext.destination),
         'the stream still honours voice ducking and the master level');
@@ -520,7 +577,7 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
         'even the direct stream retains final peak protection');
     assert.equal(g.connected(club.audioMasterGain, club.audioContext.destination), false,
         'post-compressor master gain cannot bypass peak protection');
-    for (const bypassed of [club.audioCompressor, club.pannerLeft, club.pannerRight, club.roomConvolver,
+    for (const bypassed of [club.audioCompressor, club.pannerLeft, club.pannerRight, club.pannerRearLeft, club.roomConvolver,
         club.occlusionFilter, club.airAbsorptionFilter, club.paMonoInput]) {
         assert.equal(reach.has(bypassed), false, 'the stream skips the compressor, panners, reverb and filters');
     }
@@ -529,6 +586,7 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
     assert.equal(values.has('vrclub.soundMode'), false, 'Realistic is stored as nothing');
     settle();
     assert.deepEqual([...delays()].map(v => Number(v.toFixed(6))), [...realistic.delays].map(v => Number(v.toFixed(6))), 'the room comes back');
+    assert.ok(Math.abs(club._rearAlign.node.delayTime.value - 0.028) < 1e-9);
     assert.ok(g.connected(club.airAbsorptionFilter, club.erFilter));
     assert.ok(Math.abs(club.reverbSend.gain.value - realistic.wet) < 1e-9);
     assert.deepEqual([...seen], ['comfortable', 'stream', 'realistic'], 'listeners hear every change');
@@ -541,15 +599,23 @@ test('sound modes: Realistic is the default; Comfortable lines the stacks up and
     const before = seen.length;
     club.setSoundMode('comfortable');
     assert.equal(seen.length, before, 'a removed listener stays quiet');
+});
 
+test('sound modes: the saved mode is read on startup, ignored when invalid, and Comfortable also works in NOCTURNE', () => {
     const saved = new Map([['vrclub.soundMode', 'stream']]);
-    const loaded = createGraph('nocturne', { getItem: key => saved.get(key) ?? null, setItem() {}, removeItem() {} });
-    assert.equal(loaded.club.getSoundMode(), 'stream');
-    assert.equal(loaded.club.streamInput.gain.value, 1, 'the graph starts in the saved mode without a fade');
-    assert.equal(loaded.club.spatialInput.gain.value, 0);
+    const g = createGraph('nocturne', { getItem: key => saved.get(key) ?? null, setItem() {}, removeItem() {} });
+    assert.equal(g.club.getSoundMode(), 'stream');
+    assert.equal(g.club.streamInput.gain.value, 1, 'the graph starts in the saved mode without a fade');
+    assert.equal(g.club.spatialInput.gain.value, 0);
     saved.set('vrclub.soundMode', 'surround');
     assert.equal(createGraph('nocturne', { getItem: key => saved.get(key) ?? null, setItem() {}, removeItem() {} }).club.getSoundMode(), 'realistic');
-    assert.equal(club.cycleSoundMode(), 'stream');
-    assert.equal(club.cycleSoundMode(), 'realistic');
-    assert.equal(club.cycleSoundMode(), 'comfortable');
+
+    const n = createGraph('nocturne');
+    n.club.setSoundMode('comfortable');
+    for (let i = 0; i < 40; i++) n.stepTo(-5.5, 1.65, -12, 0.25);
+    assert.ok(n.club._paStackDelays.every(s => Math.abs(s.node.delayTime.value) < 1e-9), 'both NOCTURNE stacks arrive together off-centre');
+    assert.equal(n.club._rearAlign, null, 'NOCTURNE has no rear stacks to align');
+    assert.equal(n.club.cycleSoundMode(), 'stream');
+    assert.equal(n.club.cycleSoundMode(), 'realistic');
+    assert.equal(n.club.cycleSoundMode(), 'comfortable');
 });

@@ -374,6 +374,7 @@ class MusicLibrary {
             const item = this.current();
             const info = this.club && typeof this.club.getPlaybackInfo === 'function' ? this.club.getPlaybackInfo() : null;
             const playbackUrl = this.club && this.club._audioStreamUrl;
+            if (playbackUrl === this._transientPlaybackUrl) return false;
             if (!item || !info || !info.seekable || !playbackUrl || !this.matchesPlaybackUrl(item.url, playbackUrl)) return false;
             const playback = {
                 savedUrl: item.url,
@@ -535,6 +536,29 @@ class MusicLibrary {
         }
     }
 
+    /** Visit-only share-link music: no saved-set selection, checkpoint or house-set fallback. */
+    async playResidentDemo() {
+        const club = this.club;
+        if (!club.guardHostControl('music')) return false;
+        const previousUrl = club._audioStreamUrl;
+        const previousKind = club._audioKind;
+        const episode = this._residentDemoEpisode ||
+            (await this._feedEpisodes({ url: MusicLibrary.RESIDENT_FEED }))[0];
+        if (club._disposed || club._audioStreamUrl !== previousUrl || club._audioKind !== previousKind) {
+            throw new Error('Demo music was cancelled because the music source changed or the club closed.');
+        }
+        if (!club.guardHostControl('music')) return false;
+        this._residentDemoEpisode = episode;
+        this._transientPlaybackUrl = episode.url;
+        this.lastMode = 'analysed';
+        await club.startAudioStream(episode.url, { onDemand: true, resumeAt: 600, quietBlock: true });
+        club.nowPlayingLabel = episode.title || 'Resident by Hernan Cattaneo';
+        club.syncDJFromSet?.({ label: club.nowPlayingLabel, savedName: 'Resident by Hernan Cattaneo',
+            url: MusicLibrary.RESIDENT_FEED });
+        if (this.onChange) this.onChange();
+        return true;
+    }
+
     async play() {
         try {
             return await this._playSelected();
@@ -555,6 +579,7 @@ class MusicLibrary {
         if (this.club.liveInput?.active) return false;
         if (error && error.name === 'NotAllowedError') return false;
         const club = this.club;
+        if (this._transientPlaybackUrl && club._audioStreamUrl === this._transientPlaybackUrl) return false;
         if (club.multiplayer?.hasLiveEvent) return false;
         try {
             if (club.isFollowingHost && club.isFollowingHost()) return false;
@@ -579,6 +604,7 @@ class MusicLibrary {
         if (!this.club.guardHostControl('music')) return false;
         const item = this.current();
         if (!item) throw new Error('No saved sets. Add a music link in Music first.');
+        this._transientPlaybackUrl = null;
         // How the set plays: always 'analysed' (the audio graph drives the lights and dancers) except when the guest
         // explicitly chose SoundCloud's own player (see playInSoundCloudPlayer).
         this.lastMode = 'analysed';

@@ -35,6 +35,7 @@ const APP_SHELL_SOURCES = [
     './js/vjDirector.js',
     './js/showDirector.js',
     './js/ledPatterns.js',
+    './js/laserSheetShadows.js',
     './js/club/01-core.js',
     './js/club/02-lifecycle.js',
     './js/club/03-rendering.js',

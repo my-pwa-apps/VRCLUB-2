@@ -1251,7 +1251,7 @@ test('under manual control the host publishes its console and never the director
     const frame = socket.last('show');
     assert.equal(frame.m, 'manual');
     assert.ok(!('mv' in frame));
-    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
+    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1, gashouderRoofActive: true, gashouderRoofBrightness: 1, gashouderRoofPattern: -1, gashouderRoofColorIndex: -1, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
         showProgram: 'nocturne', laserSheetSpeed: 1, laserSheetBrightness: 1,
         spotBrightness: 1, laserBrightness: 1, ledWallBrightness: 1 });
 });

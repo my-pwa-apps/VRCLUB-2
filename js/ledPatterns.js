@@ -1433,7 +1433,12 @@ class LEDPatternMethods {
         // A slow frame or an interrupted wall pattern must not restart the film.
         const frameId = (this.scene && typeof this.scene.getFrameId === 'function') ? this.scene.getFrameId() : null;
         const wasAway = frameId !== null ? (frameId - ug.lastFrame > 3) : dtRaw > 0.5;
-        if (!Number.isFinite(ug.b0) || beats < ug.b0) {
+        const show = this.showDirector;
+        const cueLocked = show?.immersionLook?.ledPattern === 18;
+        const cueBars = cueLocked ? Math.max(0, show.cuePosition) : 0;
+        const restart = cueLocked ? !ug.cueLocked || cueBars + 0.5 < ug.cueBars
+            : ug.cueLocked || !Number.isFinite(ug.b0) || beats < ug.b0;
+        if (restart) {
             // First frame or a reset beat clock: start at a bar line.
             ug.b0 = Math.floor(beats / 4) * 4;
             ug.level.fill(0); ug.warm.fill(0); ug.trace.fill(0);
@@ -1444,11 +1449,14 @@ class LEDPatternMethods {
             ug.traceAcc = 0;
         }
         if (frameId !== null) ug.lastFrame = frameId;
+        ug.cueLocked = cueLocked;
+        ug.cueBars = cueBars;
         const dt = Math.min(0.1, Math.max(0, dtRaw));
         ug.lastT = time;
 
         // --- Which scene, and how far into it ---------------------------------------
-        const loopBars = ((((beats - ug.b0) / 4) % UNDERGROUND_TOTAL_BARS) + UNDERGROUND_TOTAL_BARS) % UNDERGROUND_TOTAL_BARS;
+        const loopBars = cueLocked ? Math.min(UNDERGROUND_TOTAL_BARS - 0.0001, cueBars)
+            : ((((beats - ug.b0) / 4) % UNDERGROUND_TOTAL_BARS) + UNDERGROUND_TOTAL_BARS) % UNDERGROUND_TOTAL_BARS;
         let scene = 0, start = 0;
         while (scene < UNDERGROUND_SCENES.length - 1 && loopBars >= start + UNDERGROUND_SCENES[scene].bars) {
             start += UNDERGROUND_SCENES[scene].bars;

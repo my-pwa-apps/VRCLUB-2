@@ -32,7 +32,9 @@ class LightingPresets {
         const schema = ClubMultiplayer.MANUAL_FIXTURES;
         const preCanopySchema = { ...schema };
         for (const key of Object.keys(ClubMultiplayer.CANOPY_DEFAULTS)) delete preCanopySchema[key];
-        const preBrightnessSchema = { ...preCanopySchema };
+        const preRoofSchema = { ...preCanopySchema };
+        for (const key of Object.keys(ClubMultiplayer.ROOF_DEFAULTS)) delete preRoofSchema[key];
+        const preBrightnessSchema = { ...preRoofSchema };
         delete preBrightnessSchema.spotBrightness;
         delete preBrightnessSchema.laserBrightness;
         delete preBrightnessSchema.ledWallBrightness;
@@ -53,12 +55,13 @@ class LightingPresets {
             }
             const previous = exact(preset.fx, Object.keys(previousSchema));
             const preBrightness = exact(preset.fx, Object.keys(preBrightnessSchema));
+            const preRoof = exact(preset.fx, Object.keys(preRoofSchema));
             const preCanopy = exact(preset.fx, Object.keys(preCanopySchema));
             if (!exact(preset, ['name', 'fx', 'colour']) || typeof preset.name !== 'string'
                 || preset.name.trim() !== preset.name || !preset.name || preset.name.length > 32
                 || /[\p{C}\p{Zl}\p{Zp}]/u.test(preset.name)
-                || (!previous && !preBrightness && !preCanopy && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
-            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : preCanopy ? preCanopySchema : schema)) {
+                || (!previous && !preBrightness && !preRoof && !preCanopy && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
+            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : preRoof ? preRoofSchema : preCanopy ? preCanopySchema : schema)) {
                 const value = preset.fx[key];
                 if (spec === 'b' ? typeof value !== 'boolean' : typeof spec[0] === 'string' ? !spec.includes(value)
                     : !Number.isFinite(value) || value < spec[0] || value > spec[1]
@@ -73,7 +76,8 @@ class LightingPresets {
                 || !['match', 'analogous', 'complement', 'triad', 'follow'].includes(c.lh)
                 || !Number.isInteger(c.mbi) || c.mbi < 0 || c.mbi > 63) throw new Error('Invalid lighting palette');
             if (previous) preset.fx.fogBurstMode = 'auto';
-            if (previous || preBrightness || preCanopy) Object.assign(preset.fx, ClubMultiplayer.CANOPY_DEFAULTS);
+            if (previous || preBrightness || preRoof) Object.assign(preset.fx, ClubMultiplayer.ROOF_DEFAULTS);
+            if (previous || preBrightness || preRoof || preCanopy) Object.assign(preset.fx, ClubMultiplayer.CANOPY_DEFAULTS);
             if (previous || preBrightness) {
                 preset.fx.spotBrightness = 1;
                 preset.fx.laserBrightness = 1;
@@ -123,6 +127,7 @@ class LightingPresets {
         const c = this.club, f = preset.fx;
         const wallPictures = c._ledPatternPlaylist?.length ?? 20;
         if (f.spotColorIndex >= c.spotColorList.length
+            || f.gashouderRoofColorIndex >= c.spotColorList.length
             || f.ledPattern >= wallPictures || preset.colour.mbi >= c.mirrorBallColors.length
             || f.strobePatternIndex >= VRClubAnimationFinish.STROBE_PATTERNS.length
             || Array.from({ length: 6 }, (_, i) => f[`spotHead${i}Color`]).some(value => value >= c.spotColorList.length)) {

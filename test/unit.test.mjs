@@ -12643,6 +12643,7 @@ test('the VJ desk: every button fits its panel, nothing overlaps, and every ligh
         }
     }
     const steps = ['changeColor', 'changeLaserColor', 'changeCanopyColor', 'cycleCanopyPattern', 'matchAllColors', 'changeMirrorBallColor',
+        'toggleRoof', 'cycleRoofBrightness', 'cycleRoofPattern', 'cycleRoofColor',
         'cycleSpotMode', 'cyclePattern', 'cycleLedPattern', 'cycleStrobePattern', 'cycleFogAmount', 'cycleFogMode',
         'cycleSheetSpeed', 'cycleSheetBrightness', 'cycleSpotBrightness', 'cycleLaserBrightness', 'cycleLedBrightness', 'toggleReducedShowSmoke'];
     for (const b of VJDeskLayout.buttons.lights.filter(item => item.kind === 'light')) {

@@ -132,8 +132,8 @@ test('dark select options and live-event sharing help stay in sync', () => {
     const html = read('index.html');
     const css = read('css/styles.css');
     assert.match(css, /:root\s*\{\s*color-scheme:\s*dark;/);
-    assert.match(css, /select option,\s*select optgroup\s*\{[\s\S]*?background-color:\s*#121524;[\s\S]*?color:\s*#f4f6ff;/);
-    assert.match(css, /@media \(forced-colors: active\)[\s\S]*?background-color:\s*Canvas;[\s\S]*?color:\s*CanvasText;/);
+    assert.match(css, /select option,\s*select optgroup\s*\{[\s\S]*?color:\s*#f8f9ff;[\s\S]*?background-color:\s*#10131d;/);
+    assert.match(css, /@media \(forced-colors: active\)[\s\S]*?color:\s*CanvasText;[\s\S]*?background-color:\s*Canvas;/);
     assert.doesNotMatch(html, /legacy auto-cycler/);
     assert.match(html, /admitted attendees across the event's rooms/);
     assert.match(html, /Event avatar sharing is separate from room sharing/);

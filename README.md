@@ -248,6 +248,10 @@ js/vjDesk.js               The VJ desk: Auto show/DJ/presets, fixture/spot-rig/s
 js/guestExperience.js      Simplified guest menus, mirror wardrobe entry, VR credits, phone transfer and local still postcards
 js/sessionExperience.js    Room-authoritative water glasses and real-guest booth feedback
 js/lightingPresets.js      Twelve local lighting preset slots, validated backups and desktop/phone naming and transfer
+js/gashouderVenue.js       Separate Gashouder shell, roof, stage, event rig, presets, and placements
+js/gashouderExperience.js  Optional, local Gashouder tabletop effect and its shared decorative props
+js/gashouderGPUCrowd.js    Opt-in interpolated bone-texture batches for background Gashouder dancers
+js/laserSheetShadows.js    Projector-depth shadows for the Gashouder laser sheets and sampled smoke
 js/characterCatalog.js     Generated CC0 MakeHuman adult cast, measured eyes, NPC assignments and compatible player IDs
 js/characterStyles.js      Shared room style, personal lightweight override and live model replacement preserving NPC/session state
 js/avatarRig.js            Procedural player body on the dancer skeleton: planted gait, turning, head, IK arms and legs

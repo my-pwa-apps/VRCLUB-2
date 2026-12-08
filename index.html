@@ -133,6 +133,22 @@
                 VR Comfort — Teleport &amp; Snap Turn: <span id="splashVRComfortState">OFF</span>
             </button>
 
+            <label class="splash-room-field" for="venueSelect">Venue</label>
+            <select class="audio-input splash-venue-select" id="venueSelect">
+                <option value="nocturne">NOCTURNE</option>
+                <option value="gashouder">Gashouder Amsterdam</option>
+            </select>
+            <div id="gashouderPresetControl" class="splash-venue-control" hidden>
+                <label class="splash-room-field" for="gashouderPresetSelect">Gashouder setup</label>
+                <select class="audio-input splash-venue-select" id="gashouderPresetSelect">
+                    <option value="architectural">Architectural</option>
+                    <option value="soundcheck">Soundcheck</option>
+                    <option value="techno" selected>Techno Club</option>
+                    <option value="awakenings">Awakenings Inspired</option>
+                    <option value="custom">Custom</option>
+                </select>
+            </div>
+
             <div class="splash-room-invite" id="splashRoomInvite" hidden>
                 <div class="splash-room-title" id="splashRoomLabel">Joining room</div>
                 <label class="splash-room-field" for="splashGuestName">Your name</label>
@@ -193,7 +209,7 @@
 
     <aside id="firstRunHint" class="first-run-hint" aria-label="Getting started" hidden>
         <button id="firstRunHintClose" type="button" aria-label="Dismiss getting started">×</button>
-        <strong>Welcome to NOCTURNE</strong>
+        <strong id="firstRunWelcome">Welcome to NOCTURNE</strong>
         <span>WASD to move · drag to look</span>
         <span>Add your own set in Music · use Go to for instant viewpoints</span>
     </aside>
@@ -263,6 +279,17 @@
                 <button class="vj-button vj-button-wide" id="lightweightCharacters" type="button" aria-pressed="false">LIGHTWEIGHT CHARACTERS FOR ME</button>
                 <p class="vj-help" id="characterStyleStatus" role="status">Your override never changes the host's room choice.</p>
                 <button class="vj-button vj-button-wide" id="retryCharacterStyle" type="button" hidden>RETRY LOADING CHARACTERS</button>
+                <div id="gashouderCrowdControl" hidden>
+                    <label class="vj-field-label" for="gashouderCrowdCount">Gashouder dancers (experimental above 24)</label>
+                    <input id="gashouderCrowdCount" class="gashouder-crowd-range" type="range" min="0" max="200" step="1" value="6">
+                    <div class="gashouder-crowd-summary">
+                        <output id="gashouderCrowdValue" for="gashouderCrowdCount">6 dancers</output>
+                        <button class="vj-button" id="gashouderCrowdAuto" type="button">AUTO: FOLLOW QUALITY TIER</button>
+                    </div>
+                    <p class="vj-help" id="gashouderCrowdStatus">The count is saved on this device. More dancers use more frame time.</p>
+                    <button class="vj-button vj-button-wide" id="gashouderGPUCrowd" type="button" aria-pressed="false">GPU BACKGROUND DANCERS: OFF</button>
+                    <p class="vj-help" id="gashouderGPUCrowdStatus" role="status">Opt-in experiment. Keeps individual moves; nearby people and the DJ are unchanged.</p>
+                </div>
             </div>
             <div class="vj-section" data-vj-tab-panel="club" hidden>
                 <div class="vj-section-title">Wardrobe</div>
@@ -301,10 +328,10 @@
                     <button class="vj-button" type="button" aria-pressed="false" data-control="lasersActive">LASERS</button>
                     <button class="vj-button" type="button" aria-pressed="false" data-control="mirrorBallActive">MIRROR BALL</button>
                     <button class="vj-button" type="button" aria-pressed="false" data-control="laserSheetActive">LASER SHEET</button>
+                    <button class="vj-button" type="button" aria-pressed="false" data-control="laserCanopyActive">LASER CANOPY</button>
+                    <button class="vj-button" type="button" data-control="changeCanopyColor">CANOPY COLOUR: FOLLOW LASER COLOUR</button>
                 </div>
-                <button class="vj-button vj-button-wide" type="button" aria-pressed="false" data-control="laserCanopyActive" title="Multi-projector stage laser canopy fans sweeping over the floor.">LASER CANOPY</button>
-                <button class="vj-button vj-button-wide" type="button" data-control="changeCanopyColor" title="Cycle stage laser canopy colour: follow laser colour, dual bank harmony, or 9 diode colours.">CANOPY COLOUR: FOLLOW LASER COLOUR</button>
-                <button class="vj-button vj-button-wide" type="button" data-control="cycleCanopyPattern" title="Cycle stage laser canopy choreography: follow show, crown bloom, liquid wave, cathedral ribs, lotus tunnel, call &amp; response, or prism vortex.">CANOPY PATTERN: FOLLOW SHOW</button>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleCanopyPattern">CANOPY PATTERN: FOLLOW SHOW</button>
             </div>
 
             <div class="vj-section" data-vj-tab-panel="effects" id="vjTabPanelEffects" role="tabpanel" aria-labelledby="vjTabEffects" hidden>
@@ -402,7 +429,7 @@
             <div class="vj-section" data-vj-tab-panel="show" id="vjTabPanelShow" role="tabpanel" aria-labelledby="vjTabShow">
                 <div class="vj-section-title">Automatic show</div>
                 <p class="vj-help">When on, the lights change by themselves with the music. Pick a section to jump to it and keep it; what happens next is set under <em>After I change something</em>.</p>
-                <button class="vj-button vj-button-wide" type="button" aria-pressed="true" data-control="toggleShow" title="NOCTURNE — the composed, beat-locked light show. When on, cues advance on musical bars and phrases. Turn off to freeze the current moving look.">SHOW: ON</button>
+                <button class="vj-button vj-button-wide" type="button" aria-pressed="true" data-control="toggleShow" title="The composed, beat-locked show advances on musical bars and phrases. Turn it off to keep the current moving look; turn it on again to resume the show.">SHOW: ON</button>
                 <div class="vj-button-grid" id="vjSections" role="group" aria-label="Show sections">
                     <button class="vj-button" type="button" data-section="arrival" title="The opening: the room reveals itself.">ARRIVAL</button>
                     <button class="vj-button" type="button" data-section="pulse" title="A steady groove.">PULSE</button>
@@ -417,6 +444,12 @@
                 <div class="vj-slider-label vj-slider-label-secondary">
                     <span>Now playing</span>
                     <span id="showMovementReadout">I · ARRIVAL</span>
+                </div>
+                <div class="vj-section gashouder-lookahead-control" id="gashouderLookaheadControl" hidden>
+                    <div class="vj-section-title">Experimental show preview</div>
+                    <p class="vj-help">Analyze a seekable track from 60 seconds ahead. Its preview energy can influence the next Gashouder movement; playback, beat timing and Safe Mode stay live. This makes a second silent audio request and may use extra bandwidth.</p>
+                    <button class="vj-button vj-button-wide" id="gashouderLookaheadButton" type="button" aria-pressed="false">AHEAD ANALYSIS: OFF</button>
+                    <p class="vj-help" id="gashouderLookaheadStatus" role="status">OFF</p>
                 </div>
             </div>
 
@@ -433,8 +466,10 @@
                 <select class="audio-input" id="vjHoldTiming" aria-describedby="vjHoldSummary"></select>
                 <p class="vj-help" id="vjHoldSummary" role="status"></p>
                 <button class="vj-button vj-button-wide" id="vjAutoShowBtn" type="button" title="Hand the lights back to the automatic show now.">AUTO SHOW NOW</button>
-                <button class="vj-button vj-button-wide" type="button" data-control="cycleShowProgram">SHOW STYLE: NOCTURNE</button>
-                <p class="vj-help">Aesthetic holds one colour across the rig, with long passages, beat-stepped rows and occasional layered peaks. NOCTURNE remains the default.</p>
+                <div id="showProgramControl">
+                    <button class="vj-button vj-button-wide" type="button" data-control="cycleShowProgram">SHOW STYLE: NOCTURNE</button>
+                    <p class="vj-help">Aesthetic holds one colour across the rig, with long passages, beat-stepped rows and occasional layered peaks. NOCTURNE remains the default.</p>
+                </div>
             </div>
 
             <!-- VJ Director: Live Macros (the buttons every VJ has on a console) -->
@@ -464,6 +499,13 @@
         </div>
     </div>
     
+    <dialog id="gashouderEffectDialog" class="lighting-presets" aria-labelledby="gashouderEffectTitle">
+        <h2 id="gashouderEffectTitle">Simulated personal effect</h2>
+        <p>A noticeable violet-and-teal tint, gentle visual ripples, a slight dizzy sway, and a subtle music change where supported last three minutes. No flashing. This affects only you; you can stop it at any time.</p>
+        <button id="gashouderEffectStart" type="button">Start effect</button>
+        <button id="gashouderEffectCancel" type="button">No thanks</button>
+    </dialog>
+
     <dialog id="lightingPresetDialog" class="lighting-presets" aria-labelledby="lightingPresetTitle">
         <h2 id="lightingPresetTitle">Lighting presets</h2>
         <p>Save and recall lighting at the VJ desk. Presets never change music, DJ presence or your Safe Mode choice.</p>
@@ -510,6 +552,7 @@
             <!-- Now playing -->
             <div class="audio-section">
                 <div id="audioNowPlaying" class="audio-now-playing" role="status" aria-live="polite">No audio yet</div>
+                <p id="audioLookaheadStatus" class="network-help" role="status" hidden></p>
             </div>
 
             <!-- User-provided music only -->
@@ -1233,6 +1276,10 @@
     <script src="js/avatarManager.js?v=20261021-5"></script>
     <script src="js/multiplayer.js?v=20261021-5"></script>
     <script src="js/lightingPresets.js?v=20261021-5"></script>
+    <script src="js/gashouderVenue.js?v=20261021-5"></script>
+    <script src="js/gashouderExperience.js?v=20261021-5"></script>
+    <script src="js/gashouderGPUCrowd.js?v=20261021-5"></script>
+    <script src="js/laserSheetShadows.js?v=20261021-5"></script>
 
     <!-- VRClub implementation layers. Each extends the previous class; keep this order. -->
     <script src="js/club/01-core.js?v=20261021-5"></script>

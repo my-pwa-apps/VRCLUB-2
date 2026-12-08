@@ -97,6 +97,9 @@ class VRClubLifecycle extends VRClubCore {
             lightFactory: this.lightFactory,
             textureLoader: this.textureLoader
         });
+        if (this.venueId === 'gashouder') {
+            this.modelLoader.modelConfigs = this.configureGashouderModelConfigs(this.modelLoader.modelConfigs);
+        }
         await this.modelLoader.init();
         this._reportInitProgress(0.38, 'Building the club...');
         
@@ -116,7 +119,7 @@ class VRClubLifecycle extends VRClubCore {
             log.warn('⚠️ Some models failed to load, using procedural fallbacks:', error);
         }).then(() => {
             // The street outside loads last and never blocks anything: if it fails the street door stays shut.
-            if (this._disposed || typeof this.createCityDistrict !== 'function') return;
+            if (this._disposed || this.venueId === 'gashouder' || typeof this.createCityDistrict !== 'function') return;
             return this.createCityDistrict();
         });
         
@@ -156,7 +159,7 @@ class VRClubLifecycle extends VRClubCore {
         this._setupXRSession(vrHelper);
         
         this._buildVenue();
-        if (window.VenueBranding?.requested()) {
+        if (this.venueId !== 'gashouder' && window.VenueBranding?.requested()) {
             this._venueBranding = new window.VenueBranding(this);
             const artworkReady = this._venueBranding.mount().catch(error => {
                 this._venueBranding.dispose();
@@ -377,7 +380,7 @@ class VRClubLifecycle extends VRClubCore {
 
     _isXRPointerTarget(mesh) {
         if (!mesh) return false;
-        if (mesh.metadata?.vrclubSeats || mesh.metadata?.vrclubDoor !== undefined || mesh.metadata?.vrclubRestroom ||
+        if (mesh.metadata?.vrclubSeats || mesh.metadata?.vrclubGashouderExperience || mesh.metadata?.vrclubDoor !== undefined || mesh.metadata?.vrclubRestroom ||
             mesh.metadata?.vrclubGuestAction || mesh.metadata?.vrclubSession) return true;
         for (let node = mesh; node; node = node.parent) {
             if (node === this._vrQuickMenuRoot) return true;
@@ -424,6 +427,10 @@ class VRClubLifecycle extends VRClubCore {
 
     /** Room, booth, speakers, LED wall, lasers, fixtures, haze, mirror ball and signage (after the floor and XR helper). */
     _buildVenue() {
+        if (this.venueId === 'gashouder') {
+            this.createGashouderVenue();
+            return;
+        }
         // Continue building club
         this.createWalls();
         this.createCollisionBoundaries(); // Add invisible collision walls
@@ -683,6 +690,18 @@ class VRClubLifecycle extends VRClubCore {
         if (vrHelper?.baseExperience) this._xrHeadHeight();
         if (vrHelper?.baseExperience) {
             vrHelper.baseExperience.onInitialXRPoseSetObservable.add(camera => {
+                if (this.venueId === 'gashouder') {
+                    this.standFromSeat(false);
+                    camera.position.set(window.GASHOUDER_VENUE.vrEntry.x, 0, window.GASHOUDER_VENUE.vrEntry.z);
+                    camera.rotationQuaternion.set(0, 1, 0, 0);
+                    camera.cameraDirection.set(0, 0, 0);
+                    camera.cameraRotation.set(0, 0);
+                    camera._deferredUpdated = false;
+                    this._walkLevel = 0;
+                    this._vrFallSpeed = 0;
+                    if (this.jumpState) this.jumpState.active = false;
+                    return;
+                }
                 const street = this._streetDoor?.open ? window.CityLayout : null;
                 this.standFromSeat(false);
                 // Babylon adds the first tracked eye height to this floor offset.
@@ -989,7 +1008,13 @@ class VRClubLifecycle extends VRClubCore {
         this._avatarSharing?.dispose();
         this._customAvatarBytes = null;
         if (this._disposed) return;
+        this._disposeGashouderLookahead?.();
         this._disposeLaserCanopy?.();
+        this.disposeGashouderExperience?.();
+        this._gashouderGPUCrowd?.dispose();
+        this._gashouderGPUCrowd = null;
+        this._laserSheetShadows?.dispose();
+        this._laserSheetShadows = null;
         this.liveInput?.dispose();
         this.lightingPresets?.dispose();
         this.avatarEditor?.dispose();
@@ -1041,6 +1066,10 @@ class VRClubLifecycle extends VRClubCore {
             clearTimeout(this._vrEntryTimer);
             this._vrEntryTimer = null;
         }
+        if (this._crowdSpawnTimer) {
+            clearTimeout(this._crowdSpawnTimer);
+            this._crowdSpawnTimer = null;
+        }
         // The context-lost handler schedules a page reload. A host that disposes the
         // club must not have its document navigated two seconds later.
         if (this._contextLostReloadTimer) {
@@ -1058,7 +1087,8 @@ class VRClubLifecycle extends VRClubCore {
         }
         // Per-frame observers registered against the scene during an XR session.
         if (this.scene && this.scene.onBeforeRenderObservable) {
-            for (const key of ['_jumpObserver', 'vrYLockObserver', '_xrPointerVisibilityObserver', '_walkSurfaceObserver']) {
+            for (const key of ['_jumpObserver', 'vrYLockObserver', '_xrPointerVisibilityObserver',
+                '_gashouderLedObserver', '_walkSurfaceObserver']) {
                 if (this[key]) {
                     try { this.scene.onBeforeRenderObservable.remove(this[key]); } catch (_) { /* ignore */ }
                     this[key] = null;
@@ -1112,9 +1142,11 @@ class VRClubLifecycle extends VRClubCore {
             this.audioElement.removeEventListener('waiting', this._onAudioWaiting);
             this.audioElement.removeEventListener('error', this._onAudioFault);
             this.audioElement.removeEventListener('playing', this._onAudioPlaying);
+            this.audioElement.removeEventListener('seeking', this._onAudioSeeking);
             this._onAudioWaiting = null;
             this._onAudioFault = null;
             this._onAudioPlaying = null;
+            this._onAudioSeeking = null;
         }
         if (this.audioElement) {
             try {

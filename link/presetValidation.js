@@ -12,6 +12,11 @@ class PresetValidator {
         ]).flat())
     });
 
+    static ROOF_DEFAULTS = Object.freeze({
+        gashouderRoofActive: true, gashouderRoofBrightness: 1,
+        gashouderRoofPattern: -1, gashouderRoofColorIndex: -1
+    });
+
     static CANOPY_DEFAULTS = Object.freeze({
         laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1
     });
@@ -27,6 +32,8 @@ class PresetValidator {
         spotBrightness: [0, 2],
         laserBrightness: [0, 2],
         ledWallBrightness: [0, 2], fogImmersion: [0, 1],
+        gashouderRoofActive: 'b', gashouderRoofBrightness: [0, 2],
+        gashouderRoofPattern: [-1, 4], gashouderRoofColorIndex: [-2, 8],
         ledWallSpeed: [0, 10], strobeSpeed: [0, 10], vjMaster: [0, 1], strobePatternIndex: [0, 31],
         currentColorIndex: [0, 2], colorLockActive: 'b',
         ledMulti: 'b', ledWallLevel: [0, 1], kickDepth: [0, 1], fogIntensity: [0, 2],
@@ -46,7 +53,9 @@ class PresetValidator {
         const schema = PresetValidator.MANUAL_FIXTURES;
         const preCanopySchema = { ...schema };
         for (const key of Object.keys(PresetValidator.CANOPY_DEFAULTS)) delete preCanopySchema[key];
-        const preBrightnessSchema = { ...preCanopySchema };
+        const preRoofSchema = { ...preCanopySchema };
+        for (const key of Object.keys(PresetValidator.ROOF_DEFAULTS)) delete preRoofSchema[key];
+        const preBrightnessSchema = { ...preRoofSchema };
         delete preBrightnessSchema.spotBrightness;
         delete preBrightnessSchema.laserBrightness;
         delete preBrightnessSchema.ledWallBrightness;
@@ -67,12 +76,13 @@ class PresetValidator {
             }
             const previous = exact(preset.fx, Object.keys(previousSchema));
             const preBrightness = exact(preset.fx, Object.keys(preBrightnessSchema));
+            const preRoof = exact(preset.fx, Object.keys(preRoofSchema));
             const preCanopy = exact(preset.fx, Object.keys(preCanopySchema));
             if (!exact(preset, ['name', 'fx', 'colour']) || typeof preset.name !== 'string'
                 || preset.name.trim() !== preset.name || !preset.name || preset.name.length > 32
                 || /[\p{C}\p{Zl}\p{Zp}]/u.test(preset.name)
-                || (!previous && !preBrightness && !preCanopy && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
-            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : preCanopy ? preCanopySchema : schema)) {
+                || (!previous && !preBrightness && !preRoof && !preCanopy && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
+            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : preRoof ? preRoofSchema : preCanopy ? preCanopySchema : schema)) {
                 const value = preset.fx[key];
                 if (spec === 'b' ? typeof value !== 'boolean' : typeof spec[0] === 'string' ? !spec.includes(value)
                     : !Number.isFinite(value) || value < spec[0] || value > spec[1]
@@ -87,7 +97,8 @@ class PresetValidator {
                 || !['match', 'analogous', 'complement', 'triad', 'follow'].includes(c.lh)
                 || !Number.isInteger(c.mbi) || c.mbi < 0 || c.mbi > 63) throw new Error('Invalid lighting palette');
             if (previous) preset.fx.fogBurstMode = 'auto';
-            if (previous || preBrightness || preCanopy) Object.assign(preset.fx, PresetValidator.CANOPY_DEFAULTS);
+            if (previous || preBrightness || preRoof) Object.assign(preset.fx, PresetValidator.ROOF_DEFAULTS);
+            if (previous || preBrightness || preRoof || preCanopy) Object.assign(preset.fx, PresetValidator.CANOPY_DEFAULTS);
             if (previous || preBrightness) {
                 preset.fx.spotBrightness = 1;
                 preset.fx.laserBrightness = 1;

@@ -7,7 +7,9 @@ class VRClubCrowd extends window.VRClubAvatars {
         // instantiating it per dancer. That gives every dancer its own skeleton and
         // animation group (so nobody moves in lockstep) off a single download and a
         // single set of geometry buffers and materials.
-        const crowdSize = Math.max(0, this.tierSettings.crowdSize | 0);
+        const crowdSize = Math.max(0, (this.venueId === 'gashouder'
+            ? this.getGashouderCrowdSize()
+            : this.tierSettings.crowdSize) | 0);
         const at = id => VRClubAudioCrowd.sourceIndex(id);
 
         // Hand-placed rather than randomised: the list is ordered so that the first
@@ -31,7 +33,11 @@ class VRClubCrowd extends window.VRClubAvatars {
             { x:  7.2, z: -13.6, src: at('m5'), height: 1.82, facing: -0.40 },
             { x: -0.6, z:  -6.4, src: at('m9'), height: 1.76, facing:  0.02 }
         ];
-        this._crowdSlots = crowdSlots;
+        if (this.venueId === 'gashouder') {
+            this._crowdSlots = this.gashouderCrowdSlots(at);
+        } else {
+            this._crowdSlots = crowdSlots;
+        }
 
         // Only the files the active tier shows are fetched and parsed: a balanced headset needs six dancers, not
         // seventeen characters. `undefined` in this list means "not requested yet", `null` means "failed to load".
@@ -57,12 +63,14 @@ class VRClubCrowd extends window.VRClubAvatars {
         // Stands on the 0.5 m riser in the 1 m gap between the LED wall (z=-20) and
         // the deck plinth (z=-19), facing the floor. Playback is dialled well down so
         // they read as working the decks rather than raving in the crowd. The local generic choice owns the look.
-        await this._applyDJ(this._initialDJId());
+        if (this.venueId !== 'gashouder' || window.GASHOUDER_PRESETS[this.getGashouderPreset()].stage) {
+            await this._applyDJ(this._initialDJId());
+        }
 
         // === THE BARTENDER ===
         // Behind the counter, washing the persistent service glass through AvatarRig so her hands can actually reach
         // the counter. She is not a guest slot (no tier removes her) and takes the bar's accent light like the stools.
-        const barCrew = containers[at('bartender')];
+        const barCrew = this.venueId === 'gashouder' ? null : containers[at('bartender')];
         if (barCrew) {
             let bartender = this._spawnWorkingBartender(barCrew);
             if (!bartender) {
@@ -95,6 +103,9 @@ class VRClubCrowd extends window.VRClubAvatars {
      * the DJ, +PI/2 faces +x. Every slot is well clear of the side walls, the truss legs and the DJ riser.
      */
     _guestSlots() {
+        if (this.venueId === 'gashouder') {
+            return this.gashouderGuestSlots(id => VRClubAudioCrowd.sourceIndex(id));
+        }
         const towardDJ = (x, z) => Math.atan2(-x, -18 - z);
         const at = id => VRClubAudioCrowd.sourceIndex(id);
         // The poses a guest can change into at runtime. Only the mingling guest walks; the people he stops at turn
@@ -135,17 +146,24 @@ class VRClubCrowd extends window.VRClubAvatars {
      * guests. A group the visitor has sent home is not fetched at all (see isPeopleVisible); turning it back on
      * tops up the missing files in the background.
      */
-    _requiredCrowdSources(crowdSize = this.isPeopleVisible('dancers') ? this.tierSettings.crowdSize : 0,
-        guestSize = this.isPeopleVisible('bystanders') ? this.tierSettings.guestSize : 0) {
+    _requiredCrowdSources(crowdSize = this.isPeopleVisible('dancers')
+        ? (this.venueId === 'gashouder' ? this.getGashouderCrowdSize() : this.tierSettings.crowdSize)
+        : 0,
+    guestSize = this.isPeopleVisible('bystanders')
+        ? (this.venueId === 'gashouder' ? this.getGashouderGuestSize() : this.tierSettings.guestSize)
+        : 0) {
+        const needsDefaultDancers = this.venueId === 'gashouder'
+            ? crowdSize > 0 && this.getCharacterStyle() !== 'diverse'
+            : this.getCharacterStyle() !== 'diverse';
         const localAvatarSource = VRClubAudioCrowd.sourceIndex(
             this.getLocalAvatarStyle() === 'male' ? 'dancerM' : 'dancerF'
         );
         const need = new Set(localAvatarSource >= 0 ? [localAvatarSource] : []);
-        if (this.getCharacterStyle() !== 'diverse') {
+        if (needsDefaultDancers) {
             need.add(VRClubAudioCrowd.sourceIndex('dancerF'));
             need.add(VRClubAudioCrowd.sourceIndex('dancerM'));
         }
-        if (this.isPeopleVisible('bystanders')) need.add(VRClubAudioCrowd.sourceIndex('bartender'));
+        if (this.venueId !== 'gashouder' && this.isPeopleVisible('bystanders')) need.add(VRClubAudioCrowd.sourceIndex('bartender'));
         (this._crowdSlots || []).slice(0, Math.max(0, crowdSize | 0)).forEach(slot => need.add(slot.src));
         this._guestSlots().slice(0, Math.max(0, guestSize | 0)).forEach(slot => need.add(slot.src));
         return [...need].filter(index => index >= 0);
@@ -198,32 +216,63 @@ class VRClubCrowd extends window.VRClubAvatars {
     }
 
     _spawnCrowdTo(target) {
+        if (this._crowdSpawnTimer) {
+            clearTimeout(this._crowdSpawnTimer);
+            this._crowdSpawnTimer = null;
+        }
         if (!this._crowdSlots || !this._crowdSourceContainers || !this._availableCrowdSources?.length) return;
+        if (this._characterStyles?.loading) return;
         const existing = new Set(this.npcAvatars
             .filter(npc => npc.name.startsWith('dancer'))
             .map(npc => npc.name));
         const limit = Math.min(Math.max(0, target | 0), this._crowdSlots.length);
+        const gradual = this.venueId === 'gashouder';
+        let extraSpawned = 0;
+        let moreReady = false;
 
-        this._crowdSlots.slice(0, limit).forEach((slot, index) => {
+        for (let index = 0; index < limit; index++) {
+            const slot = this._crowdSlots[index];
             const name = `dancer${index}`;
-            if (existing.has(name)) return;
+            if (existing.has(name)) continue;
             // `undefined` = this tier's top-up is still fetching the file (it spawns afterwards); `null` = it failed,
             // so any loaded character stands in rather than leaving a hole.
             const own = this._crowdSourceContainers[slot.src];
-            if (own === undefined) return;
+            if (own === undefined) continue;
             const source = own || this._availableCrowdSources[index % this._availableCrowdSources.length];
-            if (!source) return;
-            this._spawnAvatar(
-                source,
-                name,
-                new BABYLON.Vector3(slot.x, 0, slot.z),
-                Math.PI + slot.facing,
-                slot.height,
-                0.85 + (index % 5) * 0.07,
-                // All floor dancers use the CC0 repertoire.
-                { repertoire: VRClubAudioCrowd.DANCE_MOVES }
-            );
-        });
+            if (!source) continue;
+            if (gradual && index >= window.GASHOUDER_VENUE.crowdSources.length && extraSpawned >= 1) {
+                moreReady = true;
+                break;
+            }
+            let entry;
+            try {
+                entry = this._spawnAvatar(
+                    source,
+                    name,
+                    new BABYLON.Vector3(slot.x, 0, slot.z),
+                    Math.PI + slot.facing,
+                    slot.height,
+                    0.85 + (index % 5) * 0.07,
+                    { repertoire: VRClubAudioCrowd.DANCE_MOVES }
+                );
+            } catch (error) {
+                log.warn(`Could not create ${name}; crowd loading stopped.`, error);
+                this.showErrorMessage('A dancer could not be created. Reduce the count or try again.');
+                break;
+            }
+            if (entry === null) {
+                log.warn(`Could not create ${name}; crowd loading stopped.`);
+                this.showErrorMessage('A dancer could not be created. Reduce the count or try again.');
+                break;
+            }
+            if (gradual && index >= window.GASHOUDER_VENUE.crowdSources.length) extraSpawned++;
+        }
+        if (moreReady && !this._disposed) {
+            this._crowdSpawnTimer = setTimeout(() => {
+                this._crowdSpawnTimer = null;
+                if (!this._disposed) this._applyCrowdSize();
+            }, 100);
+        }
     }
 
     /**
@@ -274,7 +323,7 @@ class VRClubCrowd extends window.VRClubAvatars {
             shadows = this._contactShadows = {
                 mesh,
                 material,
-                buffer: new Float32Array(48 * 16),
+                buffer: new Float32Array((this.venueId === 'gashouder' ? 256 : 48) * 16),
                 entries: [],
                 quat: new BABYLON.Quaternion(),
                 scale: new BABYLON.Vector3(1, 1, 1),
@@ -495,11 +544,26 @@ class VRClubCrowd extends window.VRClubAvatars {
         // back on restores exactly the crowd this tier would have had.
         const dancersOn = this.isPeopleVisible('dancers');
         const bystandersOn = this.isPeopleVisible('bystanders');
-        const target = dancersOn ? Math.max(0, this.tierSettings.crowdSize | 0) : 0;
-        const guestTarget = bystandersOn ? Math.max(0, this.tierSettings.guestSize | 0) : 0;
+        const target = dancersOn ? Math.max(0, (this.venueId === 'gashouder'
+            ? this.getGashouderCrowdSize()
+            : this.tierSettings.crowdSize) | 0) : 0;
+        const guestTarget = bystandersOn ? Math.max(0, (this.venueId === 'gashouder'
+            ? this.getGashouderGuestSize()
+            : this.tierSettings.guestSize) | 0) : 0;
+        if (this.venueId === 'gashouder' && !this._characterStyles?.loading) {
+            for (let i = this.npcAvatars.length - 1; i >= 0; i--) {
+                const npc = this.npcAvatars[i];
+                if (!npc.name.startsWith('dancer')) continue;
+                const index = Number(npc.name.slice('dancer'.length));
+                if (index >= target) {
+                    this._disposeCharacterNPC(npc);
+                    this.npcAvatars.splice(i, 1);
+                }
+            }
+        }
         this._topUpCrowdSources();
         this._spawnCrowdTo(target);
-        this._spawnGuestsTo(guestTarget);
+        if (!(this.venueId === 'gashouder' && this._characterStyles?.loading)) this._spawnGuestsTo(guestTarget);
         this.npcAvatars.forEach(npc => {
             const isGuest = npc.name.startsWith('guest');
             const isDancer = npc.name.startsWith('dancer');
@@ -721,6 +785,10 @@ class VRClubCrowd extends window.VRClubAvatars {
 
     /** Play or pause a character's clips when its tier or district visibility changes. */
     static _setAnimating(npc, on) {
+        if (npc._gpuCrowd) {
+            for (const group of npc.animations || []) if (group.isPlaying) group.pause();
+            return;
+        }
         for (const group of npc.animations || []) {
             if (on) {
                 if (!group.isPlaying && group.restart) group.restart();
@@ -935,11 +1003,22 @@ class VRClubCrowd extends window.VRClubAvatars {
     /** Per frame: every Quaternius dancer on the floor does its move, on the beat. */
     _updateCrowdDance(dt, audioData) {
         if (!this.npcAvatars || typeof CrowdDance === 'undefined') return;
+        if (this.venueId === 'gashouder' && this.gashouderGPUCrowdEnabled && !this._gashouderGPUCrowd) {
+            this._gashouderGPUCrowd = new window.GashouderGPUCrowd(this);
+            const reason = window.GashouderGPUCrowd.unsupported(this.engine);
+            if (reason) this._gashouderGPUCrowd.fail(new Error(reason));
+        }
+        const gpu = this._gashouderGPUCrowd;
+        if (gpu) {
+            try { gpu.begin(); }
+            catch (error) { gpu.fail(error); }
+        }
         const choreographer = this._crowdDance || (this._crowdDance = new CrowdDance());
         const music = this._crowdMusic(audioData);
         this._minglerDanceMusic = music;
         this._crowdBeatPresent = music.beatPresent;
         const decision = this._crowdDecision || (this._crowdDecision = {});
+        const suspension = this.showDirector?.suspendedMotion?.(audioData?.hasAudio) || 0;
         // Starting a clip builds an animatable for every bone, so only a couple of dancers may change move in one frame; the
         // rest wait a frame or two (their choreographer state already holds the new move, and the next frame's phase check
         // finds the old clip out of step and makes the change). Without it a drop or a bar line started a dozen at once.
@@ -948,11 +1027,18 @@ class VRClubCrowd extends window.VRClubAvatars {
             const dance = npc.dance;
             if (!dance || !npc.root.isEnabled()) continue;
             if (!dance.state) dance.state = choreographer.createDancer([...dance.groups.keys()]);
-            choreographer.step(dance.state, music, VRClubAudioCrowd._loopFraction(dance.current), decision);
+            choreographer.step(dance.state, music, npc._gpuCrowd
+                ? npc._gpuCrowd.phase : VRClubAudioCrowd._loopFraction(dance.current), decision,
+                suspension > 0 && dance.current === dance.groups.get(dance.state.move) ? suspension : 0);
             let group = dance.current;
             const next = dance.groups.get(decision.move);
             // A dancer whose clip is not the move the choreographer holds is waiting for its turn to start it.
             const changing = !!next && next !== group;
+            if (npc._gpuCrowd) {
+                try { gpu.apply(npc, decision, changing); }
+                catch (error) { gpu.fail(error); }
+                continue;
+            }
             if (changing && starts <= 0) continue;
             if (decision.switched || decision.snap || changing) {
                 let frac = decision.frac;
@@ -980,6 +1066,36 @@ class VRClubCrowd extends window.VRClubAvatars {
         return dance.attentionSeed / 4294967296;
     }
 
+    _buildCrowdAttentionGrid() {
+        const grid = this._crowdAttentionGrid || (this._crowdAttentionGrid = new Map());
+        const keys = this._crowdAttentionGridKeys || (this._crowdAttentionGridKeys = []);
+        const pool = this._crowdAttentionGridPool || (this._crowdAttentionGridPool = []);
+        for (let i = 0; i < keys.length; i++) {
+            const bucket = grid.get(keys[i]);
+            if (bucket) pool.push(bucket);
+        }
+        grid.clear();
+        keys.length = 0;
+        const cellSize = 6;
+        this._crowdAttentionCellSize = cellSize;
+        for (let i = 0; i < this.npcAvatars.length; i++) {
+            const npc = this.npcAvatars[i];
+            if (!npc?.root || !npc.root.isEnabled()) continue;
+            npc._attentionIndex = i;
+            const cx = Math.floor(npc.root.position.x / cellSize) + 128;
+            const cz = Math.floor(npc.root.position.z / cellSize) + 128;
+            const key = cx * 256 + cz;
+            let bucket = grid.get(key);
+            if (!bucket) {
+                bucket = pool.pop() || [];
+                bucket.length = 0;
+                grid.set(key, bucket);
+                keys.push(key);
+            }
+            bucket.push(npc);
+        }
+    }
+
     /** Reconsider one dancer's gaze at 7.5 Hz; authored clips continue to own every joint. */
     _sampleCrowdAttention(npc, time, camPos) {
         const dance = npc.dance;
@@ -997,7 +1113,7 @@ class VRClubCrowd extends window.VRClubAvatars {
         }
 
         const here = npc.root.position;
-        let bestX = 0, bestZ = 0, best = 36;
+        let bestX = 0, bestZ = 0, best = 36, bestNpcIndex = -1;
         if (camPos) {
             const dx = camPos.x - here.x, dz = camPos.z - here.z;
             const d2 = dx * dx + dz * dz, score = d2 * 0.55;
@@ -1013,14 +1129,28 @@ class VRClubCrowd extends window.VRClubAvatars {
                 best = score; bestX = dj.home.x; bestZ = dj.home.z;
             }
         }
-        for (let i = 0; i < this.npcAvatars.length; i++) {
-            const other = this.npcAvatars[i];
-            if (other === npc || !other.root || !other.root.isEnabled()) continue;
-            const x = other.root.position.x, z = other.root.position.z;
-            const dx = x - here.x, dz = z - here.z;
-            const d2 = dx * dx + dz * dz;
-            if (d2 >= 0.36 && d2 <= 36 && d2 < best) {
-                best = d2; bestX = x; bestZ = z;
+        const grid = this._crowdAttentionGrid;
+        const cellSize = this._crowdAttentionCellSize || 6;
+        const cx = Math.floor(here.x / cellSize) + 128;
+        const cz = Math.floor(here.z / cellSize) + 128;
+        const useGrid = grid && this.npcAvatars.length > 48;
+        for (let cell = 0; cell < (useGrid ? 9 : 1); cell++) {
+            const candidates = useGrid
+                ? grid.get((cx + Math.floor(cell / 3) - 1) * 256 + cz + cell % 3 - 1)
+                : this.npcAvatars;
+            if (!candidates) continue;
+            for (let i = 0; i < candidates.length; i++) {
+                const other = candidates[i];
+                if (other === npc || !other.root || !other.root.isEnabled()) continue;
+                const x = other.root.position.x, z = other.root.position.z;
+                const dx = x - here.x, dz = z - here.z;
+                const d2 = dx * dx + dz * dz;
+                const index = useGrid ? other._attentionIndex : i;
+                if (d2 >= 0.36 && d2 <= 36 &&
+                    (d2 < best || (d2 === best && bestNpcIndex >= 0 && index < bestNpcIndex))) {
+                    best = d2; bestX = x; bestZ = z;
+                    bestNpcIndex = index;
+                }
             }
         }
         if (best >= 36) {
@@ -1060,6 +1190,16 @@ class VRClubCrowd extends window.VRClubAvatars {
         // XR. Every enabled character therefore keeps animating; tier and district visibility own explicit pausing.
         const cam = this.scene ? this.scene.activeCamera : null;
         const camPos = cam ? (cam.globalPosition || cam.position) : null;
+        if (this.npcAvatars.length > 48) {
+            let attentionDue = false;
+            for (let i = 0; i < this.npcAvatars.length; i++) {
+                if (this.npcAvatars[i]?.dance && time >= this.npcAvatars[i].dance.nextAttention) {
+                    attentionDue = true;
+                    break;
+                }
+            }
+            if (attentionDue) this._buildCrowdAttentionGrid();
+        }
 
         for (let i = 0; i < this.npcAvatars.length; i++) {
             const npc = this.npcAvatars[i];

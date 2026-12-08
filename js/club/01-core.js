@@ -59,9 +59,57 @@ window.CLUB_POSITIONS = CLUB_POSITIONS;
 
 class VRClubCore {
     constructor() {
-        this.venueId = 'nocturne';
-        this.roomBounds = ROOM_BOUNDS;
-        this.roomInterior = ROOM_INTERIOR;
+        const params = new URLSearchParams(window.location.search);
+        const venueSelect = document.getElementById('venueSelect');
+        const presetSelect = document.getElementById('gashouderPresetSelect');
+        const requestedVenue = params.get('venue');
+        this.gashouderDemo = VRClubCore.isGashouderDemoRequested(window.location.search);
+        this.venueId = this.gashouderDemo ? 'gashouder' : venueSelect
+            ? venueSelect.value === 'gashouder' ? 'gashouder' : 'nocturne'
+            : ['nocturne', 'gashouder'].includes(requestedVenue) ? requestedVenue : 'nocturne';
+        this.gashouderPreset = this.gashouderDemo ? 'techno' : presetSelect?.value || params.get('preset') || 'techno';
+        if (venueSelect) venueSelect.value = this.venueId;
+        if (presetSelect && window.GASHOUDER_PRESETS?.[this.gashouderPreset]) {
+            presetSelect.value = this.gashouderPreset;
+        }
+        this.venueConfig = this.venueId === 'gashouder' ? window.GASHOUDER_VENUE : null;
+        this.gashouderCrowdOverride = null;
+        this.gashouderGPUCrowdEnabled = false;
+        if (this.venueConfig) {
+            try {
+                this.gashouderGPUCrowdEnabled = localStorage.getItem('vrclub.gashouderGPUCrowd') === '1';
+                const savedCrowdCount = localStorage.getItem('vrclub.gashouderCrowdCount');
+                if (savedCrowdCount !== null) {
+                    const count = Number(savedCrowdCount);
+                    if (Number.isInteger(count) && count >= 0 && count <= this.venueConfig.maxDancers) {
+                        this.gashouderCrowdOverride = count;
+                    } else {
+                        console.warn('Ignoring an invalid saved Gashouder dancer count.');
+                    }
+                }
+            } catch (error) {
+                console.warn('Could not read the saved Gashouder dancer count.', error);
+            }
+            if (this.gashouderDemo) this.gashouderCrowdOverride = this.venueConfig.maxDancers;
+        }
+        const radius = this.venueConfig?.dimensions.innerRadius;
+        this.roomBounds = this.venueConfig
+            ? {
+                x: { min: -radius, max: radius, width: radius * 2 },
+                y: { min: 0, max: this.venueConfig.dimensions.centreHeight, height: this.venueConfig.dimensions.centreHeight },
+                z: { min: -radius, max: radius, depth: radius * 2 }
+            }
+            : ROOM_BOUNDS;
+        this.roomInterior = this.venueConfig
+            ? {
+                x: { min: -radius, max: radius },
+                y: { min: 0, max: this.venueConfig.dimensions.centreHeight },
+                z: { min: -radius, max: radius },
+                entrance: { halfWidth: 1.5, height: 4 },
+                columns: { z: [], halfWidth: 0.3, faceX: radius },
+                restroomDoor: { z0: Infinity, z1: Infinity, height: 0, frame: 0 }
+            }
+            : ROOM_INTERIOR;
         this.canvas = document.getElementById('canvas');
         this._renderExperiments = {
             precision: VRClubCore.readRenderExperiment('precision'),
@@ -357,6 +405,13 @@ class VRClubCore {
         this.vrSeatedMode = VRClubCore.resolveSeatedMode();
         // Opt-in: lower the graphics tier (this session only) when frames keep missing the budget. See js/frameStats.js.
         this.autoQuality = VRClubCore.resolveAutoQuality();
+        if (!this.autoQuality && this.venueId === 'gashouder' && this.isQuestBrowser) {
+            try {
+                if (localStorage.getItem('vrclub.autoQuality') === null) this.autoQuality = true;
+            } catch (_) {
+                this.autoQuality = true;
+            }
+        }
         this.playerEyeHeight = VRClubCore.resolvePlayerEyeHeight();
         // === WHO IS IN THE CLUB ===
         // Each group of characters can be sent home: the dancers on the floor, the bystanders (the guests at the
@@ -364,6 +419,7 @@ class VRClubCore {
         // like Safe Mode: it is never a host-owned control, and _applyCrowdSize reads it so a quality-tier change
         // cannot bring anyone back. Persisted as the list of HIDDEN groups, so a new visitor gets the full club.
         this.peopleVisibility = VRClubCore.resolvePeopleVisibility();
+        if (this.gashouderDemo) this.peopleVisibility.dancers = true;
 
         this._xrControllers = [];        // Tracked controllers (body arms, pointer selection)
 
@@ -528,9 +584,15 @@ class VRClubCore {
             up: BABYLON.Vector3.Up(),
             down: BABYLON.Vector3.Down(),
             gravity: new BABYLON.Vector3(0, -9.81, 0),
-            danceFloor: new BABYLON.Vector3(0, 0, -12),
-            djBooth: new BABYLON.Vector3(CLUB_POSITIONS.djBooth.x, CLUB_POSITIONS.djBooth.y, CLUB_POSITIONS.djBooth.z),
-            mirrorBall: new BABYLON.Vector3(0, 6.5, -12)
+            danceFloor: this.venueConfig
+                ? new BABYLON.Vector3(0, 0, -2)
+                : new BABYLON.Vector3(0, 0, -12),
+            djBooth: this.venueConfig
+                ? new BABYLON.Vector3(this.venueConfig.stage.x, this.venueConfig.stage.height, this.venueConfig.stage.consoleZ - 0.78)
+                : new BABYLON.Vector3(CLUB_POSITIONS.djBooth.x, CLUB_POSITIONS.djBooth.y, CLUB_POSITIONS.djBooth.z),
+            mirrorBall: this.venueConfig
+                ? new BABYLON.Vector3(0, this.venueConfig.rig.mountY - 1.5, 0)
+                : new BABYLON.Vector3(0, 6.5, -12)
         };
         
         // Initialize spotlight color list - reference cached colors to avoid duplicates
@@ -583,6 +645,11 @@ class VRClubCore {
         this.laserSheetSpeed = 1;
         this.laserSheetBrightness = 1;
         this.fogImmersion = 0;
+        this.gashouderCeilingMode = -1; // -1 = follow LED wall pattern; 0..4 = architectural ceiling choreography
+        this.gashouderRoofActive = true;
+        this.gashouderRoofBrightness = 1;
+        this.gashouderRoofPattern = -1;
+        this.gashouderRoofColorIndex = -1;
         this.laserCanopyActive = false; // Stage-mounted multi-fan laser canopy
         this.laserCanopyColorIndex = -1; // -1 = follow laser colour; -2 = dual bank harmony; 0..8 = palette colour
         this.laserCanopyPattern = -1; // -1 = follow show; 0..5 = explicit canopy choreography
@@ -746,12 +813,17 @@ class VRClubCore {
             // The XR layer's own `antialias` does not reach this pipeline's offscreen target, so
             // MSAA is set here (see vrSettings.vr.msaaSamples); FXAA then cleans up shader aliasing
             // on the thin rails and truss tubes that MSAA does not reach.
+            const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
             this.renderPipeline.fxaaEnabled = vr.fxaaEnabled;
             this.renderPipeline.bloomEnabled = true; // KEEP bloom - essential for light glow in dark club
             this.renderPipeline.bloomWeight = vr.bloomWeight; // Subtle bloom
             this.renderPipeline.bloomThreshold = vr.bloomThreshold;
-            this.renderPipeline.bloomKernel = this.tierSettings.vrBloomKernel;
-            this.renderPipeline.bloomScale = vr.bloomScale;
+            this.renderPipeline.bloomKernel = gashouderQuest
+                ? Math.min(32, this.tierSettings.vrBloomKernel)
+                : this.tierSettings.vrBloomKernel;
+            this.renderPipeline.bloomScale = gashouderQuest
+                ? Math.min(0.25, vr.bloomScale)
+                : vr.bloomScale;
             this.renderPipeline.samples = VRClubCore.resolveVRMsaaSamples(
                 this.tierSettings.vrMsaaSamples || vr.msaaSamples,
                 this.engine.getCaps().maxMSAASamples,
@@ -896,7 +968,9 @@ class VRClubCore {
 
             const session = this.vrHelper?.baseExperience?.sessionManager?.session;
             if (session && 'updateRenderState' in session) {
-                const targetFoveation = this.tierSettings.vrFoveation;
+                const targetFoveation = (this.venueId === 'gashouder' && this.isQuestBrowser)
+                    ? Math.max(0.85, this.tierSettings.vrFoveation)
+                    : this.tierSettings.vrFoveation;
                 // Check if XR layer supports foveated rendering
                 const xrLayer = session.renderState.baseLayer;
                 if (xrLayer && 'fixedFoveation' in xrLayer) {
@@ -911,6 +985,12 @@ class VRClubCore {
             }
         } catch (err) {
             log.warn('Could not enable Fixed Foveated Rendering:', err);
+        }
+        try { this._syncGashouderExperienceCamera?.(xrCamera); }
+        catch (error) {
+            log.warn('Could not continue the personal effect in VR:', error);
+            this.stopGashouderExperience?.();
+            this.showErrorMessage('The simulated effect stopped because VR could not display it.');
         }
     }
     
@@ -1051,6 +1131,12 @@ class VRClubCore {
         this.scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
         this.scene.fogDensity = desktop.fogDensity;
         log.info('🌫️ Restored scene fog and particle rates for desktop');
+        try { this._syncGashouderExperienceCamera?.(this.camera); }
+        catch (error) {
+            log.warn('Could not continue the personal effect on desktop:', error);
+            this.stopGashouderExperience?.();
+            this.showErrorMessage('The simulated effect stopped because the screen could not display it.');
+        }
     }
 
     /**
@@ -1143,6 +1229,9 @@ class VRClubCore {
         if (this.floorMesh) this.floorMesh.receiveShadows = !!this.tierSettings.floorShadows;
         this._rebuildFloorReflectionProbe();
         this._applyCrowdSize();
+        if (this.venueId === 'gashouder' && typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('gashoudercrowdchange'));
+        }
 
         // Re-run the active target's settings so the quality change is visible immediately.
         if (this.isInVRMode) {
@@ -1164,8 +1253,10 @@ class VRClubCore {
     _applyVRQualityTier() {
         const tier = this.tierSettings;
         const vr = this.vrSettings.vr;
+        const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
         if (this.renderPipeline) {
-            this.renderPipeline.bloomKernel = tier.vrBloomKernel;
+            this.renderPipeline.bloomKernel = gashouderQuest ? Math.min(32, tier.vrBloomKernel) : tier.vrBloomKernel;
+            this.renderPipeline.bloomScale = gashouderQuest ? Math.min(0.25, vr.bloomScale) : vr.bloomScale;
             this.renderPipeline.samples = VRClubCore.resolveVRMsaaSamples(
                 tier.vrMsaaSamples || vr.msaaSamples,
                 this.engine.getCaps().maxMSAASamples,
@@ -1176,11 +1267,12 @@ class VRClubCore {
         if (this.dustMotes) this.dustMotes.emitRate = tier.vrDustEmitRate;
 
         const session = this.vrHelper?.baseExperience?.sessionManager?.session;
+        const targetFoveation = gashouderQuest ? Math.max(0.85, tier.vrFoveation) : tier.vrFoveation;
         const xrLayer = session?.renderState?.baseLayer;
-        if (xrLayer && 'fixedFoveation' in xrLayer) xrLayer.fixedFoveation = tier.vrFoveation;
+        if (xrLayer && 'fixedFoveation' in xrLayer) xrLayer.fixedFoveation = targetFoveation;
         if (Array.isArray(session?.renderState?.layers)) {
             for (const layer of session.renderState.layers) {
-                if (layer && 'fixedFoveation' in layer) layer.fixedFoveation = tier.vrFoveation;
+                if (layer && 'fixedFoveation' in layer) layer.fixedFoveation = targetFoveation;
             }
         }
     }
@@ -1377,7 +1469,11 @@ class VRClubCore {
         const run = async () => {
             if (this._xrSession() !== session) return false;
             const saved = VRClubCore.readVRRefreshRate();
-            const wanted = saved != null && this.vrSupportedRefreshRates().includes(saved) ? saved : this._vrBaseRefreshRate;
+            const defaultAutoRate = this.venueId === 'gashouder' && this.isQuestBrowser &&
+                this.vrSupportedRefreshRates().includes(72)
+                ? 72
+                : this._vrBaseRefreshRate;
+            const wanted = saved != null && this.vrSupportedRefreshRates().includes(saved) ? saved : defaultAutoRate;
             if (!Number.isFinite(wanted)) return false;
             if (this.currentVRRefreshRate() !== wanted) {
                 try {
@@ -1630,6 +1726,12 @@ class VRClubCore {
             const range = window.PlayerHeight;
             return Number.isFinite(value) && range && value >= range.MIN_EYE && value <= range.MAX_EYE ? value : null;
         } catch (_) { return null; }
+    }
+
+    static isGashouderDemoRequested(search = window.location.search) {
+        const params = new URLSearchParams(search);
+        return params.get('demo') === 'gashouder' && !params.has('room') && !params.has('event') &&
+            params.get('immersive') !== '1';
     }
 
     /** The groups of characters a visitor can send home, in the order the two control surfaces list them. */

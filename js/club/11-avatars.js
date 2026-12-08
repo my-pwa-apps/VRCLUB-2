@@ -130,6 +130,7 @@ class VRClubAvatars extends window.VRClubAudio {
         // doNotInstantiate: these are skinned meshes, so each dancer needs its own
         // skeleton and animation group to move independently. cloneMaterials stays
         // false so the whole crowd still shares one set of materials and textures.
+        // Gashouder's optional background GPU batches take over only after this ordinary actor is ready.
         const entry = container.instantiateModelsToScene(
             nodeName => `${name}_${nodeName}`,
             false,
@@ -177,6 +178,9 @@ class VRClubAvatars extends window.VRClubAudio {
         });
         if (container.character || container.characterSourceId) {
             window.AvatarDetails.applyNPC(meshes, container.character, this.materialFactory, name, container.characterSourceId);
+        }
+        if (this.gashouderLighting) {
+            for (const mesh of meshes) this._attachLaserSheetSurface(mesh.material);
         }
         if (typeof AvatarRig !== 'undefined' && AvatarRig.enableFrustumCulling) {
             AvatarRig.enableFrustumCulling(root, meshes);
@@ -470,6 +474,7 @@ class VRClubAvatars extends window.VRClubAudio {
 
     /** Local DJ preference, independent of music and the room host. */
     _initialDJId() {
+        if (this.gashouderDemo) return 'male';
         try {
             const saved = localStorage.getItem('vrclub.questDJ');
             if (saved === 'personal' && this.hasCustomAvatarGlb()) return 'personal';
@@ -596,6 +601,8 @@ class VRClubAvatars extends window.VRClubAudio {
     }
 
     async _applyDJ(id) {
+        if (this.venueId === 'gashouder'
+            && !window.GASHOUDER_PRESETS[this.getGashouderPreset()].stage) return false;
         const style = this.getCharacterStyle();
         const look = id === 'personal' ? { height: 1.7 / 0.93, personal: true } : this._characterDJLook(id, style);
         if (!look) return false;
@@ -630,8 +637,12 @@ class VRClubAvatars extends window.VRClubAudio {
             this._djRig = null;
             this._djPerformer = null;
         }
+        const desk = this.venueId === 'gashouder' ? this._djDesk() : null;
+        const fallbackPosition = desk
+            ? new BABYLON.Vector3(desk.cx, desk.groundY, desk.near - 0.18)
+            : new BABYLON.Vector3(0, 0.5, -19.4);
         this._djEntry = personalEntry || this._spawnPerformingDJ(container, look)
-            || this._spawnAvatar(container, 'djPerformer', new BABYLON.Vector3(0, 0.5, -19.4), 0, look.height, 0.55, { clip: 'Idle_Loop' });
+            || this._spawnAvatar(container, 'djPerformer', fallbackPosition, 0, look.height, 0.55, { clip: 'Idle_Loop' });
         this._djId = id;
         this._djCharacterStyle = style;
         if (this.performingAsDJ) this._applyDJVisibility();
@@ -997,6 +1008,32 @@ class VRClubAvatars extends window.VRClubAudio {
 
     /** The controller on the DJ table, measured from the scene, with the numbers it had when this was written as fallback. */
     _djDesk() {
+        if (this.venueId === 'gashouder') {
+            const stage = window.GASHOUDER_VENUE.stage;
+            const tableBackZ = stage.consoleZ - 0.6; // rear edge of gashouderDJTable (-19.8)
+            const mesh = this.scene && this.scene.getMeshByName && this.scene.getMeshByName('console_final');
+            if (mesh && mesh.isEnabled()) {
+                mesh.computeWorldMatrix(true);
+                const box = mesh.getBoundingInfo().boundingBox;
+                return {
+                    cx: (box.minimumWorld.x + box.maximumWorld.x) / 2,
+                    // Never stand forward of the table's rear edge + margin, so legs stay completely clear of the table!
+                    near: Math.min(box.minimumWorld.z, tableBackZ - 0.08),
+                    far: box.maximumWorld.z,
+                    top: box.maximumWorld.y,
+                    halfWidth: (box.maximumWorld.x - box.minimumWorld.x) / 2,
+                    groundY: stage.height
+                };
+            }
+            return {
+                cx: stage.x,
+                near: tableBackZ - 0.08,
+                far: stage.consoleZ - 0.01,
+                top: stage.consoleTop + 0.12,
+                halfWidth: 0.51,
+                groundY: stage.height
+            };
+        }
         const mesh = this.scene && this.scene.getMeshByName && this.scene.getMeshByName('console_final');
         if (mesh && mesh.isEnabled()) {
             mesh.computeWorldMatrix(true);
@@ -1004,11 +1041,10 @@ class VRClubAvatars extends window.VRClubAudio {
             return {
                 cx: (box.minimumWorld.x + box.maximumWorld.x) / 2,
                 near: box.minimumWorld.z, far: box.maximumWorld.z,
-                top: box.maximumWorld.y, halfWidth: (box.maximumWorld.x - box.minimumWorld.x) / 2,
-                groundY: 0.5
+                top: box.maximumWorld.y, halfWidth: (box.maximumWorld.x - box.minimumWorld.x) / 2
             };
         }
-        return { cx: 0, near: -18.89, far: -18.35, top: 1.54, halfWidth: 0.51, groundY: 0.5 };
+        return { cx: 0, near: -18.89, far: -18.35, top: 1.54, halfWidth: 0.51 };
     }
 
     /** @returns {{dispose: function}|null} the DJ, or null when the rig cannot drive this file */
@@ -1022,7 +1058,7 @@ class VRClubAvatars extends window.VRClubAudio {
         rig.root.name = 'djPerformer';
         const desk = this._djDesk();
         // Stand 0.18 m behind the near edge so the arms can reach the controls while the hips stay behind the table.
-        // The riser's top is 0.5 m; the old idle DJ stood too far back to reach the controls.
+        // The venue supplies the standing surface height; the old idle DJ stood too far back to reach the controls.
         const groundY = desk.groundY ?? 0.5;
         const performer = new DJPerformer({ x: desk.cx, z: desk.near - 0.18, groundY, eyeHeight, desk });
         rig.update(1 / 60, performer.update(1 / 60, { hasAudio: false }));
@@ -1052,11 +1088,11 @@ class VRClubAvatars extends window.VRClubAudio {
         const vj = this.vjDirector, show = this.showDirector;
         const fallback = this._unanalysedDanceMusic();
         music.bpm = (vj && vj.bpm) || 120;
+        const now = performance.now();
         if (this._audioKind === 'soundcloud') {
             this._djAudioUntil = 0;
             music.hasAudio = !!fallback;
         } else {
-            const now = performance.now();
             const audible = !!(audioData && audioData.hasAudio);
             if (audible) this._djAudioUntil = now + Math.max(1000, 2 * 60000 / music.bpm);
             music.hasAudio = audible || now < (this._djAudioUntil || 0);
@@ -1068,20 +1104,26 @@ class VRClubAvatars extends window.VRClubAudio {
         const localPresence = Number.isFinite(this._localPaPresence) ? this._localPaPresence : 1;
         music.energy = (audioData && typeof audioData.energy === 'number' ? audioData.energy
             : (show && Number.isFinite(show._energy) ? Math.min(1, show._energy / 0.45) : 0.5)) * localPresence;
-        // A drop: the show's release set-piece starting, or it entering IGNITION.
-        let drop = false;
+        // Gashouder consumes the show's accepted return, never a separate loudness forecast.
+        let showDrop = false;
         if (show) {
             const piece = show._setPiece ? show._setPiece.title : null;
             if (piece !== this._djLastSetPiece) {
-                if (show._setPiece === show.setPieces.release) drop = true;
+                if (show._setPiece === show.setPieces.release) showDrop = true;
                 this._djLastSetPiece = piece;
             }
             if (show._movementName !== this._djLastMovement) {
-                if (show._movementName === 'ignition' && this._djLastMovement !== null) drop = true;
+                if (show._movementName === 'ignition' && this._djLastMovement !== null) showDrop = true;
                 this._djLastMovement = show._movementName;
             }
         }
-        music.drop = drop;
+        const transition = show?.musicTransition;
+        const newReturn = transition && transition.serial !== this._djTransitionSerial;
+        music.drop = this.venueId === 'gashouder'
+            ? !!(music.hasAudio && newReturn && transition.confirmed && transition.strength >= 0.75 &&
+                now - transition.at <= Math.max(250, 60000 / music.bpm))
+            : showDrop;
+        if (transition) this._djTransitionSerial = transition.serial;
         if (this._audioKind === 'soundcloud') {
             music.drop = false;
             if (fallback) {
@@ -1176,7 +1218,14 @@ class VRClubAvatars extends window.VRClubAudio {
     }
 
     _showPerformingDJView() {
-        if (this.performingAsDJ && !this.isInVRMode && this.camera) this.moveCameraToPreset('djBooth');
+        if (!this.performingAsDJ || this.isInVRMode || !this.camera) return;
+        this.moveCameraToPreset('djBooth');
+        if (this.venueId === 'gashouder' && this._selfDJPose) {
+            const pose = this._selfDJPose;
+            this.camera.position.set(pose.x, pose.groundY + this._shownBodyEye(), pose.z);
+            this.camera.setTarget(new BABYLON.Vector3(pose.x, 2.7, -12));
+            this._walkLevel = pose.groundY;
+        }
     }
 
     _playerCamera() {

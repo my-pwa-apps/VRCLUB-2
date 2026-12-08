@@ -370,6 +370,22 @@ class VJDirector {
     /** A rise has to reach this share of the accepted kicks' to be a kick. */
     static get KICK_REF_SHARE() { return 0.45; }
 
+    /** The same onset test on a source-time clock, without lights, synthetic beats or palette state. */
+    static createKickPreview(bpm) {
+        return Object.assign(Object.create(VJDirector.prototype), {
+            bpm: bpm || 128, realOnsetCount: 0, lastRealOnsetAt: -Infinity,
+            _refractoryUntil: 0, _iois: [],
+            _registerBeat(now) {
+                if (Number.isFinite(this.lastRealOnsetAt)) {
+                    this._iois.push(now - this.lastRealOnsetAt);
+                    if (this._iois.length > 6) this._iois.shift();
+                }
+                this.lastRealOnsetAt = now;
+                this.realOnsetCount++;
+            }
+        });
+    }
+
     // -------------------------------------------------------------------------
     // WHAT REPEATS: onset envelopes of the kick band and of the rest of the rhythm (everything above the bass: snare,
     // claps, hats, synth stabs and arpeggios), one value per 1/60 s of audio, and their autocorrelation.

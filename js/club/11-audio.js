@@ -13,10 +13,22 @@ const _paZoneScratch = { cover: 0, onDeck: 0, shelf: 0 };
  * Height acoustics for one ear. Missing layouts (unit stubs, an old page) leave every term at 0,
  * which is exactly the old x/z listener. The scratch object is reused every frame.
  */
-function _paListenerZones(x, y, z) {
+function _paListenerZones(x, y, z, venueId) {
     _paZoneScratch.cover = 0;
     _paZoneScratch.onDeck = 0;
     _paZoneScratch.shelf = 0;
+    if (venueId === 'gashouder') {
+        // Under the 1.8 m event stage the open-fronted steel deck is between the listener and the flown PA. The
+        // front is open, so this is a partial cover (an estimate, never measured), eased in over 1.5 m inside the edge.
+        const stage = typeof window !== 'undefined' && window.GASHOUDER_VENUE && window.GASHOUDER_VENUE.stage;
+        if (stage && y < stage.height - 0.05) {
+            const inside = Math.min(
+                stage.width / 2 - Math.abs(x - stage.x),
+                stage.depth / 2 - Math.abs(z - stage.z));
+            if (inside > 0) _paZoneScratch.cover = 0.6 * Math.min(1, inside / 1.5);
+        }
+        return _paZoneScratch;
+    }
     const mezz = typeof window !== 'undefined' ? window.MezzanineLayout : null;
     if (mezz && mezz.paZones) mezz.paZones(x, y, z, _paZoneScratch);
     const bar = typeof window !== 'undefined' && window.VenueLayout && window.VenueLayout.bar;
@@ -30,6 +42,16 @@ function _paListenerZones(x, y, z) {
 
 
 class VRClubAudio extends VRClubUI {
+
+    static GASHOUDER_LOOKAHEAD_KEY = 'vrclub.gashouderShowLookahead';
+    static GASHOUDER_LOOKAHEAD_SECONDS = 60;
+    static GASHOUDER_LOOKAHEAD_WINDOW_SECONDS = 16;
+    static GASHOUDER_LOOKAHEAD_MAX_AHEAD_SECONDS = 180;
+    static GASHOUDER_LOOKAHEAD_RESUME_AHEAD_SECONDS = 145;
+    static GASHOUDER_LOOKAHEAD_RATE = 4;
+    static GASHOUDER_LOOKAHEAD_SAMPLE_MS = 100;
+    static GASHOUDER_LOOKAHEAD_HISTORY_SECONDS = 240;
+    static GASHOUDER_LOOKAHEAD_FFT = 32768;
 
     /** How the music stream reaches the listener: the full room, the room without its delays and echoes, or the stream itself. */
     static SOUND_MODES = Object.freeze(['realistic', 'comfortable', 'stream']);
@@ -143,17 +165,23 @@ class VRClubAudio extends VRClubUI {
             // flown from the truss, coupled with physical sub-bass in the room
             // and distance-dependent air absorption.
             try {
+                const paPositions = this.venueId === 'gashouder'
+                    ? {
+                        left: { x: -10, y: window.GASHOUDER_VENUE.rig.centreY, z: -11.85 },
+                        right: { x: 10, y: window.GASHOUDER_VENUE.rig.centreY, z: -11.85 }
+                    }
+                    : CLUB_POSITIONS.paSpeakers;
                 // 1. Left Flown PA Speaker Panner
                 this.pannerLeft = this.audioContext.createPanner();
                 this.pannerLeft.panningModel = 'HRTF';
                 this.pannerLeft.distanceModel = 'inverse';
                 this.pannerLeft.refDistance = 4;
-                this.pannerLeft.maxDistance = 45;
+                this.pannerLeft.maxDistance = this.venueId === 'gashouder' ? 60 : 45;
                 this.pannerLeft.rolloffFactor = 0.65;
                 this.pannerLeft.coneInnerAngle = 120;
                 this.pannerLeft.coneOuterAngle = 240;
                 this.pannerLeft.coneOuterGain = 0.35;
-                AudioUtils.setPannerPosition(this.pannerLeft, CLUB_POSITIONS.paSpeakers.left.x, CLUB_POSITIONS.paSpeakers.left.y, CLUB_POSITIONS.paSpeakers.left.z);
+                AudioUtils.setPannerPosition(this.pannerLeft, paPositions.left.x, paPositions.left.y, paPositions.left.z);
                 AudioUtils.setPannerOrientation(this.pannerLeft, 0.2, -0.5, 1.0);
 
                 // 2. Right Flown PA Speaker Panner
@@ -161,23 +189,51 @@ class VRClubAudio extends VRClubUI {
                 this.pannerRight.panningModel = 'HRTF';
                 this.pannerRight.distanceModel = 'inverse';
                 this.pannerRight.refDistance = 4;
-                this.pannerRight.maxDistance = 45;
+                this.pannerRight.maxDistance = this.venueId === 'gashouder' ? 60 : 45;
                 this.pannerRight.rolloffFactor = 0.65;
                 this.pannerRight.coneInnerAngle = 120;
                 this.pannerRight.coneOuterAngle = 240;
                 this.pannerRight.coneOuterGain = 0.35;
-                AudioUtils.setPannerPosition(this.pannerRight, CLUB_POSITIONS.paSpeakers.right.x, CLUB_POSITIONS.paSpeakers.right.y, CLUB_POSITIONS.paSpeakers.right.z);
+                AudioUtils.setPannerPosition(this.pannerRight, paPositions.right.x, paPositions.right.y, paPositions.right.z);
                 AudioUtils.setPannerOrientation(this.pannerRight, -0.2, -0.5, 1.0);
 
-                // 2a. Propagation delay per PA stack. Web Audio's panner applies level and direction but no travel
-                // time, so each stack gets a delay (updated per frame in _updateRoomPropagation) holding its arrival
+                // 2a. Rear Arena PA Ring (Gashouder): flown on the opposite (+Z) side of the 15.5m circular truss,
+                // aimed inward/downward (-Z) across the rear and central floor for 360° arena sound coverage.
+                if (this.venueId === 'gashouder') {
+                    const rearY = window.GASHOUDER_VENUE.rig.centreY;
+                    const makeRearPanner = (x, z, toeX) => {
+                        const p = this.audioContext.createPanner();
+                        p.panningModel = 'HRTF';
+                        p.distanceModel = 'inverse';
+                        p.refDistance = 4.5;
+                        p.maxDistance = 60;
+                        p.rolloffFactor = 0.6;
+                        p.coneInnerAngle = 150;
+                        p.coneOuterAngle = 290;
+                        p.coneOuterGain = 0.52;
+                        AudioUtils.setPannerPosition(p, x, rearY, z);
+                        // Aim inward (-Z) and downward (-Y) toward the dancefloor & rear perimeter
+                        AudioUtils.setPannerOrientation(p, toeX, -0.5, -0.86);
+                        return p;
+                    };
+                    this.rearDelayNode = this.audioContext.createDelay(0.15);
+                    this.rearDelayNode.delayTime.value = 0.028; // Tight Haas alignment for seamless 360° arena blend
+                    this.rearDelayGain = this.audioContext.createGain();
+                    this.rearDelayGain.gain.value = 0.92;
+                    this.pannerRearLeft = makeRearPanner(-10, 11.85, 0.35);
+                    this.pannerRearRight = makeRearPanner(10, 11.85, -0.35);
+                }
+
+                // 2a'. Propagation delay per PA stack. Web Audio's panner applies level and direction but no travel
+                // time, so each stack gets a delay (updated per frame in _updatePropagation) holding its arrival
                 // time relative to the nearest stack. Absent in stubs lacking createDelay or RoomAcoustics.
-                this._buildPaStackDelays(CLUB_POSITIONS.paSpeakers);
+                this._buildPaStackDelays(paPositions);
                 // 2b. Nearfield DJ Booth Studio Monitors (Yamaha HS8 pair behind the mixer, aimed at the DJ)
-                // The main PA arrays sit at z = -16 aimed out at the dance floor (+z), so a DJ at z = -19.2 is behind
-                // their cones. Nearfield monitors at (-0.62, 1.62, -18.22) and (+0.62, 1.62, -18.22) aimed at the
-                // booth operator (-z, inward) provide tight, crisp direct sound on the riser and roll off outside it.
-                const monLayout = (typeof window !== 'undefined' && window.VenueLayout && window.VenueLayout.monitors) || {
+                // The main PA arrays sit out on the truss aimed at the dance floor (+z), so a DJ on the booth riser
+                // is behind their cones. Nearfield monitors aimed back at the operator (-z, inward) provide tight,
+                // punchy direct sound on stage and roll off cleanly outside the booth.
+                const isGashouderAudio = this.venueId === 'gashouder';
+                const monLayout = this._djMonitorLayout?.() || (typeof window !== 'undefined' && window.VenueLayout && window.VenueLayout.monitors) || {
                     tableY: 1.42, height: 0.3,
                     left: { x: -0.72, z: -18.22, yaw: Math.PI - 0.6 },
                     right: { x: 0.72, z: -18.22, yaw: Math.PI + 0.6 }
@@ -187,15 +243,15 @@ class VRClubAudio extends VRClubUI {
                     const p = this.audioContext.createPanner();
                     p.panningModel = 'HRTF';
                     p.distanceModel = 'inverse';
-                    p.refDistance = 0.85;
-                    p.maxDistance = 8;
-                    p.rolloffFactor = 2.2;
-                    p.coneInnerAngle = 75;
-                    p.coneOuterAngle = 150;
-                    p.coneOuterGain = 0.18;
+                    p.refDistance = isGashouderAudio ? 1.35 : 0.85;
+                    p.maxDistance = isGashouderAudio ? 12 : 8;
+                    p.rolloffFactor = isGashouderAudio ? 1.55 : 2.2;
+                    p.coneInnerAngle = isGashouderAudio ? 95 : 75;
+                    p.coneOuterAngle = isGashouderAudio ? 190 : 150;
+                    p.coneOuterGain = isGashouderAudio ? 0.28 : 0.18;
                     AudioUtils.setPannerPosition(p, side.x, monAcousticY, side.z);
                     // The model faces (sin yaw, 0, cos yaw): the woofer baffle points back at the DJ behind the decks.
-                    AudioUtils.setPannerOrientation(p, Math.sin(side.yaw), 0.08, Math.cos(side.yaw));
+                    AudioUtils.setPannerOrientation(p, Math.sin(side.yaw), isGashouderAudio ? 0.22 : 0.08, Math.cos(side.yaw));
                     return p;
                 };
                 this.monitorPannerLeft = makeMonitorPanner(monLayout.left);
@@ -320,7 +376,7 @@ class VRClubAudio extends VRClubUI {
      * Synthesise the room's impulse response.
      *
      * Shipping a real IR .wav would be another ~200 KB download on the critical path, so the response is generated.
-     * With RoomAcoustics it is deterministic: three bands (low, mid, high) with their own decay times
+     * With RoomAcoustics it is deterministic and venue-specific: three bands (low, mid, high) with their own decay times
      * over a short pre-delay, so the top end dies first. Without it (isolated stubs) the original single-band
      * concrete-warehouse tail below is used.
      */
@@ -372,7 +428,7 @@ class VRClubAudio extends VRClubUI {
         return ir;
     }
 
-    /** Two parallel music feeds: spatial room processing or straight stereo stream. */
+    /** Delay nodes (one per PA stack) holding each stack's arrival time relative to the nearest stack. */
     _buildSoundModePaths() {
         const ctx = this.audioContext;
         this.spatialInput = null;
@@ -399,6 +455,11 @@ class VRClubAudio extends VRClubUI {
             { key: 'left', point: paPositions.left },
             { key: 'right', point: paPositions.right }
         ];
+        if (this.pannerRearLeft && this.pannerRearRight && window.GASHOUDER_VENUE) {
+            const rearY = window.GASHOUDER_VENUE.rig.centreY;
+            stacks.push({ key: 'rearLeft', point: { x: -10, y: rearY, z: 11.85 } });
+            stacks.push({ key: 'rearRight', point: { x: 10, y: rearY, z: 11.85 } });
+        }
         this._paStackDelays = stacks.map(stack => {
             const node = ctx.createDelay(0.3);
             node.delayTime.value = 0;
@@ -406,6 +467,8 @@ class VRClubAudio extends VRClubUI {
         });
         this._paStackPoints = stacks.map(stack => stack.point);
         this._paSource = { x: 0, y: paPositions.left.y, z: paPositions.left.z };
+        // The rear stacks' fixed 28 ms alignment delay joins the same glide as the propagation delays.
+        this._rearAlign = this.rearDelayNode ? { node: this.rearDelayNode, current: this.rearDelayNode.delayTime.value } : null;
     }
 
     _paStackDelayNode(key) {
@@ -432,9 +495,8 @@ class VRClubAudio extends VRClubUI {
         // on the listener, so no per-frame geometry beyond a few distances.
         this._earlyReflections = null;
         try {
-            const interior = this.roomInterior || (typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : null);
-            if (this._paSource && interior && typeof ctx.createDelay === 'function' && busIn) {
-                const plan = acoustics.earlyReflectionPlan(this.venueId, interior, this._paSource);
+            if (this._paSource && this.roomInterior && typeof ctx.createDelay === 'function' && busIn) {
+                const plan = acoustics.earlyReflectionPlan(this.venueId, this.roomInterior, this._paSource);
                 if (plan.length) {
                     this.erFilter = ctx.createBiquadFilter();
                     this.erFilter.type = 'lowpass';
@@ -512,11 +574,12 @@ class VRClubAudio extends VRClubUI {
 
     /** The acoustic situation (zone amounts) at a point: the same terms updateSpatialAudioListener uses for the ear. */
     _fillAcousticPoint(point) {
-        const city = typeof window !== 'undefined' ? window.CityLayout : null;
-        const venue = typeof window !== 'undefined' ? window.VenueLayout : null;
+        const gashouder = this.venueId === 'gashouder';
+        const city = !gashouder && typeof window !== 'undefined' ? window.CityLayout : null;
+        const venue = !gashouder && typeof window !== 'undefined' ? window.VenueLayout : null;
         point.exterior = city ? city.exteriorAmount(point.x, point.z) : 0;
         point.enclosure = venue && venue.vestibule ? venue.vestibule.enclosure(point.z) : 1;
-        point.cover = _paListenerZones(point.x, point.y, point.z).cover;
+        point.cover = _paListenerZones(point.x, point.y, point.z, this.venueId).cover;
         return point;
     }
 
@@ -644,6 +707,7 @@ class VRClubAudio extends VRClubUI {
             if (mode !== 'realistic') targets.fill(0);
             for (let i = 0; i < stacks.length; i++) setDelay(stacks[i], targets[i]);
         }
+        if (this._rearAlign) setDelay(this._rearAlign, mode === 'realistic' ? 0.028 : 0);
 
         const reflections = this._earlyReflections;
         if (reflections) {
@@ -1069,6 +1133,14 @@ class VRClubAudio extends VRClubUI {
                 const busIn = this.occlusionFilter || this.audioCompressor;
                 this.pannerLeft.connect(busIn);
                 this.pannerRight.connect(busIn);
+                if (this.rearDelayNode && this.rearDelayGain && this.pannerRearLeft && this.pannerRearRight) {
+                    this.airAbsorptionFilter.connect(this.rearDelayNode);
+                    this.rearDelayNode.connect(this.rearDelayGain);
+                    this._connectPaStack(this.rearDelayGain, 'rearLeft', this.pannerRearLeft);
+                    this._connectPaStack(this.rearDelayGain, 'rearRight', this.pannerRearRight);
+                    this.pannerRearLeft.connect(busIn);
+                    this.pannerRearRight.connect(busIn);
+                }
                 if (this.monitorPannerLeft && this.monitorPannerRight && this.monitorGain) {
                     this.monitorPannerLeft.connect(this.monitorGain);
                     this.monitorPannerRight.connect(this.monitorGain);
@@ -1253,20 +1325,26 @@ class VRClubAudio extends VRClubUI {
         }
 
         // Real-world acoustic zone attenuation:
-        // Dance floor center is at (0, 0, -12); PA speakers flown at z = -16; entrance is at z = 0.
-        const distToStage = Math.sqrt(pos.x * pos.x + Math.pow(pos.z - (-14), 2));
+        // In NOCTURNE, PA is at z = -16; in Gashouder, front & rear truss PA arrays cover both halves of the arena.
+        const isGashouder = this.venueId === 'gashouder';
+        // Gashouder's front stacks hang at z -11.85 (not NOCTURNE's -14 reference).
+        const frontStageDist = Math.sqrt(pos.x * pos.x + Math.pow(pos.z - (isGashouder ? -11.85 : -14), 2));
+        const distToStage = isGashouder
+            ? Math.min(frontStageDist, Math.sqrt(pos.x * pos.x + Math.pow(pos.z - 11.85, 2)))
+            : frontStageDist;
         // Height is a second acoustic, not a change to the floor's 2D distance (the stair sweep and the
         // sub channel depend on that). The balcony ear is near the flown boxes; the deck soffit is not.
-        const zones = _paListenerZones(pos.x, pos.y, pos.z);
+        const zones = _paListenerZones(pos.x, pos.y, pos.z, this.venueId);
 
         // How far outdoors the listener is (0 in the club and vestibule, 1 on the street) and how far from the door.
-        const city = typeof window !== 'undefined' ? window.CityLayout : null;
+        // Gashouder is a sealed 54 m circular indoor hall with no street vestibule: never apply NOCTURNE's street/stair muffling.
+        const city = !isGashouder && typeof window !== 'undefined' ? window.CityLayout : null;
         const exterior = city ? city.exteriorAmount(pos.x, pos.z) : 0;
         const doorDistance = city ? city.doorDistance(pos.x, pos.z) : 0;
         // How enclosed in the room the listener is: 1 on the dance floor, easing to 0 at the top of the entrance
         // stair. Everything the room itself produces — the direct PA, its tail, its early reflection and the chatter
         // — follows this one curve, so walking down the stair opens the club up gradually instead of all at once.
-        const venue = typeof window !== 'undefined' ? window.VenueLayout : null;
+        const venue = !isGashouder && typeof window !== 'undefined' ? window.VenueLayout : null;
         const enclosure = venue && venue.vestibule ? venue.vestibule.enclosure(pos.z) : 1;
 
         // Listener-local PA presence for character performance only. Beat/BPM/show analysis remains on the
@@ -1284,11 +1362,23 @@ class VRClubAudio extends VRClubUI {
         // Nearfield DJ booth studio monitors: crisp direct sound in the booth behind the main PA line,
         // fading smoothly to zero out on the dance floor so they never compete with the flown PA arrays.
         if (this.monitorGain && this.monitorGain.gain) {
-            const boothDist = Math.hypot(pos.x / 2.2, pos.z - (-18.9));
-            const boothProximity = Math.max(0, Math.min(1, 1 - Math.max(0, boothDist - 0.6) / 3.2));
-            const monLevel = 0.58 * boothProximity * boothProximity * (3 - 2 * boothProximity) * enclosure * (1 - exterior);
-            VRClubAudio._setAudioTarget(this.monitorGain.gain, monLevel, now, 0.05);
-            monitorLevel = monLevel;
+            if (isGashouder) {
+                const stage = window.GASHOUDER_VENUE?.stage || { consoleZ: -19.2, height: 1.8 };
+                // Operator sweet spot behind the Gashouder DJ table (z ≈ -20.1, x = 0, elevated stage y >= 1.8)
+                const boothCenterZ = stage.consoleZ - 0.85;
+                const boothDist = Math.hypot(pos.x / 2.8, pos.z - boothCenterZ);
+                const onStage = Math.max(0, Math.min(1, (pos.y - (stage.height - 0.6)) / 1.2));
+                const boothProximity = Math.max(0, Math.min(1, 1 - Math.max(0, boothDist - 1.1) / 4.8)) * (0.35 + 0.65 * onStage);
+                const monLevel = 0.92 * boothProximity * boothProximity * (3 - 2 * boothProximity);
+                VRClubAudio._setAudioTarget(this.monitorGain.gain, monLevel, now, 0.05);
+                monitorLevel = monLevel;
+            } else {
+                const boothDist = Math.hypot(pos.x / 2.2, pos.z - (-18.9));
+                const boothProximity = Math.max(0, Math.min(1, 1 - Math.max(0, boothDist - 0.6) / 3.2));
+                const monLevel = 0.58 * boothProximity * boothProximity * (3 - 2 * boothProximity) * enclosure * (1 - exterior);
+                VRClubAudio._setAudioTarget(this.monitorGain.gain, monLevel, now, 0.05);
+                monitorLevel = monLevel;
+            }
         }
 
         // Sub-bass intensity: peak punch on dance floor (0-8m from stage), rolling off gently near entrance
@@ -1373,12 +1463,529 @@ class VRClubAudio extends VRClubUI {
         this._updateRoomPropagation(pos, now, enclosure, exterior, zones.cover, monitorLevel);
     }
 
+    _lookaheadEnabled() {
+        if (this.venueId !== 'gashouder') return false;
+        if (this._gashouderLookaheadEnabled === undefined) {
+            try { this._gashouderLookaheadEnabled = localStorage.getItem(VRClubAudio.GASHOUDER_LOOKAHEAD_KEY) !== '0'; }
+            catch (_) { this._gashouderLookaheadEnabled = true; }
+        }
+        return this._gashouderLookaheadEnabled;
+    }
+
+    isGashouderLookaheadEnabled() {
+        const enabled = this._lookaheadEnabled();
+        if (enabled) this._ensureGashouderLookaheadMonitor();
+        return enabled;
+    }
+
+    setGashouderLookaheadEnabled(enabled) {
+        if (this.venueId !== 'gashouder') return false;
+        if (typeof this.guardHostControl === 'function' && !this.guardHostControl('lights')) return false;
+        const next = !!enabled;
+        if (next === this._lookaheadEnabled()) return true;
+        this._gashouderLookaheadEnabled = next;
+        try { localStorage.setItem(VRClubAudio.GASHOUDER_LOOKAHEAD_KEY, next ? '1' : '0'); }
+        catch (_) { this.showErrorMessage?.('Ahead analysis is active for this visit, but this browser could not save the setting.'); }
+        if (next) {
+            this._gashouderLookaheadFailureUrl = null;
+            this._setGashouderLookaheadStatus('WAITING FOR SEEKABLE MUSIC');
+            this._ensureGashouderLookaheadMonitor();
+        } else {
+            if (this._gashouderLookaheadTimer) clearInterval(this._gashouderLookaheadTimer);
+            this._gashouderLookaheadTimer = null;
+            this._disposeGashouderLookaheadScan();
+            this._setGashouderLookaheadStatus('OFF');
+        }
+        return true;
+    }
+
+    getGashouderLookaheadWindow(
+        leadSeconds = VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
+        spanSeconds = VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
+    ) {
+        const state = this._validGashouderPreview();
+        if (!state || !Number.isFinite(leadSeconds) || !Number.isFinite(spanSeconds) || spanSeconds <= 0) return null;
+        const energy = this._gashouderPreviewWindowEnergy(state, this.audioElement.currentTime + leadSeconds, spanSeconds);
+        return energy !== null && energy >= 0.001 ? energy : null;
+    }
+
+    _validGashouderPreview() {
+        const state = this._gashouderLookahead, audio = this.audioElement;
+        if (!this._lookaheadEnabled() || !state || !audio || audio.paused || audio.ended ||
+            audio.seeking ||
+            !['stream', 'file'].includes(this._audioKind) || this.audioContext?.state !== 'running' ||
+            (audio.currentSrc || audio.src) !== state.sourceUrl || !state.started || state.failed ||
+            !Number.isFinite(audio.currentTime)) return null;
+        if (state.pulseTimes && !this._gashouderPreviewContinuous(state, audio)) return null;
+        return state;
+    }
+
+    _gashouderPreviewWindowEnergy(state, start, spanSeconds) {
+        const end = start + spanSeconds;
+        const minSamples = Math.max(4, Math.min(6, Math.floor(spanSeconds / 2)));
+        const edgeTolerance = Math.min(3, Math.max(1.5, spanSeconds * 0.2));
+        const capacity = state.times.length, oldest = (state.writeIndex - state.count + capacity) % capacity;
+        let count = 0, sum = 0, first = Infinity, last = -Infinity;
+        for (let i = 0; i < state.count; i++) {
+            const index = (oldest + i) % capacity, time = state.times[index];
+            if (time < start || time > end) continue;
+            first = Math.min(first, time);
+            last = Math.max(last, time);
+            sum += state.energy[index];
+            count++;
+        }
+        return count >= minSamples && first <= start + edgeTolerance && last >= end - edgeTolerance
+            ? sum / count : null;
+    }
+
+    getGashouderLookaheadEnergy() {
+        return this.getGashouderLookaheadWindow(
+            VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
+            VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
+        );
+    }
+
+    /** Reused source-time evidence; loudness alone can never arm a return. */
+    getGashouderTransitionForecast() {
+        const state = this._validGashouderPreview(), audio = this.audioElement;
+        if (!state?.pulseCount) return null;
+        const now = audio.currentTime;
+        const capacity = state.pulseTimes.length;
+        const oldest = (state.pulseWrite - state.pulseCount + capacity) % capacity;
+        const coveredFrom = state.pulseTimes[oldest];
+        if (coveredFrom > now + 2 || state.lastPulseTime < now + 6) return null;
+        if (state.forecastWrite === state.pulseWrite && Math.abs(now - state.forecastTime) < 0.1) {
+            return Number.isFinite(state.forecast.breakAt) || Number.isFinite(state.forecast.returnAt)
+                ? state.forecast : null;
+        }
+        state.forecastWrite = state.pulseWrite;
+        state.forecastTime = now;
+        const result = state.forecast;
+        result.breakAt = Infinity;
+        result.returnAt = Infinity;
+        result.confidence = 0;
+        result.strength = null;
+        const beat = 60 / (this.vjDirector?.bpm || 128);
+        let last = coveredFrom, group = 0, candidate = Infinity, hits = 0;
+        for (let i = 0; i < state.pulseCount; i++) {
+            const index = (oldest + i) % capacity;
+            if (!state.pulseKicks[index]) continue;
+            const time = state.pulseTimes[index], gap = time - last;
+            if (gap >= 4 * beat) {
+                if (group >= 3 && last + beat >= now - 0.15 && last + beat <= now + 12) {
+                    result.breakAt = Math.min(result.breakAt, last + beat);
+                    result.confidence = 0.85;
+                }
+                candidate = time;
+                hits = 1;
+                group = 1;
+            } else if (gap >= 0.65 * beat && gap <= 1.35 * beat) {
+                group++;
+                if (Number.isFinite(candidate)) hits++;
+            } else {
+                group = 1;
+                candidate = Infinity;
+                hits = 0;
+            }
+            if (hits >= 3 && candidate >= now - beat * 0.75 && candidate <= now + 12 &&
+                candidate < result.returnAt && candidate - 4 * beat >= coveredFrom) {
+                const before = this._gashouderPreviewWindowEnergy(state, candidate - 4 * beat, 4 * beat);
+                const after = this._gashouderPreviewWindowEnergy(state, candidate, 4 * beat);
+                result.returnAt = candidate;
+                result.confidence = 0.85;
+                result.strength = Number.isFinite(before) && Number.isFinite(after)
+                    ? Math.min(1, after / 0.4) * 0.6 +
+                        Math.max(0, Math.min(1, (after - before) / 0.25)) * 0.4
+                    : null;
+            }
+            last = time;
+        }
+        if (group >= 3 && state.lastPulseTime - last >= 4 * beat &&
+            last + beat >= now - 0.15 && last + beat <= now + 12) {
+            result.breakAt = Math.min(result.breakAt, last + beat);
+            result.confidence = 0.85;
+        }
+        return Number.isFinite(result.breakAt) || Number.isFinite(result.returnAt) ? result : null;
+    }
+
+    _gashouderPreviewContinuous(state, audio) {
+        const now = performance.now(), time = audio.currentTime;
+        const continuous = state.playTime === undefined ||
+            Math.abs(time - state.playTime - (now - state.playClock) / 1000 * (audio.playbackRate || 1)) < 1;
+        state.playTime = time;
+        state.playClock = now;
+        if (!continuous) {
+            state.started = false;
+            state.seekRequested = false;
+            this._clearGashouderPreviewEvidence(state);
+        }
+        return continuous;
+    }
+
+    _clearGashouderPreviewEvidence(state) {
+        state.count = state.writeIndex = state.pulseCount = state.pulseWrite = 0;
+        state.lastPulseTime = state.lastSampleTime = -Infinity;
+        state.detector = VJDirector.createKickPreview(this.vjDirector?.bpm);
+        state.band = { peak: 0.001, at: 0, short: 0, long: 0, started: false, quietSince: 0 };
+        state.forecastWrite = undefined;
+    }
+
+    getGashouderLookaheadStatus() {
+        if (!this.isGashouderLookaheadEnabled()) return 'OFF';
+        const audio = this.audioElement, state = this._gashouderLookahead;
+        if (!audio || audio.paused || audio.ended) return 'WAITING FOR PLAYBACK';
+        if (this._audioKind !== 'stream' && this._audioKind !== 'file') {
+            return this._audioKind === 'network' ? 'LIVE AUDIO HAS NO LOOKAHEAD' : 'THIS MUSIC SOURCE CANNOT BE SCANNED';
+        }
+        if (this.audioContext?.state !== 'running') return 'AUDIO ANALYSIS IS NOT RUNNING';
+        if (state && (audio.currentSrc || audio.src) !== state.sourceUrl) return 'LOADING MUSIC FOR ANALYSIS';
+        if (state?.failed) return state.status || 'SOURCE CANNOT BE ANALYZED';
+        const energy = this.getGashouderLookaheadEnergy();
+        return energy === null
+            ? this._gashouderLookaheadStatus === 'READY' ? 'SCANNING THE NEXT MINUTE'
+                : this._gashouderLookaheadStatus || 'WAITING FOR SEEKABLE MUSIC'
+            : 'READY · 60 s ahead';
+    }
+
+    _ensureGashouderLookaheadMonitor() {
+        if (!this._gashouderLookaheadTimer) {
+            this._gashouderLookaheadTimer = setInterval(
+                () => this._updateGashouderLookahead(),
+                VRClubAudio.GASHOUDER_LOOKAHEAD_SAMPLE_MS
+            );
+        }
+        this._updateGashouderLookahead();
+    }
+
+    _setGashouderLookaheadStatus(status) {
+        if (this._gashouderLookaheadStatus === status) return;
+        this._gashouderLookaheadStatus = status;
+        if (window.dispatchEvent && typeof window.CustomEvent === 'function') {
+            window.dispatchEvent(new window.CustomEvent('gashouderlookaheadchange'));
+        }
+        if (this._vrQuickMenuPage === 'show' && this._vrQuickMenuRoot?.isEnabled()) {
+            const button = this._vrQuickMenuButtons?.find(item => item.action === 'gashouderLookahead');
+            if (button) this._drawVRQuickMenuButton(button);
+        }
+    }
+
+    _updateGashouderLookahead() {
+        if (!this._lookaheadEnabled()) return;
+        const audio = this.audioElement;
+        if (!audio || audio.paused || audio.ended || audio.seeking) {
+            this._gashouderLookahead?.media.pause();
+            this._setGashouderLookaheadStatus('WAITING FOR PLAYBACK');
+            return;
+        }
+        if (this._audioKind !== 'stream' && this._audioKind !== 'file') {
+            this._disposeGashouderLookaheadScan();
+            this._setGashouderLookaheadStatus(this._audioKind === 'network'
+                ? 'LIVE AUDIO HAS NO LOOKAHEAD' : 'THIS MUSIC SOURCE CANNOT BE SCANNED');
+            return;
+        }
+        if (!this.audioContext || this.audioContext.state !== 'running') {
+            this._setGashouderLookaheadStatus('AUDIO ANALYSIS IS NOT RUNNING');
+            return;
+        }
+        const sourceUrl = audio.currentSrc || audio.src;
+        if (!sourceUrl) {
+            this._setGashouderLookaheadStatus('WAITING FOR SEEKABLE MUSIC');
+            return;
+        }
+        if (this._gashouderLookahead && this._gashouderLookahead.sourceUrl !== sourceUrl) {
+            this._disposeGashouderLookaheadScan();
+        }
+        if (this._gashouderLookaheadFailureUrl !== sourceUrl && !this._gashouderLookahead) {
+            this._createGashouderLookaheadScan(sourceUrl);
+        }
+        const state = this._gashouderLookahead;
+        if (!state || state.failed) {
+            if (state?.status) this._setGashouderLookaheadStatus(state.status);
+            return;
+        }
+        if (!Number.isFinite(audio.duration) || !Number.isFinite(audio.currentTime)) {
+            this._setGashouderLookaheadStatus('THIS SOURCE DOES NOT HAVE A SEEKABLE END');
+            return;
+        }
+        this._gashouderPreviewContinuous(state, audio);
+        const target = audio.currentTime + 0.25;
+        const end = audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS +
+            VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS;
+        if (audio.duration < end) {
+            this._setGashouderLookaheadStatus('LESS THAN 76 s OF MUSIC REMAINS');
+            return;
+        }
+        if (!VRClubAudio._lookaheadRangeContains(audio.seekable, target)) {
+            this._setGashouderLookaheadStatus('SOURCE CANNOT SEEK TO THE PREVIEW');
+            return;
+        }
+        if (state.media.readyState < 1) {
+            this._setGashouderLookaheadStatus('LOADING MUSIC FOR ANALYSIS');
+            return;
+        }
+        if (!state.started) {
+            if (!state.seekRequested) this._seekGashouderLookahead(state, target);
+            else if (performance.now() - state.seekRequestedAt > 8000) {
+                state.failed = true;
+                state.status = 'SOURCE DID NOT SEEK TO THE PREVIEW';
+                this._setGashouderLookaheadStatus(state.status);
+            }
+            return;
+        }
+        const ahead = state.media.currentTime - audio.currentTime;
+        const windowCovered = this._gashouderPreviewWindowEnergy(
+            state,
+            audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
+            VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
+        ) !== null;
+        if (state.media.currentTime < target - 1 || (state.media.currentTime > end + 2 && !windowCovered)) {
+            state.media.pause();
+            state.pausedAtLimit = false;
+            state.started = false;
+            state.seekRequested = false;
+            this._seekGashouderLookahead(
+                state,
+                state.media.currentTime > end + 2
+                    ? Math.max(target, audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS - 2)
+                    : target
+            );
+            return;
+        }
+        if (ahead > VRClubAudio.GASHOUDER_LOOKAHEAD_MAX_AHEAD_SECONDS) {
+            state.media.pause();
+            state.pausedAtLimit = true;
+        } else if (state.pausedAtLimit && ahead < VRClubAudio.GASHOUDER_LOOKAHEAD_RESUME_AHEAD_SECONDS) {
+            state.pausedAtLimit = false;
+            this._playGashouderLookahead(state);
+        } else if (state.media.paused && !state.pausedAtLimit && !state.media.ended) {
+            this._playGashouderLookahead(state);
+        }
+        if (!state.media.paused) this._sampleGashouderLookahead(state);
+        this._setGashouderLookaheadStatus(this.getGashouderLookaheadEnergy() === null
+            ? state.status || 'SCANNING THE NEXT MINUTE' : 'READY');
+    }
+
+    static _lookaheadRangeContains(ranges, time) {
+        if (!ranges || !Number.isFinite(time)) return false;
+        for (let i = 0; i < ranges.length; i++) {
+            if (time >= ranges.start(i) && time <= ranges.end(i)) return true;
+        }
+        return false;
+    }
+
+    _createGashouderLookaheadScan(sourceUrl) {
+        if (!this.audioContext || typeof document === 'undefined') {
+            this._setGashouderLookaheadStatus('AUDIO ANALYSIS IS NOT AVAILABLE');
+            return;
+        }
+        const media = document.createElement('audio');
+        media.crossOrigin = 'anonymous';
+        media.preload = 'auto';
+        media.loop = false;
+        media.playbackRate = VRClubAudio.GASHOUDER_LOOKAHEAD_RATE;
+        if ('preservesPitch' in media) media.preservesPitch = false;
+        const state = {
+            sourceUrl, media, source: null, analyser: null, silentGain: null,
+            kickFilter: null, kickAnalyser: null, kickSamples: new Float32Array(VRClubAudio.GASHOUDER_LOOKAHEAD_FFT),
+            detector: VJDirector.createKickPreview(this.vjDirector?.bpm),
+            band: { peak: 0.001, at: 0, short: 0, long: 0, started: false, quietSince: 0 },
+            steps: { count: 0, times: new Float64Array(64), lows: new Float32Array(64), raws: new Float32Array(64) },
+            pulseTimes: new Float64Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 60),
+            pulseKicks: new Uint8Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 60),
+            pulseWrite: 0, pulseCount: 0, lastPulseTime: -Infinity,
+            forecast: { breakAt: Infinity, returnAt: Infinity, confidence: 0, strength: 0 },
+            bins: new Uint8Array(128),
+            times: new Float64Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 10),
+            energy: new Float32Array(VRClubAudio.GASHOUDER_LOOKAHEAD_HISTORY_SECONDS * 10),
+            writeIndex: 0, count: 0, lastSampleTime: -Infinity,
+            started: false, seekRequested: false, seekRequestedAt: 0, targetTime: 0,
+            pausedAtLimit: false, failed: false, status: 'LOADING MUSIC FOR ANALYSIS',
+            silentSince: 0
+        };
+        try {
+            state.source = this.audioContext.createMediaElementSource(media);
+            state.analyser = this.audioContext.createAnalyser();
+            state.analyser.fftSize = 256;
+            state.analyser.smoothingTimeConstant = 0.12;
+            state.silentGain = this.audioContext.createGain();
+            // Keep the source audible to the analyser, but make the secondary graph silent at the destination.
+            state.silentGain.gain.value = 0;
+            state.source.connect(state.analyser);
+            state.analyser.connect(state.silentGain);
+            state.kickFilter = this.audioContext.createBiquadFilter();
+            state.kickFilter.type = 'lowpass';
+            // Pitch preservation is disabled: 4x playback moves the original 120 Hz band to 480 Hz.
+            state.kickFilter.frequency.value = 120 * VRClubAudio.GASHOUDER_LOOKAHEAD_RATE;
+            state.kickFilter.Q.value = 0.7;
+            state.kickAnalyser = this.audioContext.createAnalyser();
+            state.kickAnalyser.fftSize = VRClubAudio.GASHOUDER_LOOKAHEAD_FFT;
+            state.source.connect(state.kickFilter);
+            state.kickFilter.connect(state.kickAnalyser);
+            state.kickAnalyser.connect(state.silentGain);
+            state.silentGain.connect(this.audioContext.destination);
+            state.onSeeked = () => {
+                if (this._gashouderLookahead !== state || !state.seekRequested) return;
+                if (Math.abs(media.currentTime - state.targetTime) > 1.5) {
+                    state.failed = true;
+                    state.status = 'SOURCE DID NOT SEEK TO THE PREVIEW';
+                    this._setGashouderLookaheadStatus(state.status);
+                    return;
+                }
+                this._playGashouderLookahead(state);
+            };
+            state.onError = () => {
+                state.failed = true;
+                state.status = 'SOURCE CANNOT BE ANALYZED';
+                this._setGashouderLookaheadStatus(state.status);
+            };
+            media.addEventListener('seeked', state.onSeeked);
+            media.addEventListener('error', state.onError);
+            this._gashouderLookahead = state;
+            media.src = sourceUrl;
+            media.load();
+            this._setGashouderLookaheadStatus(state.status);
+        } catch (error) {
+            this._gashouderLookaheadFailureUrl = sourceUrl;
+            this._setGashouderLookaheadStatus('AUDIO ANALYSIS COULD NOT START');
+            this.showErrorMessage?.(`Ahead analysis could not start: ${error.message}`);
+            if (this._gashouderLookahead === state) this._gashouderLookahead = null;
+            try { state.media.pause(); state.media.removeAttribute('src'); state.media.load(); } catch (_) { /* failed media setup */ }
+            try { state.source?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
+            try { state.analyser?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
+            try { state.kickFilter?.disconnect(); state.kickAnalyser?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
+            try { state.silentGain?.disconnect(); } catch (_) { /* partial audio-graph teardown */ }
+        }
+    }
+
+    _seekGashouderLookahead(state, target) {
+        if (state.media.readyState < 1 || !VRClubAudio._lookaheadRangeContains(state.media.seekable, target)) {
+            this._setGashouderLookaheadStatus('WAITING FOR SEEKABLE MUSIC');
+            return;
+        }
+        this._clearGashouderPreviewEvidence(state);
+        state.targetTime = target;
+        state.seekRequested = true;
+        state.seekRequestedAt = performance.now();
+        state.status = 'SCANNING THE NEXT MINUTE';
+        try {
+            state.media.currentTime = target;
+            if (Math.abs(state.media.currentTime - target) <= 0.25) this._playGashouderLookahead(state);
+        } catch (_) {
+            state.seekRequested = false;
+            this._setGashouderLookaheadStatus('SOURCE CANNOT SEEK 60 s AHEAD');
+        }
+    }
+
+    _playGashouderLookahead(state) {
+        if (this._gashouderLookahead !== state || state.failed || state.started && !state.media.paused) return;
+        state.media.playbackRate = VRClubAudio.GASHOUDER_LOOKAHEAD_RATE;
+        state.media.play().then(() => {
+            if (this._gashouderLookahead !== state) return;
+            state.started = true;
+            state.status = 'SCANNING THE NEXT MINUTE';
+            this._setGashouderLookaheadStatus(state.status);
+        }).catch(error => {
+            if (this._gashouderLookahead !== state) return;
+            state.failed = true;
+            state.status = 'BROWSER BLOCKED THE ANALYSIS AUDIO';
+            this._setGashouderLookaheadStatus(state.status);
+            this.showErrorMessage?.(`Ahead analysis was blocked by the browser: ${error.message}`);
+        });
+    }
+
+    _sampleGashouderLookahead(state) {
+        const time = state.media.currentTime;
+        if (!Number.isFinite(time) || time <= state.lastSampleTime + 0.05) return;
+        state.lastSampleTime = time;
+        this._sampleGashouderPreviewKicks(state, time);
+        state.analyser.getByteFrequencyData(state.bins);
+        const bassEnd = Math.floor(state.bins.length * 0.1);
+        const midEnd = Math.floor(state.bins.length * 0.5);
+        let bass = 0, mid = 0, treble = 0;
+        for (let i = 0; i < bassEnd; i++) bass += state.bins[i];
+        for (let i = bassEnd; i < midEnd; i++) mid += state.bins[i];
+        for (let i = midEnd; i < state.bins.length; i++) treble += state.bins[i];
+        bass /= bassEnd * 255;
+        mid /= (midEnd - bassEnd) * 255;
+        treble /= (state.bins.length - midEnd) * 255;
+        const energy = bass * 0.6 + mid * 0.3 + treble * 0.1;
+        const index = state.writeIndex;
+        state.times[index] = time;
+        state.energy[index] = energy;
+        state.writeIndex = (index + 1) % state.times.length;
+        state.count = Math.min(state.count + 1, state.times.length);
+        if (energy < 0.001) {
+            if (!state.silentSince) state.silentSince = performance.now();
+            if (performance.now() - state.silentSince > 6000) state.status = 'NO ANALYSIS DATA · QUIET OR CORS BLOCKED';
+        } else {
+            state.silentSince = 0;
+            state.status = 'SCANNING THE NEXT MINUTE';
+        }
+    }
+
+    _sampleGashouderPreviewKicks(state, time) {
+        state.kickAnalyser.getFloatTimeDomainData(state.kickSamples);
+        const rate = this.audioContext.sampleRate / VRClubAudio.GASHOUDER_LOOKAHEAD_RATE;
+        const length = state.kickSamples.length, win = Math.max(1, Math.round(512 / VRClubAudio.GASHOUDER_LOOKAHEAD_RATE));
+        const earliest = time - (length - win) / rate;
+        let step = Number.isFinite(state.lastPulseTime) ? state.lastPulseTime + 1 / 60 : time;
+        if (step < earliest) {
+            // Never join detector history across unobserved audio (a throttled/hidden tab or stalled seek).
+            this._clearGashouderPreviewEvidence(state);
+            step = earliest;
+        }
+        for (; step <= time; step += 1 / 60) {
+            const end = length - Math.round((time - step) * rate);
+            const rms = VRClubAudio._windowRms(state.kickSamples, end - win, end);
+            state.steps.count = 0;
+            this._kickBandStep(state.band, rms, step * 1000, state.steps);
+            const detector = state.detector, previous = detector.realOnsetCount;
+            detector._detectKick(state.steps.lows[0], rms, step * 1000);
+            const index = state.pulseWrite;
+            state.pulseTimes[index] = step;
+            state.pulseKicks[index] = detector.realOnsetCount !== previous ? 1 : 0;
+            state.pulseWrite = (index + 1) % state.pulseTimes.length;
+            state.pulseCount = Math.min(state.pulseCount + 1, state.pulseTimes.length);
+            state.lastPulseTime = step;
+        }
+    }
+
+    _disposeGashouderLookaheadScan() {
+        const state = this._gashouderLookahead;
+        this._gashouderLookahead = null;
+        if (!state) return;
+        try { state.media.pause(); } catch (_) { /* detached media */ }
+        if (state.onSeeked) state.media.removeEventListener('seeked', state.onSeeked);
+        if (state.onError) state.media.removeEventListener('error', state.onError);
+        try { state.source?.disconnect(); } catch (_) { /* context may be closing */ }
+        try { state.analyser?.disconnect(); } catch (_) { /* context may be closing */ }
+        try { state.kickFilter?.disconnect(); state.kickAnalyser?.disconnect(); } catch (_) { /* context may be closing */ }
+        try { state.silentGain?.disconnect(); } catch (_) { /* context may be closing */ }
+        try { state.media.removeAttribute('src'); state.media.load(); } catch (_) { /* abort secondary media request */ }
+    }
+
+    _disposeGashouderLookahead() {
+        if (this._gashouderLookaheadTimer) clearInterval(this._gashouderLookaheadTimer);
+        this._gashouderLookaheadTimer = null;
+        this._disposeGashouderLookaheadScan();
+    }
+
+    _resetGashouderLookaheadSource() {
+        this._disposeGashouderLookaheadScan();
+        this._gashouderLookaheadFailureUrl = null;
+        if (this._lookaheadEnabled()) {
+            this._setGashouderLookaheadStatus('WAITING FOR PLAYBACK');
+            this._ensureGashouderLookaheadMonitor();
+        }
+    }
+
     /**
      * Swap the audio element src safely, revoking any previous blob URL to
      * avoid unbounded memory growth across file selections.
      */
     _setAudioSrc(newSrc) {
         if (!this.audioElement) return;
+        this._resetGashouderLookaheadSource();
         const prev = this.audioElement.src;
         if (prev && prev.startsWith('blob:')) {
             try { URL.revokeObjectURL(prev); } catch (_) { /* ignore */ }

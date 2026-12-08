@@ -14,6 +14,19 @@ class VRClubControls extends VRClubAnimationFinish {
         const cameraControls = document.getElementById('cameraControls');
         const cameraPresetToggle = document.getElementById('cameraPresetToggle');
         const cameraPresetGrid = document.getElementById('cameraPresetGrid');
+        if (this.venueId === 'gashouder' && cameraPresetGrid) {
+            const labels = {
+                lightingGallery: ['Rig view', 'Look across the hall beneath the lighting rig'],
+                balcony: ['Hall perimeter', 'View across the hall from its outer edge'],
+                street: ['Main entrance', 'View the hall from the main entrance']
+            };
+            for (const [preset, [label, title]] of Object.entries(labels)) {
+                const button = cameraPresetGrid.querySelector(`[data-camera-preset="${preset}"]`);
+                if (!button) continue;
+                button.textContent = label;
+                button.title = title;
+            }
+        }
         const setCameraPresetsOpen = (open) => {
             if (!cameraPresetToggle || !cameraPresetGrid) return;
             cameraPresetGrid.hidden = !open;
@@ -297,6 +310,7 @@ class VRClubControls extends VRClubAnimationFinish {
         const colour = advance ? this.cycleSpotColor() : this.currentSpotColor;
         if (!colour) return null;
         this.colorLockActive = true;
+        this.gashouderRoofColorIndex = -1;
         this.laserCanopyColorIndex = -1;
         this.ledMonochrome = false;
         this.ledMulti = false;
@@ -377,19 +391,19 @@ class VRClubControls extends VRClubAnimationFinish {
             this.lightsActive = false;
             return 'Laser sheet takes the room \u2014 lasers, mirror ball and spots off';
         }
-        if (control === 'laserCanopyActive' && this.laserCanopyActive) {
-            this.lasersActive = false;
-            this.laserSheetActive = false;
-            this.mirrorBallActive = false;
-            this.smokeActive = true;
-            return 'Stage laser canopy on \u2014 ceiling lasers, sheet and mirror ball off';
-        }
         if (control === 'lasersActive' && this.lasersActive) {
             this.mirrorBallActive = false;
             this.laserSheetActive = false;
             this.laserCanopyActive = false;
             this.lightsActive = true;
-            return 'Ceiling lasers on \u2014 mirror ball, sheet and canopy off';
+            return 'Ceiling lasers on \u2014 mirror ball and laser sheet off';
+        }
+        if (control === 'laserCanopyActive' && this.laserCanopyActive) {
+            this.lasersActive = false;
+            this.laserSheetActive = false;
+            this.mirrorBallActive = false;
+            this.smokeActive = true;
+            return 'Stage laser canopy on \u2014 ceiling lasers, laser sheet and mirror ball off';
         }
         return null;
     }
@@ -410,6 +424,21 @@ class VRClubControls extends VRClubAnimationFinish {
             ['ENTRANCE LEFT', [0]], ['MIDDLE LEFT', [1]], ['DJ LEFT', [2]],
             ['ENTRANCE RIGHT', [3]], ['MIDDLE RIGHT', [4]], ['DJ RIGHT', [5]]
         ].map(([name, heads]) => Object.freeze({ name, heads: Object.freeze(heads) }))));
+    }
+
+    static get GASHOUDER_SPOT_GROUPS() {
+        const names = [
+            'ALL 24 SPOTS', 'GROUPS 1 + 4', 'GROUPS 2 + 5', 'GROUPS 3 + 6',
+            'GROUPS 1 + 2 + 3', 'GROUPS 4 + 5 + 6',
+            'GROUP 1', 'GROUP 2', 'GROUP 3', 'GROUP 4', 'GROUP 5', 'GROUP 6'
+        ];
+        return this._gashouderSpotGroups || (this._gashouderSpotGroups = Object.freeze(
+            this.SPOT_GROUPS.map((group, i) => Object.freeze({ name: names[i], heads: group.heads }))
+        ));
+    }
+
+    spotRigGroups() {
+        return this.venueId === 'gashouder' ? VRClubUI.GASHOUDER_SPOT_GROUPS : VRClubUI.SPOT_GROUPS;
     }
 
     static get SPOT_MOTIONS() {
@@ -470,7 +499,7 @@ class VRClubControls extends VRClubAnimationFinish {
     }
 
     spotRigControlValue(control) {
-        const group = VRClubUI.SPOT_GROUPS[this._spotEditTarget || 0];
+        const group = this.spotRigGroups()[this._spotEditTarget || 0];
         const common = suffix => {
             const value = this[`spotHead${group.heads[0]}${suffix}`] ?? (suffix === 'Enabled' ? true : suffix === 'Color' ? -1 : 0);
             return group.heads.every(i => (this[`spotHead${i}${suffix}`] ?? (suffix === 'Enabled' ? true : suffix === 'Color' ? -1 : 0)) === value) ? value : null;
@@ -511,8 +540,9 @@ class VRClubControls extends VRClubAnimationFinish {
     /** The on/off light controls a person may flip by name (never `this[anything]`). */
     static get LIGHT_TOGGLES() {
         return this._lightToggles || (this._lightToggles = Object.freeze(new Set([
-            'lightsActive', 'lasersActive', 'laserSheetActive', 'laserCanopyActive', 'mirrorBallActive', 'ledWallActive', 'ledMonochrome',
-            'strobesActive', 'smokeActive', 'spotStrobeActive', 'mirrorBallRaysActive', 'spotPrismActive'
+            'lightsActive', 'lasersActive', 'laserSheetActive', 'laserCanopyActive', 'mirrorBallActive',
+            'ledWallActive', 'ledMonochrome', 'strobesActive', 'smokeActive', 'spotStrobeActive',
+            'mirrorBallRaysActive', 'spotPrismActive'
         ])));
     }
 
@@ -526,9 +556,9 @@ class VRClubControls extends VRClubAnimationFinish {
 
     /** Hand the lights back to the automatic show. */
     resumeAutoShow() {
+        this.laserCanopyActive = false;
         this.vjManualMode = false;
         this.lastVJInteraction = 0;
-        this.laserCanopyActive = false;
         if (this.showDirector && typeof this.showDirector.releaseHold === 'function') this.showDirector.releaseHold();
         if (this.showDirector) {
             this.showDirector.enabled = true;
@@ -660,7 +690,8 @@ class VRClubControls extends VRClubAnimationFinish {
 
     aestheticControlValue(control) {
         if (control === 'cycleShowProgram') {
-            return window.ShowDirector?.PROGRAM_LABELS?.[this.showDirector?.program] || 'NOCTURNE';
+            const labels = window.ShowDirector?.PROGRAM_LABELS || { gashouder: 'GASHOUDER', nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC' };
+            return labels[this.showDirector?.program] || 'NOCTURNE';
         }
         if (control === 'toggleReducedShowSmoke') return this.reducedShowSmoke ? 'NORMAL HAZE ONLY' : 'DENSE PASSAGES ALLOWED';
         if (control === 'cycleSheetSpeed') return `${Math.round((this.laserSheetSpeed ?? 1) * 100)}%`;
@@ -675,9 +706,27 @@ class VRClubControls extends VRClubAnimationFinish {
         cycleSheetBrightness: { property: 'laserSheetBrightness', label: 'SHEET BRIGHTNESS', max: 3 }
     });
 
+    static ROOF_PATTERN_NAMES = Object.freeze(['FOLLOW SHOW', 'ARCHITECTURAL BREATH', 'CONCENTRIC RIPPLE',
+        'RADIAL PINWHEEL', 'AXIAL WAVE', 'MATRIX CHASE']);
+
+    roofControlValue(control) {
+        if (control === 'cycleRoofPattern') return VRClubUI.ROOF_PATTERN_NAMES[(this.gashouderRoofPattern ?? -1) + 1];
+        if (control === 'cycleRoofColor') {
+            const index = this.gashouderRoofColorIndex ?? -1;
+            return index === -2 ? 'TWO COLOURS: WALL + SPOT' : index < 0 ? 'FOLLOW SHOW'
+                : `COLOUR ${index + 1} OF ${this.spotColorList.length}`;
+        }
+        if (control === 'cycleRoofBrightness') return `${Math.round((this.gashouderRoofBrightness ?? 1) * 100)}%`;
+        return this.gashouderRoofActive !== false ? 'ON' : 'OFF';
+    }
+
     cycleShowProgram() {
         if (!this.guardHostControl('lights')) return false;
-        const program = this.showDirector.program === 'aesthetic' ? 'nocturne' : 'aesthetic';
+        const programs = window.ShowDirector?.programsForVenue?.(this.venueId)
+            || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic']);
+        if (programs.length < 2) return false;
+        const index = programs.indexOf(this.showDirector.program);
+        const program = programs[(index + 1 + programs.length) % programs.length];
         this.showDirector.setProgram(program);
         this.resumeAutoShow();
         return true;
@@ -710,6 +759,27 @@ class VRClubControls extends VRClubAnimationFinish {
             return true;
         }
         if (!this.guardHostControl('lights')) return false;
+        if (['toggleRoof', 'cycleRoofBrightness', 'cycleRoofPattern', 'cycleRoofColor'].includes(control)) {
+            if (this.venueId !== 'gashouder') {
+                this.showErrorMessage('Roof lighting is available only in Gashouder.');
+                return false;
+            }
+            if (control === 'toggleRoof') this.gashouderRoofActive = this.gashouderRoofActive === false;
+            else if (control === 'cycleRoofPattern') this.gashouderRoofPattern = ((this.gashouderRoofPattern ?? -1) + 2) % 6 - 1;
+            else if (control === 'cycleRoofColor') {
+                const current = this.gashouderRoofColorIndex ?? -1;
+                this.gashouderRoofColorIndex = current === -1 ? -2
+                    : current === -2 ? 0
+                        : current >= this.spotColorList.length - 1 ? -1 : current + 1;
+                if (this.gashouderRoofColorIndex !== -1) this.colorLockActive = false;
+            }
+            else {
+                const levels = [0, 0.25, 0.5, 0.75, 1, 1.5, 2];
+                this.gashouderRoofBrightness = levels.find(value => value > (this.gashouderRoofBrightness ?? 1) + 0.01) ?? 0;
+            }
+            this.takeLightControl();
+            return true;
+        }
         if (Object.hasOwn(VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS, control)) {
             const brightness = VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS[control];
             const levels = [0, 0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3];
@@ -730,8 +800,8 @@ class VRClubControls extends VRClubAnimationFinish {
             }
             case 'changeColor': this.cycleSpotColor(); break;
             case 'changeLaserColor': this.cycleLaserColor(); break;
-            case 'changeCanopyColor': this.cycleLaserCanopyColor(); this.laserCanopyActive = true; break;
-            case 'cycleCanopyPattern': this.cycleLaserCanopyPattern(); this.laserCanopyActive = true; break;
+            case 'changeCanopyColor': this.cycleLaserCanopyColor(); break;
+            case 'cycleCanopyPattern': this.cycleLaserCanopyPattern(); break;
             case 'matchAllColors': this.matchAllLightColors(); break;
             case 'changeMirrorBallColor': this.cycleMirrorBallColor(); break;
             case 'cycleSpotMode': this.spotlightMode = (this.spotlightMode + 1) % VRClubUI.SPOT_MODE_NAMES.length; break;
@@ -841,6 +911,10 @@ class VRClubControls extends VRClubAnimationFinish {
             spotBrightness: 1,
             laserBrightness: 1,
             ledWallBrightness: 1,
+            gashouderRoofActive: true,
+            gashouderRoofBrightness: 1,
+            gashouderRoofPattern: -1,
+            gashouderRoofColorIndex: -1,
             laserSheetBrightness: 1,
             laserSheetSpeed: 1,
             spotStrobeActive: true,

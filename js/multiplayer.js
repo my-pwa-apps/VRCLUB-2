@@ -89,6 +89,11 @@ class ClubMultiplayer {
         ]).flat())
     });
 
+    static ROOF_DEFAULTS = Object.freeze({
+        gashouderRoofActive: true, gashouderRoofBrightness: 1,
+        gashouderRoofPattern: -1, gashouderRoofColorIndex: -1
+    });
+
     static CANOPY_DEFAULTS = Object.freeze({
         laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1
     });
@@ -105,6 +110,8 @@ class ClubMultiplayer {
         spotBrightness: [0, 2],
         laserBrightness: [0, 2],
         ledWallBrightness: [0, 2], fogImmersion: [0, 1],
+        gashouderRoofActive: 'b', gashouderRoofBrightness: [0, 2],
+        gashouderRoofPattern: [-1, 4], gashouderRoofColorIndex: [-2, 8],
         ledWallSpeed: [0, 10], strobeSpeed: [0, 10], vjMaster: [0, 1], strobePatternIndex: [0, 31],
         currentColorIndex: [0, 2], colorLockActive: 'b',
         ledMulti: 'b', ledWallLevel: [0, 1], kickDepth: [0, 1], fogIntensity: [0, 2],
@@ -341,6 +348,9 @@ class ClubMultiplayer {
         url.hash = '';
         if (this.hasLiveEvent) url.searchParams.set('event', this.liveEvent.id);
         else url.searchParams.set('room', this.currentRoom);
+        if (['nocturne', 'gashouder'].includes(this.club.venueId)) {
+            url.searchParams.set('venue', this.club.venueId);
+        }
         return url.href;
     }
     get hasLiveEvent() { return !!(this.connected && this.liveEvent && !this.liveEvent.ended); }
@@ -376,6 +386,9 @@ class ClubMultiplayer {
         const url = new URL('broadcast/', window.location.href);
         url.searchParams.set('event', this.liveEvent.id);
         url.searchParams.set('server', this.client.serverUrl);
+        if (['nocturne', 'gashouder'].includes(this.club.venueId)) {
+            url.searchParams.set('venue', this.club.venueId);
+        }
         url.hash = this._publisherToken;
         return url.href;
     }
@@ -1450,6 +1463,7 @@ class ClubMultiplayer {
             this._savedShowProgram = club.showDirector?.program ||
                 window.ShowDirector?.programsForVenue?.(club.venueId)?.[0] || 'nocturne';
             this._savedSheetSettings = {
+                ...Object.fromEntries(Object.entries(ClubMultiplayer.ROOF_DEFAULTS).map(([key, value]) => [key, club[key] ?? value])),
                 ...Object.fromEntries(Object.entries(ClubMultiplayer.CANOPY_DEFAULTS).map(([key, value]) => [key, club[key] ?? value])),
                 laserSheetSpeed: club.laserSheetSpeed ?? 1, laserSheetBrightness: club.laserSheetBrightness ?? 1,
                 spotBrightness: club.spotBrightness ?? 1, laserBrightness: club.laserBrightness ?? 1,
@@ -1515,7 +1529,7 @@ class ClubMultiplayer {
                     : /^(spot|mirror)(Red|Green|Blue)$/.test(key)
                         ? (key.startsWith('spot') ? club.currentSpotColor : club.mirrorBallSpotlightColor)?.[
                             key.endsWith('Red') ? 'r' : key.endsWith('Green') ? 'g' : 'b']
-                    : club[key] ?? ClubMultiplayer.CANOPY_DEFAULTS[key];
+                    : club[key] ?? ClubMultiplayer.ROOF_DEFAULTS[key] ?? ClubMultiplayer.CANOPY_DEFAULTS[key];
             if (key === 'strobePatternIndex' && !(value >= 0)) continue;
             if (spec === 'b' ? typeof value === 'boolean' : typeof spec[0] === 'string'
                 ? spec.includes(value) : (typeof value === 'number' && Number.isFinite(value))) out[key] = value;
@@ -1558,11 +1572,13 @@ class ClubMultiplayer {
         }
         frame.fx = frame.fx || {};
         frame.fx.showProgram = director.program || 'nocturne';
+        if (driving && director.immersionLook?.suspendedMotion && director.suspensionOff()) frame.fx.suspensionOff = true;
         frame.fx.laserSheetSpeed = club.laserSheetSpeed ?? 1;
         frame.fx.laserSheetBrightness = club.laserSheetBrightness ?? 1;
         frame.fx.spotBrightness = club.spotBrightness ?? 1;
         frame.fx.laserBrightness = club.laserBrightness ?? 1;
         frame.fx.ledWallBrightness = club.ledWallBrightness ?? 1;
+        for (const [key, value] of Object.entries(ClubMultiplayer.ROOF_DEFAULTS)) frame.fx[key] = club[key] ?? value;
         frame.fx.laserCanopyColorIndex = club.laserCanopyColorIndex ?? -1;
         frame.fx.laserCanopyPattern = club.laserCanopyPattern ?? -1;
         if (driving && Number.isFinite(vj.showMasterIntensity)) frame.fx.vjMaster = vj.showMasterIntensity;
@@ -1648,6 +1664,9 @@ class ClubMultiplayer {
         }
 
         if (vj.applyRemoteColour) vj.applyRemoteColour(frame);
+        for (const [key, value] of Object.entries(ClubMultiplayer.ROOF_DEFAULTS)) {
+            if (!Object.hasOwn(frame.fx || {}, key)) club[key] = value;
+        }
         if (!Object.hasOwn(frame.fx || {}, 'laserCanopyColorIndex')) club.laserCanopyColorIndex = -1;
         if (!Object.hasOwn(frame.fx || {}, 'laserCanopyPattern')) club.laserCanopyPattern = -1;
         if (!Object.hasOwn(frame.fx || {}, 'laserCanopyActive')) club.laserCanopyActive = false;
@@ -1688,7 +1707,7 @@ class ClubMultiplayer {
             club._spotMotionPhase = fx.spotMotionPhase;
         }
         for (const key of Object.keys(ClubMultiplayer.MANUAL_FIXTURES)) {
-            if (rigOnly && !['laserCanopyColorIndex', 'laserCanopyPattern'].includes(key) && !(key === 'laserCanopyActive' && fx.laserCanopyActive === false) && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
+            if (rigOnly && !Object.hasOwn(ClubMultiplayer.ROOF_DEFAULTS, key) && !['laserCanopyColorIndex', 'laserCanopyPattern'].includes(key) && !(key === 'laserCanopyActive' && fx.laserCanopyActive === false) && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
             if (!Object.prototype.hasOwnProperty.call(fx, key)) continue;
             const spec = ClubMultiplayer.MANUAL_FIXTURES[key];
             let value = fx[key];

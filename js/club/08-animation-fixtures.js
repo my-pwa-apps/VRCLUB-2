@@ -11,7 +11,10 @@ const SPOT_FALLBACK_SLABS = [
 class VRClubAnimationFixtures extends VRClubAnimationCore {
     updateLEDWallPass(ctx) {
         const { time, audio: audioData } = ctx;
-        const hz = this.isInVRMode ? (this.tierSettings?.vrLedUpdateHz || 0) : 0;
+        const rawHz = this.isInVRMode ? (this.tierSettings?.vrLedUpdateHz || 0) : 0;
+        const hz = this.isInVRMode && this.venueId === 'gashouder'
+            ? Math.min(36, rawHz || 36)
+            : rawHz;
         const activeChanged = this._ledCadenceActive !== !!this.ledWallActive;
         const black = (this.masterIntensity ?? 1) <= 0.001;
         const blackChanged = this._ledCadenceBlack !== black;
@@ -221,7 +224,8 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             (0.2 + 0.8 * smokeNow);
         const kick = this.kickPulse || 0;
         const scatter = 0.35 + 0.65 * haze;
-        const base = 0.6 * scatter * master * (1 + kick * 0.5) * (this.isInVRMode ? 1.15 : 1);
+        const venueLaserGain = this.gashouderLighting ? 1.3 : 1;
+        const base = 0.6 * scatter * venueLaserGain * master * (1 + kick * 0.5) * (this.isInVRMode ? 1.15 : 1);
         const coreBase = 0.56 * base;
 
         const angularSpeed = this.laserSpeed || 1.0;
@@ -294,13 +298,27 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             }
         }
 
-        batch.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, batch.positions);
-        batch.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, batch.colors);
+        if (batch.gpu) {
+            batch.gpu.base = base;
+            batch.gpu.pixelAngle = pixelAngle;
+            batch.mesh.thinInstanceBufferUpdated('gashouderLaserOrigin');
+            batch.mesh.thinInstanceBufferUpdated('gashouderLaserDirection');
+        } else {
+            batch.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, batch.positions);
+            batch.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, batch.colors);
+        }
         batch.material.emissiveColor.copyFrom(color);
 
         if (coreBatch && coreColor) {
-            coreBatch.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, coreBatch.positions);
-            coreBatch.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, coreBatch.colors);
+            if (coreBatch.gpu) {
+                coreBatch.gpu.base = coreBase;
+                coreBatch.gpu.pixelAngle = pixelAngle * 0.42;
+                coreBatch.mesh.thinInstanceBufferUpdated('gashouderLaserOrigin');
+                coreBatch.mesh.thinInstanceBufferUpdated('gashouderLaserDirection');
+            } else {
+                coreBatch.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, coreBatch.positions);
+                coreBatch.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, coreBatch.colors);
+            }
             coreBatch.material.emissiveColor.copyFrom(coreColor);
             if (!coreBatch.mesh.isEnabled()) coreBatch.mesh.setEnabled(true);
         }
@@ -325,7 +343,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
      *   0 CATHEDRAL LATTICE  interlaced counter-sweeping diamond ceiling vault
      *   1 SILK WAVE          travelling sinusoidal ribbon undulating across all 5 banks
      *   2 LOTUS CROWN        8-bar radial blossom opening from gothic spires to a 150° crown
-     *   3 VORTEX TUNNEL      counter-rotating twisted cylinder around the club axis
+     *   3 VORTEX TUNNEL      counter-rotating twisted cylinder around the arena axis
      *   4 PRISM CASCADE      staggered bank-by-bank musical fan swell on the beat grid
      *   5 AURORA VEIL        ultra-wide sculpted gossamer ceiling with micro-ripples
      */
@@ -410,7 +428,8 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const dir = this.vecPool.laserDir;
         const hit = canopy.batch.hit;
         const phase = canopy.clock;
-        const minPitch = -0.018; // strictly overhead across the whole dancefloor
+        const gashouder = Boolean(this.gashouderLighting);
+        const minPitch = gashouder ? -0.012 : -0.018; // strictly overhead across the whole dancefloor
         const poseEase = 1 - Math.exp(-dt * 4.5);
 
         const bankFlareLevels = this._canopyFlareScratch || (this._canopyFlareScratch = new Float32Array(8));
@@ -426,7 +445,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 const beam = bank.beams[k];
                 const u = count > 1 ? (k / (count - 1)) * 2 - 1 : 0; // -1 .. +1 across fan
                 let targetYaw = 0;
-                let targetPitch = 0.038;
+                let targetPitch = gashouder ? 0.048 : 0.038;
                 let targetGain = 1.0;
 
                 if (pattern === 0) {
@@ -436,7 +455,8 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     const spread = 0.68 + 0.14 * Math.sin(beat * Math.PI / 12 + altSign * 0.8);
                     targetYaw = pan + u * spread;
                     const arch = (1 - u * u) * 0.065;
-                    targetPitch = 0.018 + arch + 0.028 * Math.cos(beat * Math.PI / 8 + bi * 0.9 + u * 1.4);
+                    targetPitch = (gashouder ? 0.025 : 0.018) + arch +
+                        0.028 * Math.cos(beat * Math.PI / 8 + bi * 0.9 + u * 1.4);
                     targetGain = 0.82 + 0.26 * (1 - 0.35 * Math.abs(u));
                 } else if (pattern === 1) {
                     // 1: SILK WAVE — continuous liquid ribbon undulating across stage & fan rays
@@ -444,7 +464,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     const wave1 = Math.sin(beat * Math.PI / 4 - spatialX * 1.65);
                     const wave2 = Math.cos(beat * Math.PI / 8 + spatialX * 0.9);
                     targetYaw = -nx * 0.18 + u * 0.62 + wave2 * 0.075;
-                    targetPitch = 0.046 + wave1 * 0.052 + wave2 * 0.022;
+                    targetPitch = (gashouder ? 0.058 : 0.046) + wave1 * 0.052 + wave2 * 0.022;
                     targetGain = 0.72 + 0.38 * (0.5 + 0.5 * wave1);
                 } else if (pattern === 2) {
                     // 2: LOTUS CROWN — 8-bar blossom opening from tight vertical spires into a 150° cathedral crown
@@ -455,30 +475,31 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     targetYaw = pan + u * spread;
                     const spireLift = (1 - open) * (0.14 - 0.04 * Math.abs(u));
                     const petalCurve = open * (0.048 * Math.cos(u * Math.PI * 0.85) + 0.022);
-                    targetPitch = 0.015 + spireLift + petalCurve;
+                    targetPitch = (gashouder ? 0.022 : 0.015) + spireLift + petalCurve;
                     targetGain = 0.78 + 0.32 * (1 - 0.45 * Math.abs(u) * (1 - open));
                 } else if (pattern === 3) {
-                    // 3: VORTEX TUNNEL — 3D twisted hyperboloid tunnel enveloping the club axis
+                    // 3: VORTEX TUNNEL — 3D twisted hyperboloid tunnel enveloping the arena axis
                     const ringTheta = u * Math.PI * 0.88 + phase * (bank.isAlt ? -0.52 : 0.52) + bi * 0.62;
                     const radiusYaw = 0.46 + 0.14 * Math.sin(beat * Math.PI / 8 + bi);
                     const radiusPitch = 0.068 + 0.018 * Math.cos(beat * Math.PI / 8);
+                    // Aim every bank toward the central arena spine (0, ~4.8m, +6m) so the rings interlock into one tunnel
                     const spineYaw = Math.atan2(-o.x, 26);
                     targetYaw = spineYaw + Math.sin(ringTheta) * radiusYaw;
-                    targetPitch = 0.055 + Math.cos(ringTheta) * radiusPitch;
+                    targetPitch = (gashouder ? 0.068 : 0.055) + Math.cos(ringTheta) * radiusPitch;
                     targetGain = 0.76 + 0.34 * (0.5 + 0.5 * Math.cos(ringTheta));
                 } else if (pattern === 4) {
                     // 4: PRISM CASCADE — musical harp sweep travelling bank-by-bank and ray-by-ray on the beat grid
                     const chasePhase = ((beat * 0.5 - bi * 0.42 - (u + 1) * 0.32) % 2.5 + 2.5) % 2.5;
                     const swell = Math.exp(-Math.pow((chasePhase - 0.65) / 0.52, 2));
                     targetYaw = -nx * 0.22 + u * (0.54 + 0.24 * swell);
-                    targetPitch = 0.020 + 0.085 * swell + 0.018 * (1 - u * u);
+                    targetPitch = (gashouder ? 0.026 : 0.020) + 0.085 * swell + 0.018 * (1 - u * u);
                     targetGain = 0.34 + 0.86 * swell;
                 } else {
                     // 5: AURORA VEIL — ultra-wide gossamer sky canopy with delicate interference ripples
                     const shimmer = Math.sin(phase * 0.85 + k * 0.72 + bi * 1.3);
                     const slowDrift = Math.sin(phase * 0.28 + nx * 1.5);
                     targetYaw = -nx * 0.12 + u * 0.84 + shimmer * 0.028;
-                    targetPitch = 0.028 + 0.024 * slowDrift + 0.018 * shimmer + 0.015 * (1 - u * u);
+                    targetPitch = (gashouder ? 0.036 : 0.028) + 0.024 * slowDrift + 0.018 * shimmer + 0.015 * (1 - u * u);
                     targetGain = 0.64 + 0.38 * (0.5 + 0.5 * Math.cos(k * 0.9 - phase * 1.1 + bi));
                 }
 
@@ -534,8 +555,8 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     : Math.min(0.98, 0.20 + 0.78 * smokeNow);
                 b.gpu.smokeFloor = b.isCore ? 0.28 : 0.12;
                 b.gpu.apertureBloom = (b.isCore ? 0.42 : 1.15) * apertureScale;
-                b.mesh.thinInstanceBufferUpdated('canopyLaserOrigin');
-                b.mesh.thinInstanceBufferUpdated('canopyLaserDirection');
+                b.mesh.thinInstanceBufferUpdated('gashouderLaserOrigin');
+                b.mesh.thinInstanceBufferUpdated('gashouderLaserDirection');
             } else {
                 b.mesh.updateVerticesData(BABYLON.VertexBuffer.PositionKind, b.positions);
                 b.mesh.updateVerticesData(BABYLON.VertexBuffer.ColorKind, b.colors);
@@ -544,7 +565,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             if (!b.mesh.isEnabled()) b.mesh.setEnabled(true);
         }
 
-        this._updateLaserCanopyVeil(canopy, smokeNow, fogSetting, immersion, master, kick);
+        this._updateLaserCanopyVeil(canopy, smokeNow, fogSetting, immersion, master, kick, gashouder);
 
         const flareSmokeBoost = 0.78 + 0.34 * smokeNow + 0.16 * immersion;
         const priMean = (bankFlareLevels[0] + bankFlareLevels[2] + bankFlareLevels[4]) / 3;
@@ -576,7 +597,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const L = hit.t;
         const P = batch.positions, C = batch.colors;
         const segments = batch.segments || 1;
-        const atten = 0.018;
+        const atten = this.gashouderLighting ? 0.010 : 0.018;
         const clampedMed = Math.max(0, Math.min(2.5, medium));
         const plumeScatter = 1 + clampedMed * (isCore ? 0.42 : 0.88);
         const st = smokeClock || 0;
@@ -617,7 +638,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
      * Invisible in clear air; materialises with club smoke, scrolling 4-octave fractal smoke clouds,
      * grazing-angle Fresnel folds, aperture Tyndall concentration, and live per-ray plume swell.
      */
-    _updateLaserCanopyVeil(canopy, smokeNow, fogSetting, immersion, master, kick) {
+    _updateLaserCanopyVeil(canopy, smokeNow, fogSetting, immersion, master, kick, gashouder) {
         const veil = canopy.veil;
         const altVeil = canopy.altVeil;
         if (!veil && !altVeil) return;
@@ -634,7 +655,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
 
         const veilAlpha = Math.min(
             0.38,
-            0.22 * smokeNow *
+            (gashouder ? 0.26 : 0.22) * smokeNow *
             (0.45 + 0.55 * fogSetting + 0.42 * immersion) *
             master * (1 + kick * 0.18)
         );
@@ -658,6 +679,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 const prev = beams[k > 0 ? k - 1 : 0];
                 const next = beams[k < count - 1 ? k + 1 : count - 1];
                 const dx = beam._airDirX, dy = beam._airDirY, dz = beam._airDirZ;
+                // Surface normal = cross(acrossFan, alongRay) for smooth grazing-angle Fresnel folds
                 const tx = next._airDirX - prev._airDirX;
                 const ty = next._airDirY - prev._airDirY;
                 const tz = next._airDirZ - prev._airDirZ;
@@ -701,7 +723,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     const falloff = r === 0
                         ? 0.92
                         : Math.min(1, Math.pow(5.2 / Math.max(dist, 1.1), 0.38)) *
-                          Math.exp(-0.014 * dist - med * 0.10 * rf);
+                          Math.exp(-(gashouder ? 0.0085 : 0.014) * dist - med * 0.10 * rf);
                     C[ci + 3] = Math.min(1, falloff * edgeBoost * gain * plumeSwell);
                 }
             }
@@ -742,23 +764,35 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
     /** Relative brightness of haze scatter toward the viewer (Henyey-Greenstein, 1 when seen side-on). */
     _laserScatterGain(cosToViewer) {
         const g = 0.45, g2 = g * g;
-        const phase = Math.pow(1 + g2, 1.5) / Math.pow(1 + g2 - 2 * g * cosToViewer, 1.5);
+        const numerator = 1 + g2;
+        const denominator = numerator - 2 * g * cosToViewer;
+        const phase = (numerator * Math.sqrt(numerator)) / (denominator * Math.sqrt(denominator));
         return Math.min(2.4, Math.max(0.6, 0.45 + 0.55 * phase));
     }
 
     /** Shared moving-head photometry: surface cosine times bounded inverse-square falloff. */
-    _fixturePhotometricGain(distance, cosIncident, referenceDistance = 7.3) {
+    _fixturePhotometricGain(distance, cosIncident, referenceDistance) {
+        const isGashouder = !!(this && this.gashouderLighting);
+        const refDist = Number.isFinite(referenceDistance)
+            ? referenceDistance
+            : (isGashouder ? 13.5 : 7.3);
         const lambert = Math.max(0.2, Math.abs(cosIncident));
-        const inverseSquare = Math.pow(referenceDistance / Math.max(2, distance), 2);
-        return lambert * Math.min(2, Math.max(0.25, inverseSquare));
+        const inverseSquare = Math.pow(refDist / Math.max(2, distance), 2);
+        return lambert * Math.min(2, Math.max(isGashouder ? 0.42 : 0.25, inverseSquare));
     }
 
     /** Write one clipped beam ribbon into the batch buffers. Allocates nothing. */
     _writeLaserBeamQuad(batch, slot, o, d, hit, cam, pixelAngle, base, medium = 0) {
+        if (batch.gpu) {
+            const i = slot * 4, origins = batch.gpu.origins, directions = batch.gpu.directions;
+            origins[i] = o.x; origins[i + 1] = o.y; origins[i + 2] = o.z; origins[i + 3] = hit.t;
+            directions[i] = d.x; directions[i + 1] = d.y; directions[i + 2] = d.z; directions[i + 3] = medium;
+            return;
+        }
         const L = hit.t;
         const P = batch.positions, C = batch.colors;
         const segments = batch.segments || 1;
-        const atten = 0.02;
+        const atten = this.gashouderLighting ? 0.011 : 0.02;
         const mediumGain = Math.exp(-Math.max(0, Math.min(3, medium)) * 0.28);
         for (let segment = 0; segment < segments; segment++) {
             const t0 = segment / segments, t1 = (segment + 1) / segments;
@@ -920,7 +954,10 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
     }
 
     _updateSpotRig(spot, i, time, dtScale) {
-        if (!spot._rigKeys) spot._rigKeys = [`spotHead${i}Enabled`, `spotHead${i}Color`, `spotHead${i}Motion`];
+        const head = this.gashouderLighting
+            ? (Number.isInteger(spot.rigGroup) ? spot.rigGroup : Math.floor(i / 2) % 6)
+            : i;
+        if (!spot._rigKeys) spot._rigKeys = [`spotHead${head}Enabled`, `spotHead${head}Color`, `spotHead${head}Motion`];
         const sequence = this.spotSequence || 0;
         const rate = this.spotSequenceRate || 2;
         // Above 150 BPM a one-beat chase uses alternate beats, never an extra flash source.
@@ -928,7 +965,15 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const stride = Math.max(1, Math.ceil(0.4 * bpm / (60 * rate)));
         spot._rigBeat = this.spotRigBeat(time);
         const step = this._spotSequenceStep(time, bpm, rate * stride, spot._rigBeat, sequence);
-        const on = this[spot._rigKeys[0]] !== false && VRClubAnimationFixtures.spotSequenceTarget(sequence, i, step);
+        // Bring in opposite pairs first, then fill the gaps across the ring.
+        const groups = this.gashouderLighting ? (this.showDirector?.immersionGatherGroups ?? 6) : 6;
+        const canopyMute = this.laserCanopyActive && this.gashouderLighting &&
+            (spot.rigRole === 'stage'
+                ? Math.abs(spot.basePos?.x || 0) < 3.5
+                : Math.abs(spot.basePos?.x || 0) < 11.5);
+        const on = !canopyMute && this[spot._rigKeys[0]] !== false &&
+            (groups === 6 || (head % 3) * 2 + Math.floor(head / 3) < groups) &&
+            VRClubAnimationFixtures.spotSequenceTarget(sequence, head, step);
         const target = on ? (sequence && this.photosensitiveSafeMode ? 0.45 : 1) : 0;
         const previous = spot._rigLevel == null ? (sequence ? 0 : 1) : spot._rigLevel;
         const ease = 1 - Math.exp(-dtScale / (60 * (this.photosensitiveSafeMode ? 0.5 : 0.12)));
@@ -969,6 +1014,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
     /** Moving-head spotlights: pan/tilt, beams, floor pools and fixtures. */
     updateSpotlights(ctx) {
         const { time, dtScale, audio: audioData } = ctx;
+        this._spotRenderBatchGeneration = (this._spotRenderBatchGeneration || 0) + 1;
         const master = (this.masterIntensity == null ? 1 : Math.min(1, Math.max(0, this.masterIntensity))) *
             (Number.isFinite(this.spotBrightness) ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.spotBrightness)) : 1);
 
@@ -1083,8 +1129,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 }
                 
                 // PROFESSIONAL CONSTANT INTENSITY (audio disabled)
-                const baseIntensity = this.isInVRMode ? 48 : 30;
-                const smoothPulse = Math.sin(time * 2.5) * (this.isInVRMode ? 5 : 3);
+                const gashouderGain = this.gashouderLighting ? 1.55 : 1.0;
+                const baseIntensity = (this.isInVRMode ? 48 : 30) * gashouderGain;
+                const smoothPulse = Math.sin(time * 2.5) * (this.isInVRMode ? 5 : 3) * gashouderGain;
                 
                 // Keep diffuse in sync with the physical head's specular colour.
                 // `specular` may safely alias currentSpotColor (we own it and never let
@@ -1199,7 +1246,124 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
 
             }
         }
+        if (this._spotRenderBatch) this._flushSpotRenderBatch();
         } // End of legacy inline spotlight animation else block
+    }
+
+    _flushSpotRenderBatch() {
+        const batch = this._spotRenderBatch;
+        const spots = this.spotlights;
+        if (!batch || !spots || !spots.length) return;
+        let lensCount = 0, beamCount = 0, prismCount = 0;
+        const lensBatch = batch.lens, beamBatch = batch.beam, prismBatch = batch.prism;
+        for (let i = 0; i < spots.length; i++) {
+            const spot = spots[i];
+            if (!spot) continue;
+            if (spot.lens) {
+                const matrixReady = Number.isSafeInteger(this._spotRenderBatchGeneration) &&
+                    spot._spotPoseGeneration === this._spotRenderBatchGeneration;
+                if (!matrixReady && spot.yoke) spot.yoke.computeWorldMatrix(true);
+                if (!matrixReady && spot.head) spot.head.computeWorldMatrix(true);
+                const lensWorld = matrixReady ? spot.lens.getWorldMatrix() : spot.lens.computeWorldMatrix(true);
+                lensBatch.matrices.set(lensWorld.m, lensCount * 16);
+                const lc = spot.lens.material?.emissiveColor;
+                const lo = lensCount * 4;
+                lensBatch.colors[lo] = lc ? lc.r : 0;
+                lensBatch.colors[lo + 1] = lc ? lc.g : 0;
+                lensBatch.colors[lo + 2] = lc ? lc.b : 0;
+                lensBatch.colors[lo + 3] = 1;
+                lensCount++;
+            }
+            const beamAlpha = (spot.beam?.visibility || 0) * (spot.beamMat?.alpha || 0);
+            let beamWorld = null;
+            if (spot.beam && beamAlpha > 0.001) {
+                beamWorld = spot.beam.computeWorldMatrix(true);
+                beamBatch.matrices.set(beamWorld.m, beamCount * 16);
+                const bc = spot.beamMat.emissiveColor;
+                const bo = beamCount * 4;
+                beamBatch.colors[bo] = bc ? bc.r : 0;
+                beamBatch.colors[bo + 1] = bc ? bc.g : 0;
+                beamBatch.colors[bo + 2] = bc ? bc.b : 0;
+                beamBatch.colors[bo + 3] = beamAlpha;
+                const cp = spot.beamMat.clipPlane4;
+                if (cp && cp.normal) {
+                    beamBatch.clips[bo] = cp.normal.x;
+                    beamBatch.clips[bo + 1] = cp.normal.y;
+                    beamBatch.clips[bo + 2] = cp.normal.z;
+                    beamBatch.clips[bo + 3] = cp.d;
+                } else {
+                    beamBatch.clips[bo] = 0;
+                    beamBatch.clips[bo + 1] = -1;
+                    beamBatch.clips[bo + 2] = 0;
+                    beamBatch.clips[bo + 3] = 0.01;
+                }
+                beamCount++;
+            }
+            const prismAlpha = prismBatch && spot.prism?.isVisible
+                ? (spot.prism.visibility || 0) * (spot.prismMat?.alpha || 0)
+                : 0;
+            if (prismAlpha > 0.001) {
+                const prismWorld = beamWorld || spot.prism.computeWorldMatrix(true);
+                prismBatch.matrices.set(prismWorld.m, prismCount * 16);
+                const pc = spot.prismMat.emissiveColor;
+                const po = prismCount * 4;
+                prismBatch.colors[po] = pc ? pc.r : 0;
+                prismBatch.colors[po + 1] = pc ? pc.g : 0;
+                prismBatch.colors[po + 2] = pc ? pc.b : 0;
+                prismBatch.colors[po + 3] = prismAlpha;
+                const cp = spot.prismMat.clipPlane4 || spot.beamMat?.clipPlane4;
+                if (cp && cp.normal) {
+                    prismBatch.clips[po] = cp.normal.x;
+                    prismBatch.clips[po + 1] = cp.normal.y;
+                    prismBatch.clips[po + 2] = cp.normal.z;
+                    prismBatch.clips[po + 3] = cp.d;
+                } else {
+                    prismBatch.clips[po] = 0;
+                    prismBatch.clips[po + 1] = -1;
+                    prismBatch.clips[po + 2] = 0;
+                    prismBatch.clips[po + 3] = 0.01;
+                }
+                prismCount++;
+            }
+        }
+        this._flushSpotBatchEntry(lensBatch, lensCount);
+        this._flushSpotBatchEntry(beamBatch, beamCount);
+        if (prismBatch) this._flushSpotBatchEntry(prismBatch, prismCount);
+    }
+
+    _flushSpotBatchEntry(entry, count) {
+        const previousCount = entry.mesh.thinInstanceCount;
+        if (count !== previousCount) {
+            entry.mesh.thinInstanceCount = count;
+            if (!count || !previousCount) entry.mesh.setEnabled(count > 0);
+        }
+        if (!count) return;
+        // Startup can compile an empty batch before Babylon detects its instance colours.
+        if (!entry.colorsReady) {
+            entry.material.markAsDirty(BABYLON.Material.AttributesDirtyFlag);
+            entry.colorsReady = true;
+        }
+        const uploaded = entry.uploaded ??= {
+            matrices: new Float32Array(entry.matrices.length),
+            colors: new Float32Array(entry.colors.length),
+            clips: entry.clips && new Float32Array(entry.clips.length)
+        };
+        const grew = count > previousCount;
+        VRClubAnimationFixtures._uploadChangedSpotBuffer(entry.mesh, 'matrix', entry.matrices, uploaded.matrices, count * 16, grew);
+        VRClubAnimationFixtures._uploadChangedSpotBuffer(entry.mesh, 'color', entry.colors, uploaded.colors, count * 4, grew);
+        if (entry.clips) {
+            VRClubAnimationFixtures._uploadChangedSpotBuffer(entry.mesh, 'gashouderSpotClip', entry.clips, uploaded.clips, count * 4, grew);
+        }
+    }
+
+    static _uploadChangedSpotBuffer(mesh, kind, current, uploaded, activeLength, dirty) {
+        for (let i = 0; !dirty && i < activeLength; i++) {
+            dirty = current[i] !== uploaded[i];
+        }
+        if (dirty) {
+            mesh.thinInstanceBufferUpdated(kind);
+            uploaded.set(current);
+        }
     }
 
     _sampleSpotFlash(time, audioSpeedMultiplier) {
@@ -1252,11 +1416,121 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         return aim;
     }
 
+    _solveGashouderSpotDirection(spot, i, pattern, globalPhase, audioSpeedMultiplier, speedMultiplier, out, motionPhase) {
+        const role = spot?.rigRole || 'ring';
+        const angle = Number.isFinite(spot?.rigAngle) ? spot.rigAngle : Math.atan2(spot?.basePos?.x || 0, spot?.basePos?.z || 0);
+        const beat = spot?._rigBeat || 0;
+        const rx = -Math.sin(angle);
+        const rz = -Math.cos(angle);
+        const tx = Math.cos(angle);
+        const tz = -Math.sin(angle);
+
+        if (this.laserCanopyActive) {
+            const phase = (motionPhase ?? globalPhase * speedMultiplier * audioSpeedMultiplier) * 0.35;
+            if (role === 'stage') {
+                // Flanking stage cones fan outward on the left/right wings like warm festival washes
+                const xPos = spot?.basePos?.x || 0;
+                const wing = Math.sign(xPos || 1);
+                out.x = wing * (0.52 + 0.10 * Math.sin(phase + i * 0.7));
+                out.z = 0.76 + 0.12 * Math.cos(phase * 0.8 + i * 0.5);
+                return out;
+            }
+            // Outer-ring perimeter framing cones angle gently down around the wings without cluttering the green canopy core
+            const wingFactor = Math.abs(Math.sin(angle));
+            out.x = rx * (0.30 + 0.14 * wingFactor) + tx * 0.14 * Math.sin(phase * 0.6 + angle);
+            out.z = rz * (0.30 + 0.14 * wingFactor) + tz * 0.14 * Math.sin(phase * 0.6 + angle);
+            return out;
+        }
+
+        if (role === 'stage') {
+            const side = (spot?.basePos?.x || 0) < 0 ? 1 : -1;
+            const slot = Math.min(2, Math.floor(Math.abs(spot?.basePos?.x || 0) / 3));
+            const phase = (motionPhase ?? globalPhase * speedMultiplier * audioSpeedMultiplier) * 0.55;
+            if (pattern === 1) {
+                out.x = side * 0.14;
+                out.z = 0.52;
+            } else if (pattern === 2 || pattern === 5) {
+                const swing = Math.sin(beat * Math.PI / 8 + slot * 0.55) * 0.55;
+                out.x = side * swing;
+                out.z = 0.65 + 0.25 * Math.cos(beat * Math.PI / 8);
+            } else if (pattern === 3 || pattern === 6) {
+                const cross = Math.sin(phase * 0.8 + (i % 2) * Math.PI) * 0.72;
+                out.x = side * cross;
+                out.z = 0.75 + 0.22 * Math.abs(cross);
+            } else if (pattern === 7) {
+                const local = ((beat - slot * 2) % 16 + 16) % 16;
+                const flare = local < 8 ? Math.sin(local * Math.PI / 8) ** 2 : 0;
+                out.x = side * (0.18 + 0.52 * flare);
+                out.z = 0.45 + 0.58 * flare;
+            } else {
+                out.x = Math.sin(phase * 0.7 + i * 0.85) * 0.65;
+                out.z = 0.58 + Math.cos(phase * 0.5 + slot * 0.7) * 0.34;
+            }
+            return out;
+        }
+
+        // Circular arena ring: radial inward/outward blooms, cathedral convergence, and 360° vortex sweeps
+        const sweepPhase = (motionPhase ?? globalPhase * speedMultiplier * audioSpeedMultiplier) * 0.5;
+        if (pattern === 1) {
+            // Cathedral convergence toward the central arena floor
+            out.x = rx * 0.58;
+            out.z = rz * 0.58;
+        } else if (pattern === 2) {
+            // Radial inward/outward breathing bloom across the 360° ring
+            const radial = 0.32 + Math.sin(sweepPhase * 0.85) * 0.62;
+            const swirl = Math.cos(sweepPhase * 0.45) * 0.24;
+            out.x = rx * radial + tx * swirl;
+            out.z = rz * radial + tz * swirl;
+        } else if (pattern === 3) {
+            // Alternating crossed crown: even heads cross deep through center, odd heads sweep wide tangent
+            const alt = (i % 2 === 0) ? 1 : -1;
+            const radial = 0.52 + 0.38 * Math.sin(sweepPhase * 0.7 + alt * 0.9);
+            const tang = alt * Math.cos(sweepPhase * 0.7) * 0.68;
+            out.x = rx * radial + tx * tang;
+            out.z = rz * radial + tz * tang;
+        } else if (pattern === 5) {
+            // Traveling stadium wave around the perimeter ring
+            const wave = beat * Math.PI / 8 - angle * 2;
+            const radial = 0.44 + 0.42 * Math.sin(wave);
+            const tang = 0.35 * Math.cos(wave);
+            out.x = rx * radial + tx * tang;
+            out.z = rz * radial + tz * tang;
+        } else if (pattern === 6) {
+            // Rotating turbine vortex
+            const spin = beat * Math.PI / 12 + (i % 3) * (Math.PI * 2 / 3);
+            const radial = 0.38 + 0.35 * Math.sin(spin);
+            const tang = 0.62 * Math.cos(spin);
+            out.x = rx * radial + tx * tang;
+            out.z = rz * radial + tz * tang;
+        } else if (pattern === 7) {
+            // Arena bloom: snap open to the brick perimeter then fold into a central column
+            const group = spot?.rigGroup ?? (i % 6);
+            const local = ((beat - group * 2) % 16 + 16) % 16;
+            const open = local < 8 ? Math.sin(local * Math.PI / 8) ** 2 : 0;
+            const radial = 0.72 - 1.05 * open; // +0.72 inward -> -0.33 outward onto brick shell
+            out.x = rx * radial;
+            out.z = rz * radial;
+        } else {
+            // Flowing 360° arena orbit + organic radial figure-8
+            const orbit = sweepPhase * 0.65 + angle;
+            const radial = 0.36 + 0.48 * Math.sin(sweepPhase * 0.55 + (i % 4) * 0.6);
+            const tang = 0.52 * Math.sin(orbit);
+            out.x = rx * radial + tx * tang;
+            out.z = rz * radial + tz * tang;
+        }
+        return out;
+    }
+
     _solveSpotDirection(i, globalPhase, audioSpeedMultiplier, speedMultiplier, out, motionPhase) {
         out.x = undefined;
         out.z = undefined;
-        const motion = this.spotlights?.[i]?._rigMotion || 0;
+        const spot = this.spotlights?.[i];
+        const motion = spot?._rigMotion || 0;
         const pattern = motion ? (motion >= 5 ? motion : motion === 1 ? 4 : motion - 1) : this.spotlightPattern;
+        if (this.gashouderLighting && !(this.showDirector?.program === 'aesthetic' && this.showDirector.isDriving())) {
+            return this._solveGashouderSpotDirection(
+                spot, i, pattern, globalPhase, audioSpeedMultiplier, speedMultiplier, out, motionPhase);
+        }
         if (pattern >= 5 && pattern <= 7) {
             const beat = this.spotlights?.[i]?._rigBeat || 0;
             const row = i % 3, side = i < 3 ? 1 : -1;
@@ -1455,19 +1729,11 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             const targetPanAngle = limited && Math.hypot(direction.x, direction.z) < 0.03
                 ? spot.yoke.rotation.y : Math.atan2(direction.x, direction.z);
             
-            // SMOOTH INTERPOLATION: Simulate realistic servo motor speed (~60°/s)
-            // This prevents jarring instant movements and adds mechanical realism.
-            // FRAME-RATE INDEPENDENCE: a bare `+= diff * 0.15` converges 2x faster
-            // at 120 Hz than at 60 Hz, so the heads visibly snapped on a Quest and
-            // lagged under thermal throttling. Compounding the per-60fps-frame
-            // retention rate over dtScale frames keeps the settling time constant.
-            const panLerpSpeed = 1 - Math.pow(1 - 0.15, dtScale);
-            
             // Handle angle wrapping for smooth pan rotation
             let panDiff = targetPanAngle - spot.yoke.rotation.y;
             if (panDiff > Math.PI) panDiff -= Math.PI * 2;
             if (panDiff < -Math.PI) panDiff += Math.PI * 2;
-            
+            const panLerpSpeed = 1 - Math.pow(1 - 0.15, dtScale);
             const panStep = panDiff * panLerpSpeed;
             const panLimit = 0.75 * dtScale / 60;
             spot.yoke.rotation.y += limited ? Math.max(-panLimit, Math.min(panLimit, panStep)) : panStep;
@@ -1477,10 +1743,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             // acos(-direction.y) gives 0 when pointing down (-1), PI/2 when horizontal (0).
             // We use negative angle because positive rotation moves -Y to -Z (Back),
             // but we want to move -Y to +Z (Forward) relative to the Yoke.
-            const targetTiltAngle = -Math.acos(-direction.y);
-            
-            // SMOOTH INTERPOLATION for tilt (same realistic servo simulation),
-            // likewise compounded over dtScale so tilt speed is device-independent.
+            const targetTiltAngle = -Math.acos(Math.max(-1, Math.min(1, -direction.y)));
             const tiltLerpSpeed = 1 - Math.pow(1 - 0.12, dtScale);
             const tiltStep = (targetTiltAngle - spot.head.rotation.x) * tiltLerpSpeed;
             const tiltLimit = 0.5 * dtScale / 60;
@@ -1557,6 +1820,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             if (spot.head) spot.head.computeWorldMatrix(true);
             const lensWorld = spot.lens.computeWorldMatrix(true);
             BABYLON.Vector3.TransformCoordinatesToRef(spot._lensFaceOffset, lensWorld, emissionPoint);
+            spot._spotPoseGeneration = this._spotRenderBatchGeneration;
         } else if (spot.head) {
             // Fallback: Get head's world position and transform lens offset by rotation
             const headPos = spot.head.getAbsolutePosition();
@@ -1571,18 +1835,22 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         } else {
             emissionPoint.copyFrom(spot.basePos);
         }
+        const surfaceIntersection = spot._surfaceIntersection;
         
+        if (this.venueId === 'gashouder') {
+            return this._resolveGashouderSpotSurfaceHit(spot, direction, emissionPoint, surfaceIntersection);
+        }
+
         // Calculate where beam centerline intersects surfaces (floor and walls)
         // Use closest intersection for pool positioning
         let centerDistanceToSurface;
-        const surfaceIntersection = spot._surfaceIntersection;
         let hitSurface = 'floor'; // 'floor', 'backWall', 'leftWall', 'rightWall'
         let surfaceBounds = null;
         
         // Club optical boundaries. Sourced from ROOM_INTERIOR (01-core.js) when available,
         // plus elevated horizontal venue surfaces (mezzanine deck, DJ table/riser, bar counter)
         // so beams terminate on the real structure instead of passing through to y = 0.
-        const bounds = typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : ROOM_BOUNDS;
+        const bounds = this.roomInterior || (typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : ROOM_BOUNDS);
         const BACK_WALL_Z = bounds.z.min;
         const LEFT_WALL_X = bounds.x.min;
         const RIGHT_WALL_X = bounds.x.max;
@@ -1662,14 +1930,77 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         return hit;
     }
 
+    _resolveGashouderSpotSurfaceHit(spot, direction, emissionPoint, surfaceIntersection) {
+        const hit = spot._surfaceHit || (spot._surfaceHit = {});
+        const ray = spot._gashouderRayHit || (spot._gashouderRayHit = {});
+        if (!this._intersectRoomInterior(
+            emissionPoint.x, emissionPoint.y, emissionPoint.z,
+            direction.x, direction.y, direction.z, ray
+        )) {
+            hit.centerDistanceToSurface = 0;
+            hit.hitSurface = 'floor';
+            hit.emissionPoint = emissionPoint;
+            hit.surfaceIntersection = surfaceIntersection;
+            hit.surfaceBounds = null;
+            return hit;
+        }
+
+        let distance = ray.t;
+        let hitSurface = ray.ny < -0.5 ? 'ceiling'
+            : Math.abs(ray.nx) + Math.abs(ray.nz) > 0.5 ? 'curvedWall' : 'floor';
+        let surfaceBounds = null;
+        const stage = window.GASHOUDER_VENUE.stage;
+        const candidates = spot._gashouderSpotSurfaces || (spot._gashouderSpotSurfaces = [
+            {
+                y: stage.height,
+                x0: stage.x - stage.width / 2,
+                x1: stage.x + stage.width / 2,
+                z0: stage.z - stage.depth / 2,
+                z1: stage.z + stage.depth / 2
+            },
+            {
+                y: stage.consoleTop,
+                x0: stage.x - 2.25,
+                x1: stage.x + 2.25,
+                z0: stage.consoleZ - 0.6,
+                z1: stage.consoleZ + 0.6
+            }
+        ]);
+        if (direction.y < -1e-6) {
+            for (const candidate of candidates) {
+                if (emissionPoint.y <= candidate.y) continue;
+                const t = (candidate.y - emissionPoint.y) / direction.y;
+                const x = emissionPoint.x + direction.x * t;
+                const z = emissionPoint.z + direction.z * t;
+                if (t <= 0 || t > distance + 1e-6 || x < candidate.x0 || x > candidate.x1 ||
+                    z < candidate.z0 || z > candidate.z1) continue;
+                distance = t;
+                hitSurface = 'floor';
+                surfaceBounds = candidate;
+            }
+        }
+
+        direction.scaleToRef(distance, spot._scaledDirection);
+        emissionPoint.addToRef(spot._scaledDirection, surfaceIntersection);
+        hit.centerDistanceToSurface = distance;
+        hit.hitSurface = hitSurface;
+        hit.emissionPoint = emissionPoint;
+        hit.surfaceIntersection = surfaceIntersection;
+        hit.surfaceBounds = hitSurface === 'floor' ? surfaceBounds : null;
+        hit.surfaceNormal = spot._surfaceNormal || (spot._surfaceNormal = new BABYLON.Vector3());
+        hit.surfaceNormal.set(ray.nx, ray.ny, ray.nz);
+        return hit;
+    }
+
     /**
      * Beam geometry: emission point, first surface hit, length/extension, transform,
      * clip plane and texture scroll. Returns the per-spot geometry record the
      * appearance and light-pool passes read.
      */
-    _updateSpotBeamGeometry(spot, i, direction, time, dtScale, speedMultiplier) {
-        const { centerDistanceToSurface, hitSurface, emissionPoint, surfaceIntersection, surfaceBounds } = this._resolveSpotSurfaceHit(spot, direction);
-        const bounds = typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : ROOM_BOUNDS;
+    _updateSpotBeamGeometry(spot, _i, direction, _time, _dtScale, _speedMultiplier) {
+        const hit = this._resolveSpotSurfaceHit(spot, direction);
+        const { centerDistanceToSurface, hitSurface, emissionPoint, surfaceIntersection, surfaceBounds } = hit;
+        const bounds = this.roomInterior || (typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : ROOM_BOUNDS);
         const BACK_WALL_Z = bounds.z.min;
         const LEFT_WALL_X = bounds.x.min;
         const RIGHT_WALL_X = bounds.x.max;
@@ -1691,8 +2022,10 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         const sinTheta = Math.sqrt(1 - cosTheta * cosTheta);
         const tanTheta = cosTheta > 0.1 ? sinTheta / cosTheta : 0;
         
-        // The beam mesh's wide end is 2 m across.
-        const coneRadius = 1;
+        // The beam's wide end keeps its authored surface diameter at every throw distance.
+        const beamFloorDiameter = spot.beamFloorDiameter || 2.0;
+        const coneRadius = beamFloorDiameter * 0.5;
+        const baseScale = 1.0;
         
         // Extension needed for uphill edge to reach surface: r * tan(θ)
         // For floor: extends cone past floor so edges touch
@@ -1703,15 +2036,19 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         } else {
             // Wall hits: extend beam slightly past wall for visual connection
             // Use perpendicular angle to the wall for extension calc
-            let wallCos;
-            if (hitSurface === 'backWall') wallCos = Math.abs(direction.z);
-            else wallCos = Math.abs(direction.x); // left/right walls
+            let wallCos = hitSurface === 'backWall' ? Math.abs(direction.z) : Math.abs(direction.x);
+            if ((hitSurface === 'curvedWall' || hitSurface === 'ceiling') && hit.surfaceNormal) {
+                wallCos = Math.abs(BABYLON.Vector3.Dot(direction, hit.surfaceNormal));
+            }
             const wallTan = wallCos > 0.1 ? Math.sqrt(1 - wallCos * wallCos) / wallCos : 0;
             uphillExtension = coneRadius * wallTan * 0.5; // Half extension for walls
         }
         
         // BEAM LENGTH: Extend past surface so cone edges visually touch
-        const beamLength = Math.min(18, Math.max(2, centerBeamLength + uphillExtension));
+        const maxBeamLength = this.venueId === 'gashouder'
+            ? window.GASHOUDER_VENUE.dimensions.diameter + window.GASHOUDER_VENUE.dimensions.centreHeight
+            : 18;
+        const beamLength = Math.min(maxBeamLength, Math.max(2, centerBeamLength + uphillExtension));
         
         // Store beamLength on spot for pool calculations
         spot.currentBeamLength = beamLength;
@@ -1799,18 +2136,29 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     floor:     new BABYLON.Plane(0, -1, 0, EPS),
                     backWall:  new BABYLON.Plane(0, 0, -1, BACK_WALL_Z - EPS),
                     leftWall:  new BABYLON.Plane(-1, 0, 0, LEFT_WALL_X - EPS),
-                    rightWall: new BABYLON.Plane(1, 0, 0, -RIGHT_WALL_X - EPS)
+                    rightWall: new BABYLON.Plane(1, 0, 0, -RIGHT_WALL_X - EPS),
+                    curvedWall: new BABYLON.Plane(0, 0, 0, 0),
+                    ceiling: new BABYLON.Plane(0, 0, 0, 0)
                 };
             }
             if (hitSurface === 'floor' && surfaceIntersection) {
                 spot._clipPlanes.floor.d = (surfaceIntersection.y || 0) + EPS;
             }
-            spot.beamMat.clipPlane4 = spot._clipPlanes[hitSurface] || spot._clipPlanes.floor;
+            const clip = spot._clipPlanes[hitSurface] || spot._clipPlanes.floor;
+            if ((hitSurface === 'curvedWall' || hitSurface === 'ceiling') && hit.surfaceNormal && surfaceIntersection) {
+                const normal = hit.surfaceNormal;
+                clip.normal.set(-normal.x, -normal.y, -normal.z);
+                clip.d = normal.x * surfaceIntersection.x + normal.y * surfaceIntersection.y +
+                    normal.z * surfaceIntersection.z - EPS;
+            }
+            spot.beamMat.clipPlane4 = clip;
             if (spot.prismMat) spot.prismMat.clipPlane4 = spot.beamMat.clipPlane4;
         }
         
+        // REMOVED: Old local positioning code (now using world space)
+        // Beam is positioned at beamMidpoint with quaternion rotation above
+        
         // Scale beam: X/Z control diameter, Y controls length
-        const baseScale = 1.0;
         spot.beam.scaling.x = baseScale;
         spot.beam.scaling.z = baseScale;
         
@@ -1819,6 +2167,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         g.beamMidpoint = beamMidpoint;
         g.beamLength = beamLength;
         g.baseScale = baseScale;
+        g.surfaceDiameter = beamFloorDiameter;
         g.centerBeamLength = centerBeamLength;
         g.hitSurface = hitSurface;
         g.surfaceIntersection = surfaceIntersection;
@@ -1916,8 +2265,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             ? spot.light.angle
             : Math.PI / 6;
         const narrowGain = Math.min(1.5, Math.max(0.75, 1.6 - coneAngle * 1.6));
+        const venueBeamBoost = this.gashouderLighting ? 1.25 : 1.0;
         spot.beamMat.alpha = beamVisible
-            ? Math.min(0.99, hazeVisibility * 0.55 * narrowGain * Math.sqrt(physicsIntensity) *
+            ? Math.min(0.99, hazeVisibility * 0.55 * narrowGain * venueBeamBoost * Math.sqrt(physicsIntensity) *
                 (1 + (this.kickPulse || 0) * 0.25))
             : 0;
         if (spot.prismMat) {
@@ -1950,9 +2300,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 //   - height = beamLength (scaled dynamically)
                 // The pool should match the beam's floor intersection exactly
                 
-                // Only the length scales in Y; the wide end remains 2 m across.
-                const meshFloorDiameter = 2.0;
-                const beamDiameterAtFloor = meshFloorDiameter; // Fixed for mesh consistency
+                // The pool matches the beam's fixed wide-end diameter.
+                const meshFloorDiameter = spot.beamFloorDiameter || 2.0;
+                const beamDiameterAtFloor = meshFloorDiameter;
                 
                 // === ELLIPSE GEOMETRY ===
                 // When beam hits floor at angle θ from vertical:
@@ -1999,13 +2349,16 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 // Make pool clearly visible on the surface
                 // Wall hits get boosted brightness since wall materials are darker
                 const surfaceBrightnessBoost = (hitSurface === 'floor') ? 1.0 : 1.6;
-                const poolBrightness = 3.4 * physicsIntensity * shimmer * surfaceBrightnessBoost;
+                const poolLimit = hitSurface === 'floor' ? 1.25 : 1.5;
+                const poolBrightness = this.venueId === 'gashouder'
+                    ? Math.min(poolLimit, 2.2 * physicsIntensity * shimmer * surfaceBrightnessBoost)
+                    : 3.4 * physicsIntensity * shimmer * surfaceBrightnessBoost;
                 if (spot.poolMat) {
                     if (!spot._poolEmisBuf) spot._poolEmisBuf = new BABYLON.Color3(0, 0, 0);
                     VRClubAnimationFixtures._scaleHueTruePoolColor(spotColor, poolBrightness, spot._poolEmisBuf);
                     spot.poolMat.emissiveColor = spot._poolEmisBuf;
                     // Higher alpha on walls for better visibility against dark surfaces
-                    const basePoolAlpha = (hitSurface === 'floor') ? 0.8 : 0.95;
+                    const basePoolAlpha = (hitSurface === 'floor') ? 0.85 : 0.95;
                     spot.poolMat.alpha = basePoolAlpha * Math.min(1.0, physicsIntensity);
                 }
                 
@@ -2024,6 +2377,12 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                         if (hitSurface === 'backWall') spot.poolLight.position.z += 0.5;
                         else if (hitSurface === 'leftWall') spot.poolLight.position.x += 0.5;
                         else if (hitSurface === 'rightWall') spot.poolLight.position.x -= 0.5;
+                        else if (hitSurface === 'curvedWall' && spot._surfaceHit?.surfaceNormal) {
+                            const normal = spot._surfaceHit.surfaceNormal;
+                            spot.poolLight.position.x += normal.x * 0.5;
+                            spot.poolLight.position.y += normal.y * 0.5;
+                            spot.poolLight.position.z += normal.z * 0.5;
+                        }
                     }
                     // Scale into per-spot buffers. `.clone()` + `.scale()` here
                     // allocated two Color3 per spotlight per frame (~720/sec).
@@ -2077,7 +2436,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
 
     /** Position and orient the light pool on the floor or wall the beam hits. */
     _placeSpotPool(spot, direction, hitSurface, surfaceIntersection, minorRadius, majorRadius, tiltDirX, tiltDirZ, tiltMagnitude) {
-        const bounds = typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : ROOM_BOUNDS;
+        const bounds = this.roomInterior || (typeof ROOM_INTERIOR !== 'undefined' ? ROOM_INTERIOR : ROOM_BOUNDS);
         const BACK_WALL_Z = bounds.z.min;
         const LEFT_WALL_X = bounds.x.min;
         const RIGHT_WALL_X = bounds.x.max;
@@ -2143,13 +2502,34 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             const wallStretch = 1.0 / Math.max(0.15, Math.abs(direction.x));
             const clampedWallStretch = Math.min(5.0, wallStretch);
             spot.lightPool.scaling.set(minorRadius, minorRadius * clampedWallStretch, 1);
+        } else if (hitSurface === 'curvedWall' && spot._surfaceHit?.surfaceNormal) {
+            const normal = spot._surfaceHit.surfaceNormal;
+            spot.lightPool.position.set(
+                surfaceIntersection.x + normal.x * 0.01,
+                surfaceIntersection.y + normal.y * 0.01,
+                surfaceIntersection.z + normal.z * 0.01
+            );
+            spot.lightPool.rotation.set(0, Math.atan2(normal.x, normal.z), 0);
+            const wallStretch = 1.0 / Math.max(0.15, Math.abs(
+                direction.x * normal.x + direction.y * normal.y + direction.z * normal.z
+            ));
+            spot.lightPool.scaling.set(minorRadius, minorRadius * Math.min(5.0, wallStretch), 1);
+        } else if (hitSurface === 'ceiling' && spot._surfaceHit?.surfaceNormal) {
+            const normal = spot._surfaceHit.surfaceNormal;
+            spot.lightPool.position.set(
+                surfaceIntersection.x + normal.x * 0.01,
+                surfaceIntersection.y + normal.y * 0.01,
+                surfaceIntersection.z + normal.z * 0.01
+            );
+            spot.lightPool.rotation.set(Math.PI / 2, 0, 0);
+            spot.lightPool.scaling.set(minorRadius, majorRadius, 1);
         }
     }
 
     /** Penumbra scatter halo around the light pool (larger on rough walls). */
     _updateSpotPoolGlow(spot, hitSurface, minorRadius, majorRadius, tiltMagnitude, physicsIntensity, shimmer, spotColor) {
         if (spot.lightPoolGlow) {
-            if (this.isInVRMode && this.graphicsTier === 'balanced') {
+            if (this.isInVRMode && (this.graphicsTier === 'balanced' || this.venueId === 'gashouder')) {
                 spot.lightPoolGlow.visibility = 0;
                 spot.lightPoolGlow.isVisible = false;
                 spot.lightPoolGlow.setEnabled?.(false);
@@ -2172,6 +2552,11 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 spot.lightPoolGlow.position.x += 0.008;
             } else if (hitSurface === 'rightWall') {
                 spot.lightPoolGlow.position.x -= 0.008;
+            } else if ((hitSurface === 'curvedWall' || hitSurface === 'ceiling') && spot._surfaceHit?.surfaceNormal) {
+                const normal = spot._surfaceHit.surfaceNormal;
+                spot.lightPoolGlow.position.x += normal.x * 0.008;
+                spot.lightPoolGlow.position.y += normal.y * 0.008;
+                spot.lightPoolGlow.position.z += normal.z * 0.008;
             }
             
             // Copy rotation from pool

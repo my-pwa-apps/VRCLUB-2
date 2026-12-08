@@ -7,13 +7,13 @@ import vm from 'node:vm';
 const require = createRequire(import.meta.url);
 const B = require('../js/vendor/babylon.js');
 
-function fixtureScene(t) {
+function fixtureScene(t, gashouderLighting = null) {
     const canvas = {
         getContext: () => ({ fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }) }),
         toDataURL: () => 'data:image/png;base64,'
     };
     const context = vm.createContext({
-        console, window: {}, CLUB_POSITIONS: { sideTrussX: 7.6 },
+        console, window: {}, CLUB_POSITIONS: { sideTrussX: 7.6 }, VRClubAnimationFixtures: class {},
         VRClubEnvironment: class {},
         document: { createElement: () => canvas },
         BABYLON: {
@@ -28,18 +28,31 @@ function fixtureScene(t) {
             }
         }
     });
-    for (const file of ['materialFactory.js', 'club/05-fixtures.js']) {
+    for (const file of ['materialFactory.js', 'club/05-fixtures.js', 'club/09-animation-finish.js']) {
         vm.runInContext(readFileSync(new URL(`../js/${file}`, import.meta.url), 'utf8'), context);
     }
     const engine = new B.NullEngine();
     const scene = new B.Scene(engine);
     t.after(() => { scene.dispose(); engine.dispose(); });
     const club = Object.assign(Object.create(context.window.VRClubFixtures.prototype), {
-        scene, materialFactory: new context.window.MaterialFactory(scene, 4)
+        scene, gashouderLighting, materialFactory: new context.window.MaterialFactory(scene, 4)
     });
     club.createStrobeLights();
-    return { club, scene };
+    return { club, scene, finish: context.window.VRClubAnimationFinish.prototype };
 }
+
+test('Gashouder strobe brackets reach the lower truss cross-member', t => {
+    const lighting = { mountY: 10.3, strobePositions: [{ x: 0, y: 10.3, z: 15.5, aimZ: 0 }] };
+    const { scene } = fixtureScene(t, lighting);
+    const vertices = scene.getMeshByName('strobeMounts').getVerticesData(B.VertexBuffer.PositionKind);
+    for (const y of [9.9, 10.45]) {
+        assert.ok(Array.from({ length: vertices.length / 3 }, (_, i) => i * 3).some(i =>
+            Math.abs(vertices[i] - 0.05) < 1e-5 &&
+            Math.abs(vertices[i + 1] - y) < 1e-5 &&
+            Math.abs(vertices[i + 2] - 15.55) < 1e-5),
+        `bracket reaches y=${y}`);
+    }
+});
 
 function close(actual, expected, message) {
     assert.ok(Math.abs(actual - expected) < 1e-6, `${message}: ${actual} != ${expected}`);
@@ -81,6 +94,8 @@ test('strobes match Unity placement, inward aim, casing, reflector and tube meas
         assert.equal(fixture.material.disableDepthWrite, true);
         assert.ok(fixture.material.emissiveColor.asArray().every(value => value === 0));
         assert.equal(fixture.glareMaterial.alpha, 0);
+        assert.equal(emitter.isEnabled(), false, 'the additive emitter does not draw while idle');
+        assert.equal(glare.isEnabled(), false, 'the glare plane does not draw while idle');
         assert.equal(fixture.light, null);
         for (const [part, colour, metallic, roughness] of [
             [mesh, [0.05, 0.05, 0.055], 0.3, 0.3],
@@ -108,6 +123,23 @@ test('strobes match Unity placement, inward aim, casing, reflector and tube meas
         }
         close(clampRadius, 0.06, 'Unity clamp outer radius');
     }
+});
+
+test('strobe overlay planes are submitted only for the flash window', t => {
+    const { club, finish } = fixtureScene(t);
+    club.cachedColors = { ledMonoWhite: new B.Color3(1, 1, 1) };
+    club.strobesActive = true;
+    club.photosensitiveSafeMode = false;
+    club.masterIntensity = 1;
+    club.strobeSpeed = 1;
+    club.strobePattern = 'all';
+    club.vjBuildIntensity = 0;
+    club.vjDropActive = false;
+    finish.updateStrobes.call(club, { time: 1, dt: 1 / 60, audio: { bass: 0 } });
+    assert.ok(club.strobes.every(strobe => strobe.emitter.isEnabled() && strobe.glare.isEnabled()));
+
+    finish.updateStrobes.call(club, { time: 1.2, dt: 0.2, audio: { bass: 0 } });
+    assert.ok(club.strobes.every(strobe => !strobe.emitter.isEnabled() && !strobe.glare.isEnabled()));
 });
 
 test('static fixture parts share instance draws and do not add enabled flash lights', t => {

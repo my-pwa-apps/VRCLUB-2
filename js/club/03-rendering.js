@@ -65,6 +65,7 @@ class VRClubRendering extends VRClubLifecycle {
             this.scene,
             this.camera ? [this.camera] : [] // Pass camera array directly
         );
+        const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
         
         // FXAA anti-aliasing for smooth edges (essential for immersion)
         pipeline.fxaaEnabled = desktop.fxaaEnabled;
@@ -72,20 +73,20 @@ class VRClubRendering extends VRClubLifecycle {
         // MSAA on the pipeline render target. FXAA alone leaves crawling edges on the
         // thin truss/pipe geometry that fills the ceiling; MSAA resolves the geometric
         // edges and FXAA then cleans up the shader aliasing on emissive surfaces.
-        // Quest's flat pre-XR browser window shares the mobile tile GPU with the shell;
-        // keep 2x MSAA and the VR bloom kernel there instead of 4x + 160-tap desktop blur.
         pipeline.samples = this.isQuestBrowser
-            ? Math.min(2, tier.pipelineSamples)
+            ? Math.min(2, tier.vrMsaaSamples || 2)
             : tier.pipelineSamples;
         
         // ENHANCED Bloom for dramatic glowing lights - key to club atmosphere
         pipeline.bloomEnabled = true;
         pipeline.bloomThreshold = desktop.bloomThreshold;
         pipeline.bloomWeight = desktop.bloomWeight;
-        pipeline.bloomKernel = this.isQuestBrowser
-            ? Math.min(tier.vrBloomKernel || 64, tier.bloomKernel)
-            : tier.bloomKernel; // Wide kernel = smooth cinematic halos
-        pipeline.bloomScale = desktop.bloomScale;
+        pipeline.bloomKernel = gashouderQuest
+            ? Math.min(32, tier.vrBloomKernel)
+            : (this.isQuestBrowser ? tier.vrBloomKernel : tier.bloomKernel); // Wide kernel = smooth cinematic halos
+        pipeline.bloomScale = gashouderQuest
+            ? Math.min(0.25, desktop.bloomScale)
+            : desktop.bloomScale;
         
         // Chromatic aberration for realistic camera lens simulation (desktop only)
         pipeline.chromaticAberrationEnabled = desktop.chromaticAberrationEnabled;
@@ -144,15 +145,16 @@ class VRClubRendering extends VRClubLifecycle {
     _applyTierToPipeline() {
         const tier = this.tierSettings;
         if (this.renderPipeline) {
+            const gashouderQuest = this.venueId === 'gashouder' && this.isQuestBrowser;
             this.renderPipeline.samples = this.isInVRMode
                 ? VRClubCore.resolveVRMsaaSamples(
                     tier.vrMsaaSamples || this.vrSettings.vr.msaaSamples,
                     this.engine.getCaps().maxMSAASamples,
                     Boolean(this.xrMultiviewProbe && this.xrMultiviewProbe.enabled))
-                : (this.isQuestBrowser ? Math.min(2, tier.pipelineSamples) : tier.pipelineSamples);
-            this.renderPipeline.bloomKernel = this.isInVRMode
-                ? tier.vrBloomKernel
-                : (this.isQuestBrowser ? Math.min(tier.vrBloomKernel || 64, tier.bloomKernel) : tier.bloomKernel);
+                : (this.isQuestBrowser ? Math.min(2, tier.vrMsaaSamples || 2) : tier.pipelineSamples);
+            this.renderPipeline.bloomKernel = this.isInVRMode || this.isQuestBrowser
+                ? (gashouderQuest ? Math.min(32, tier.vrBloomKernel) : tier.vrBloomKernel)
+                : tier.bloomKernel;
         }
         if (this.ssaoPipeline) {
             this.ssaoPipeline.samples = tier.ssaoSamples;
@@ -447,6 +449,10 @@ class VRClubRendering extends VRClubLifecycle {
     }
 
     createFloor() {
+        if (this.venueId === 'gashouder') {
+            this.createGashouderFloor();
+            return;
+        }
         // The floor ends at the club's front wall (z 0.25): the street outside is a separate surface (see
         // CityDistrict). It used to be 35 x 45 m centred on z -10, which ran 12 m out past the facade.
         const floor = BABYLON.MeshBuilder.CreateGround("floor", {
@@ -516,33 +522,21 @@ class VRClubRendering extends VRClubLifecycle {
             log.warn('⚠️ Cannot create floor reflection probe - floor mesh not found');
             return;
         }
-
-        // Match the floor response to the warehouse environment. The frozen probe is
-        // retained as SSR's missed-ray fallback, but must not replace the environment
-        // on the concrete itself or its reflections diverge from the rest of the room.
-        // Freeze state is SAVED and restored: unfreezing conditionally but freezing
-        // unconditionally left an intentionally-hot material frozen, and
-        // _rebuildFloorReflectionProbe() re-runs this on every graphics-tier change.
         const floorMat = this.floorMesh.material;
+        // Only SSR samples the probe. The floor always uses the warehouse environment.
         const wasFrozen = floorMat.isFrozen;
         if (wasFrozen && floorMat.unfreeze) floorMat.unfreeze();
-
         floorMat.reflectionTexture = this.scene.environmentTexture;
         floorMat.environmentIntensity = 0.35;
-
         if (wasFrozen && floorMat.freeze) floorMat.freeze();
-
-        // Only SSR consumes the cube probe. Skip allocating and rendering its 6 faces on
-        // Quest headsets (which detach SSR immediately on XR entry), WebGL 1, and Balanced.
-        if (this.isQuestBrowser || this.engine.webGLVersion < 2 || !this.tierSettings.ssr) {
-            this.floorReflectionProbe = null;
-            return;
-        }
+        if (this.isQuestBrowser || !this.tierSettings.ssr || !BABYLON.SSRRenderingPipeline || this.engine.webGLVersion < 2) return;
         
         // Cube map probe at dance floor level. Resolution scales with the graphics tier
         // because it supplies the fallback colour for rays that SSR fails to resolve.
         const probe = new BABYLON.ReflectionProbe("floorReflectionProbe", this.tierSettings.probeResolution, this.scene);
-        probe.position = new BABYLON.Vector3(0, 0.5, -12); // Dance floor center, slightly above floor
+        probe.position = this.venueId === 'gashouder'
+            ? new BABYLON.Vector3(0, 0.5, 0)
+            : new BABYLON.Vector3(0, 0.5, -12);
         
         // CRITICAL: Render only ONCE (frozen probe) - zero runtime cost after first frame
         probe.refreshRate = BABYLON.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
@@ -553,7 +547,7 @@ class VRClubRendering extends VRClubLifecycle {
         this.scene.meshes.forEach(mesh => {
             if (!mesh.name) return;
             const n = mesh.name.toLowerCase();
-            if (n.includes('ledpanel')) return; // animated wall cannot live in a render-once probe
+            if (n.includes('ledpanel') || n.includes('gashouderled')) return;
             // Include structural and decorative elements (skip floor itself, beams and pools)
             if (n.includes('wall') || n.includes('ceiling') || n.includes('truss') ||
                 n.includes('brace') || n.includes('pillar') || n.includes('speaker') ||

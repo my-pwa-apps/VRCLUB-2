@@ -9,6 +9,8 @@ const ROOM_SPEED_OF_SOUND = 343; // m/s
 
 /**
  * Per-venue tail and early-path settings. RT60 values are per band (below 250 Hz, 250 Hz to 2.5 kHz, above 2.5 kHz).
+ * Gashouder's are an estimate for an occupied, amplified steel-and-brick hall; the empty shell's Sabine figure would be
+ * far longer, and the tail is also capped at three seconds to bound convolver cost.
  */
 const ROOM_PROFILES = Object.freeze({
     nocturne: Object.freeze({
@@ -19,6 +21,15 @@ const ROOM_PROFILES = Object.freeze({
         predelaySeconds: 0.012,
         earlyPaths: Object.freeze([8.5, 11.2, 14.6, 17.0, 21.4, 26.8]),
         earlyGain: 0.62
+    }),
+    gashouder: Object.freeze({
+        seed: 0x47415348,
+        rt60: Object.freeze({ low: 3.2, mid: 2.8, high: 1.8 }),
+        lengthSeconds: 3.0,
+        attackSeconds: 0.03,
+        predelaySeconds: 0.03,
+        earlyPaths: Object.freeze([13.5, 18.2, 24.0, 31.5, 40.0, 52.0]),
+        earlyGain: 0.5
     })
 });
 
@@ -110,10 +121,11 @@ function fillImpulseResponse(data, sampleRate, profile, channel) {
 
 /**
  * Early-reflection planes for the PA's image sources. Each plane mirrors the PA's centre point, which fixes where
- * the reflection is HEARD from; its delay is worked out per listener. Floor and the wall right behind
+ * the reflection is HEARD from; its delay is worked out per listener. Gashouder's round wall is approximated by
+ * tangent planes and its sloping roof by one plane at a representative height. Floor and the wall right behind
  * the PA are omitted: their reflections arrive within a few milliseconds of the direct sound and only comb it.
  */
-function earlyReflectionPlan(_venueId, interior, source) {
+function earlyReflectionPlan(venueId, interior, source) {
     const plan = [];
     const add = (name, axis, at, reflect) => {
         const point = { name, x: source.x, y: source.y, z: source.z, reflect };
@@ -121,10 +133,17 @@ function earlyReflectionPlan(_venueId, interior, source) {
         plan.push(point);
     };
     if (!interior) return plan;
-    add('wallLeft', 'x', interior.x.min, 0.5);
-    add('wallRight', 'x', interior.x.max, 0.5);
-    add('ceiling', 'y', interior.y.max, 0.4);
-    add('wallFront', 'z', interior.z.max, 0.4);
+    if (venueId === 'gashouder') {
+        add('wallLeft', 'x', interior.x.min, 0.4);
+        add('wallRight', 'x', interior.x.max, 0.4);
+        add('wallRear', 'z', interior.z.max, 0.35);
+        add('roof', 'y', Math.min(12.5, interior.y.max), 0.35);
+    } else {
+        add('wallLeft', 'x', interior.x.min, 0.5);
+        add('wallRight', 'x', interior.x.max, 0.5);
+        add('ceiling', 'y', interior.y.max, 0.4);
+        add('wallFront', 'z', interior.z.max, 0.4);
+    }
     return plan;
 }
 
