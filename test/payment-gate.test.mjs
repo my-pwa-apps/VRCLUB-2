@@ -8,7 +8,7 @@ import vm from 'node:vm';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-function loadPaymentGate(handler, search = '', hostname = 'club.example') {
+function loadPaymentGate(handler, search = '', hostname = 'club.example', cryptoOverride = { randomUUID: () => 'tab-uuid' }) {
     const elements = [], requests = [], timers = new Map(), events = {};
     let now = 100000, wallNow = 100000, timerId = 0;
     const document = {
@@ -44,8 +44,8 @@ function loadPaymentGate(handler, search = '', hostname = 'club.example') {
         removeEventListener(type, fn) { if (events[type] === fn) delete events[type]; }
     };
     const context = vm.createContext({
-        window, document, URLSearchParams, AbortController, console,
-        Date: { now: () => wallNow }, performance: { now: () => now }, crypto: { randomUUID: () => 'tab-uuid' },
+        window, document, URLSearchParams, AbortController, console, Uint8Array, Array, Math,
+        Date: { now: () => wallNow }, performance: { now: () => now }, crypto: cryptoOverride,
         setTimeout: (fn, delay) => { timers.set(++timerId, { fn, delay, interval: false }); return timerId; },
         setInterval: (fn, delay) => { timers.set(++timerId, { fn, delay, interval: true }); return timerId; },
         clearTimeout: id => timers.delete(id), clearInterval: id => timers.delete(id),
@@ -705,3 +705,17 @@ test('headset pairing: linkStart asks for a code and linkPoll reports pending, t
     answer = { status: 503, body: { message: 'Pairing is unavailable.' } };
     await assert.rejects(() => polled.window.VRPayment.linkPoll(link), /Pairing is unavailable/);
 });
+
+test('non-secure LAN HTTP origins without crypto.randomUUID still initialize and generate a valid UUID v4 tab id', async () => {
+    const gate = loadPaymentGate(
+        path => path === '/vr/acquire' ? { active: true, expiresAt: 190000, expiresInMs: 90000 } : registered,
+        '', '192.168.178.53',
+        { getRandomValues(arr) { for (let i = 0; i < arr.length; i++) arr[i] = (i * 17 + 42) & 0xff; return arr; } }
+    );
+    await gate.open();
+    await gate.click('Prepare VR');
+    const acquire = gate.requests.find(request => request.path === '/vr/acquire');
+    assert.match(acquire.body.tab, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(gate.window.VRPayment.canEnterVR(), true);
+});
+
