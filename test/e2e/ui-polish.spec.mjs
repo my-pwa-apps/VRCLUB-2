@@ -7,10 +7,9 @@ useQuestHarness();
 test('splash venue controls and native select options remain legible and fit 720p', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?venue=nocturne');
-    const preset = page.locator('#gashouderPresetControl');
-    await expect(preset).toBeHidden();
+    await expect(page.locator('#gashouderPresetSelect')).toHaveCount(0);
     await page.locator('#venueSelect').selectOption('gashouder');
-    await expect(preset).toBeVisible();
+    await expect(page.locator('#gashouderPresetSelect')).toHaveCount(0);
     const measurements = await page.evaluate(() => {
         const content = document.querySelector('.splash-content');
         const selectedOption = document.querySelector('#venueSelect option:checked');
@@ -42,14 +41,15 @@ test('splash venue controls and native select options remain legible and fit 720
     expect(measurements.selectedBackground).toBe('rgb(38, 62, 97)');
     expect(measurements.otherBackground).toBe('rgb(16, 19, 29)');
     await page.locator('#venueSelect').selectOption('nocturne');
-    await expect(preset).toBeHidden();
+    await expect(page.locator('#venueSelect')).toHaveValue('nocturne');
 });
 
 test('Gashouder UI hides unavailable style copy and keeps DJ selection on both surfaces', async ({ page }) => {
-    await page.goto('/?venue=gashouder');
+    await page.goto('/?venue=gashouder&preset=soundcheck');
     await expect(page.locator('#enterClubBtn')).toBeVisible();
     await page.locator('#enterClubBtn').click();
     await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    expect(await page.evaluate(() => window.vrClub.gashouderPreset)).toBe('techno');
     await expect(page.locator('#firstRunWelcome')).toHaveText('Welcome to Gashouder');
     await page.locator('#vjToggle').click();
     await expect(page.locator('#showProgramControl')).toBeHidden();

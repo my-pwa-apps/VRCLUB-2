@@ -7,6 +7,8 @@ class LaserSheetShadows {
     static RANGE = 64;
     static TAN_HALF_FOV = 0.65;
     static READ_INTERVAL_MS = 125;
+    static VR_READ_INTERVAL_MS = 250;
+    static VR_REFRESH_RATE = 3;
 
     constructor(club) {
         this.club = club;
@@ -23,7 +25,7 @@ class LaserSheetShadows {
             for (const key of ['ceilingLeft', 'ceilingRight']) {
                 const housing = club._laserSheetMounts[key].housing;
                 const camera = new BABYLON.FreeCamera(`sheetShadowCamera_${key}`, BABYLON.Vector3.Zero(), this.scene);
-                const entry = { housing, camera, target: null, sheet: null, pixels: null, snapshot: null,
+                const entry = { housing, camera, target: null, liveSheet: null, sheet: null, pixels: null, snapshot: null,
                     pending: false, timedOut: false, lastRead: 0, receivedAt: 0, generation: 0, active: false };
                 this.targets.push(entry);
                 camera.minZ = 0.1;
@@ -58,6 +60,11 @@ class LaserSheetShadows {
 
     _runTargetPass(entry, allowReadback, fn) {
         const scene = this.scene;
+        if (allowReadback && entry.liveSheet) {
+            entry.sheet = Object.assign(entry.sheet || {}, entry.liveSheet);
+            entry.camera.position.copyFrom(entry.housing.position);
+            entry.camera.rotation.copyFrom(entry.housing.rotation);
+        }
         // Babylon's `scene.prePassRenderer` setter ignores falsy values (`e && e.isSupported`),
         // so suspend the backing `_prePassRenderer` slot directly during projector shadow passes.
         const hasBackingPrePass = '_prePassRenderer' in scene;
@@ -220,10 +227,14 @@ class LaserSheetShadows {
             let sheet = null;
             for (let i = 0; i < count; i++) if (sheets[i].housing === entry.housing) sheet = sheets[i];
             const active = !!sheet;
+            const refreshRate = this.club.isInVRMode ? LaserSheetShadows.VR_REFRESH_RATE : 1;
+            if (entry.target.refreshRate !== refreshRate) entry.target.refreshRate = refreshRate;
             if (entry.active !== active) {
                 entry.active = active;
                 entry.generation++;
                 entry.pixels = entry.snapshot = null;
+                entry.sheet = null;
+                if (active) entry.target.resetRefreshCounter();
             }
             const targetList = this.scene.customRenderTargets;
             const targetIndex = targetList.indexOf(entry.target);
@@ -235,6 +246,7 @@ class LaserSheetShadows {
                 const rigIndex = rigList ? rigList.indexOf(entry.target) : -1;
                 if (rigIndex >= 0) rigList.splice(rigIndex, 1);
             }
+            entry.liveSheet = sheet;
             if (!sheet) continue;
             const now = performance.now();
             if (entry.pixels && now - entry.receivedAt > 500) entry.pixels = entry.snapshot = null;
@@ -244,9 +256,6 @@ class LaserSheetShadows {
                 entry.pixels = entry.snapshot = null;
                 this.reportReadbackFailure(new Error('Projector depth readback timed out.'));
             }
-            entry.sheet = sheet;
-            entry.camera.position.copyFrom(entry.housing.position);
-            entry.camera.rotation.copyFrom(entry.housing.rotation);
             const list = entry.target.renderList;
             list.length = 0;
             for (const npc of this.club.npcAvatars || []) {
@@ -262,7 +271,9 @@ class LaserSheetShadows {
 
     read(entry) {
         const now = performance.now();
-        if (!entry.active || entry.pending || now - entry.lastRead < LaserSheetShadows.READ_INTERVAL_MS) return;
+        const interval = this.club.isInVRMode
+            ? LaserSheetShadows.VR_READ_INTERVAL_MS : LaserSheetShadows.READ_INTERVAL_MS;
+        if (!entry.active || entry.pending || now - entry.lastRead < interval) return;
         entry.lastRead = now;
         entry.pending = true;
         entry.timedOut = false;

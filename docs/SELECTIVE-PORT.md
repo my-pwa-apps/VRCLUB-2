@@ -12,6 +12,21 @@ their methods now live in the eager UI controls layer, with shared fixture and
 preset state preserved. The VR controls are on the smoke settings page to keep
 the Effects page within twelve slots.
 
+## QuestTemp HTTPS preview
+
+`https://preview-nocturne.mitwee.nl` is a separate, public Pages project for
+testing QuestTemp before promotion. It uses the real production account,
+device, lease and live Stripe services; it is not a payment sandbox.
+The exact preview origin is allowed by the production relay and payments API.
+Other Worker configurations must retain those entries when redeployed.
+
+Deploy only a preview copy of the build with `X-Robots-Tag: noindex, nofollow`,
+a matching noindex HTML robots tag and a disallowing `robots.txt`. The normal
+production build keeps its existing indexing. Cloudflare may prepend managed
+robots rules that allow crawling; verify the noindex response header rather
+than relying on `robots.txt` to prevent indexing. The Pages `pages.dev` URL
+is cross-site and is not suitable for testing production account cookies.
+
 ## Saved music and container caching
 
 Treat `MusicLibrary.readError` as different from an empty library. Preserve

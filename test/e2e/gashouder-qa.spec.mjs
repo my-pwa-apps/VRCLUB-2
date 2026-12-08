@@ -948,69 +948,64 @@ test('Gashouder table effect requires consent, stays personal and can be stopped
     await expectHealthyRuntime(page);
 });
 
-for (const preset of ['techno', 'architectural']) {
-    test(`Gashouder ${preset} seating is selectable on desktop and in VR`, async ({ page }) => {
-        const failures = [];
-        page.on('pageerror', error => failures.push(error.message));
-        page.on('console', message => {
-            if (message.type() === 'error') failures.push(message.text());
-        });
-        await page.goto('/?venue=gashouder');
-        await page.locator('#gashouderPresetSelect').selectOption(preset);
-        await page.locator('#enterClubBtn').click();
-        await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
-        await page.evaluate(() => window.vrClub.modelLoadPromise);
-        const checkSeats = () => {
-            const club = window.vrClub, B = window.BABYLON;
-            const stools = club.gashouderSeatingLayout().flatMap(table => table.stools);
-            return stools.map(stool => {
-                const ray = new B.Ray(new B.Vector3(stool.x, 2, stool.z), new B.Vector3(0, -1, 0), 2);
-                const pick = club.scene.pickWithRay(ray, mesh =>
-                    mesh.metadata?.vrclubSeats?.some(seat => seat.id === stool.id));
-                const seat = pick?.pickedMesh?.metadata?.vrclubSeats?.[0];
-                return { hit: !!pick?.hit, id: seat?.id, x: seat?.x, z: seat?.z };
-            });
-        };
-        const seats = await page.evaluate(checkSeats);
-        expect(seats).toHaveLength(6);
-        for (const seat of seats) expect(seat.hit, seat.id).toBe(true);
-        expect(new Set(seats.map(seat => seat.id)).size).toBe(6);
-        expect(await page.evaluate(() => {
-            const scene = window.vrClub.scene;
-            return !!scene.getMeshByName('gashouderSeatingTables') &&
-                Array.from({ length: 3 }, (_, i) => scene.getMeshByName(`gashouderTableBlock${i}`))
-                    .every(mesh => mesh?.checkCollisions) &&
-                Array.from({ length: 6 }, (_, i) => scene.getMeshByName(`gashouderStoolBlock${i}`))
-                    .every(mesh => mesh?.checkCollisions);
-        })).toBe(true);
-        const sit = () => {
-            const club = window.vrClub, B = window.BABYLON;
-            const stool = club.gashouderSeatingLayout()[0].stools[0];
+test('Gashouder club seating is selectable on desktop and in VR', async ({ page }) => {
+    const failures = [];
+    page.on('pageerror', error => failures.push(error.message));
+    page.on('console', message => {
+        if (message.type() === 'error') failures.push(message.text());
+    });
+    await page.goto('/?venue=gashouder');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await page.evaluate(() => window.vrClub.modelLoadPromise);
+    const checkSeats = () => {
+        const club = window.vrClub, B = window.BABYLON;
+        const stools = club.gashouderSeatingLayout().flatMap(table => table.stools);
+        return stools.map(stool => {
             const ray = new B.Ray(new B.Vector3(stool.x, 2, stool.z), new B.Vector3(0, -1, 0), 2);
             const pick = club.scene.pickWithRay(ray, mesh =>
                 mesh.metadata?.vrclubSeats?.some(seat => seat.id === stool.id));
-            const pressed = club._pressSeat(pick);
-            const camera = club._playerCamera();
-            return { pressed, id: club._activeSeat?.id, y: camera.position.y, height: club._xrHeadHeight?.() };
-        };
-        const desktop = await page.evaluate(sit);
-        expect(desktop.pressed).toBe(true);
-        expect(desktop.id).toBe(seats[0].id);
-        expect(desktop.y).toBeCloseTo(1.2);
-        await page.evaluate(() => window.vrClub.standFromSeat());
-        await enterVR(page);
-        const vr = await page.evaluate(sit);
-        expect(vr.pressed).toBe(true);
-        expect(vr.id).toBe(seats[0].id);
-        expect(vr.y).toBeCloseTo(vr.height);
-        expect(await page.evaluate(() => window.vrClub.standFromSeat())).toBe(true);
-        await exitVR(page);
-        if (preset === 'techno') await expectHealthyRuntime(page);
-        else expect(await page.evaluate(() => window.vrClub.getDiagnostics().recentLogs
-            .filter(entry => entry.category === 'error'))).toEqual([]);
-        expect(failures).toEqual([]);
-    });
-}
+            const seat = pick?.pickedMesh?.metadata?.vrclubSeats?.[0];
+            return { hit: !!pick?.hit, id: seat?.id, x: seat?.x, z: seat?.z };
+        });
+    };
+    const seats = await page.evaluate(checkSeats);
+    expect(seats).toHaveLength(6);
+    for (const seat of seats) expect(seat.hit, seat.id).toBe(true);
+    expect(new Set(seats.map(seat => seat.id)).size).toBe(6);
+    expect(await page.evaluate(() => {
+        const scene = window.vrClub.scene;
+        return !!scene.getMeshByName('gashouderSeatingTables') &&
+            Array.from({ length: 3 }, (_, i) => scene.getMeshByName(`gashouderTableBlock${i}`))
+                .every(mesh => mesh?.checkCollisions) &&
+            Array.from({ length: 6 }, (_, i) => scene.getMeshByName(`gashouderStoolBlock${i}`))
+                .every(mesh => mesh?.checkCollisions);
+    })).toBe(true);
+    const sit = () => {
+        const club = window.vrClub, B = window.BABYLON;
+        const stool = club.gashouderSeatingLayout()[0].stools[0];
+        const ray = new B.Ray(new B.Vector3(stool.x, 2, stool.z), new B.Vector3(0, -1, 0), 2);
+        const pick = club.scene.pickWithRay(ray, mesh =>
+            mesh.metadata?.vrclubSeats?.some(seat => seat.id === stool.id));
+        const pressed = club._pressSeat(pick);
+        const camera = club._playerCamera();
+        return { pressed, id: club._activeSeat?.id, y: camera.position.y, height: club._xrHeadHeight?.() };
+    };
+    const desktop = await page.evaluate(sit);
+    expect(desktop.pressed).toBe(true);
+    expect(desktop.id).toBe(seats[0].id);
+    expect(desktop.y).toBeCloseTo(1.2);
+    await page.evaluate(() => window.vrClub.standFromSeat());
+    await enterVR(page);
+    const vr = await page.evaluate(sit);
+    expect(vr.pressed).toBe(true);
+    expect(vr.id).toBe(seats[0].id);
+    expect(vr.y).toBeCloseTo(vr.height);
+    expect(await page.evaluate(() => window.vrClub.standFromSeat())).toBe(true);
+    await exitVR(page);
+    await expectHealthyRuntime(page);
+    expect(failures).toEqual([]);
+});
 
 test('Gashouder repairs appear in the rendered scene and headset session', async ({ page }) => {
     test.setTimeout(300_000);

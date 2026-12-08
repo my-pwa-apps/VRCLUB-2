@@ -175,9 +175,8 @@ The 1.8 m stage is an open steel balcony with a low-clearance space underneath,
 support girders and twelve-step stairs at both sides. It reuses NOCTURNE's balcony
 tread-plate and worn-panel textures, open stair treads (merged into one draw),
 stringers, base plates and cyan nosings. Only the stairs have railings; the DJ-facing
-edge is unobstructed and there is no warning sign. Taller guests may need to crouch underneath. Architectural setup also
-loads the selected local player-body asset while intentionally leaving out dancers
-and the resident DJ. Both hall openings have closed collidable doors: no exterior
+edge is unobstructed and there is no warning sign. Taller guests may need to crouch underneath.
+Both hall openings have closed collidable doors: no exterior
 has been built. The main-entrance viewpoint remains inside the hall. Tracked and
 queued headset movement is also contained at the doorways.
 Three high tables and six selectable stools sit on the outer ring in every setup.
@@ -193,17 +192,11 @@ The effect can be stopped at any time, and external player
 audio cannot be filtered. It does not change the shared show or audio analysis.
 Headset appearance and performance are unmeasured.
 
-## Setups and runtime limits
+## Club and runtime limits
 
-- **Architectural**: shell, roof and outer-ring seating; no event stage, event rig, crowd, or guests.
-- **Soundcheck**: stage and rig, two dancers, moving heads, strobes, mirror ball,
-  monumental curved stage LED wall, and integrated ceiling LED architecture.
-- **Techno**: full stage/rig, wrap-around curved LED wall, integrated radial ceiling
-  LED grid, lasers and distributed haze, plus the active quality-tier crowd.
-- **Awakenings Inspired**: full arena setup driving the wrap-around LED backdrop,
-  conical roof LED grid, 24 moving heads, 8 multi-beam lasers, and 12 strobes.
-- **Custom**: starts with the full visual setup; the existing live controls operate
-  lights, lasers, haze, and LEDs.
+Selecting Gashouder opens the full Techno Club setup with its stage, lighting,
+lasers, haze, LED walls and quality-tier crowd. Other setup presets are not
+offered; legacy `preset` URL parameters do not change the club.
 
 The layered event rig combines the 31 m circular arena ring and a 20 m front-of-stage
 bridge, carrying 24 moving heads across six control groups (with 360° radial arena
@@ -361,12 +354,15 @@ band where each fan intersects NPC surfaces, including GPU crowd batches.
 Each active projector also renders a 512-pixel depth map of the visible NPC
 geometry, using the same skinned or interpolated GPU animation as the main view.
 It shadows the fan and its haze layer per pixel. Smoke and dust use the same
-depth maps at particle centres, with readback at most eight times per second per
-projector. Babylon's WebGL readback is synchronous despite returning a promise.
+depth maps at particle centres. Desktop renders both maps every frame and reads
+each at most eight times per second. In VR, each map renders once every three
+frames and reads back at most four times per second; its projector transform
+stays matched to the last rendered map. Babylon's WebGL readback is synchronous
+despite returning a promise.
 Their soft sprites and sampled updates make this an
 approximation, not continuous volumetric transport. Other scene geometry does
 not cast these shadows, and the surface band is not shadowed. Two extra
-projector passes and GPU readback can be expensive, especially with 200 dancers;
+projector passes and GPU readback can still be expensive, especially with 200 dancers;
 their appearance, comfort and cost remain unmeasured on a physical headset.
 The projector targets exclude the desktop prepass and camera post-processing,
 temporarily clear `scene.prePassRenderer` and `scene.needsPreviousWorldMatrices`
@@ -415,8 +411,7 @@ around spot and laser cores and segmented laser ribbons for smoke attenuation.
 The integrated ceiling LED grid is an architectural roof-lighting system tailored to
 the conical steelwork rather than dangling kinetic winch strips. Dancer count follows
 the graphics tier by default, or can be set per device from 0 to 200 in the Club/Crowd
-controls (and stepped by 1 or 10 from the VR Crowd page). Architectural and Soundcheck
-setups retain their fixed limits. Counts above 24 are experimental: the existing 24
+controls (and stepped by 1 or 10 from the VR Crowd page). Counts above 24 are experimental: the existing 24
 appearances repeat, and each dancer retains its own animated skeleton and choreography.
 Extra dancers load one at a time; reducing the count disposes those above the original
 24. High counts can severely reduce frame rate or exhaust device memory. The override

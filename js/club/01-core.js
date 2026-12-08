@@ -61,17 +61,13 @@ class VRClubCore {
     constructor() {
         const params = new URLSearchParams(window.location.search);
         const venueSelect = document.getElementById('venueSelect');
-        const presetSelect = document.getElementById('gashouderPresetSelect');
         const requestedVenue = params.get('venue');
         this.gashouderDemo = VRClubCore.isGashouderDemoRequested(window.location.search);
         this.venueId = this.gashouderDemo ? 'gashouder' : venueSelect
             ? venueSelect.value === 'gashouder' ? 'gashouder' : 'nocturne'
             : ['nocturne', 'gashouder'].includes(requestedVenue) ? requestedVenue : 'nocturne';
-        this.gashouderPreset = this.gashouderDemo ? 'techno' : presetSelect?.value || params.get('preset') || 'techno';
+        this.gashouderPreset = 'techno';
         if (venueSelect) venueSelect.value = this.venueId;
-        if (presetSelect && window.GASHOUDER_PRESETS?.[this.gashouderPreset]) {
-            presetSelect.value = this.gashouderPreset;
-        }
         this.venueConfig = this.venueId === 'gashouder' ? window.GASHOUDER_VENUE : null;
         this.gashouderCrowdOverride = null;
         this.gashouderGPUCrowdEnabled = false;

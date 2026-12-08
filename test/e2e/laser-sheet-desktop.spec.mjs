@@ -177,6 +177,35 @@ test.describe('XR laser-sheet projector shadow targets', () => {
         });
         await enterVR(page);
         await page.waitForTimeout(500);
+        const cadence = await page.evaluate(async () => {
+            const shadows = window.vrClub._laserSheetShadows;
+            const ShadowClass = shadows.constructor;
+            const originalRate = ShadowClass.VR_REFRESH_RATE;
+            const originals = shadows.targets.map(entry => entry.target._render);
+            const counts = [0, 0];
+            shadows.targets.forEach((entry, i) => {
+                entry.target._render = (...args) => { counts[i]++; return originals[i](...args); };
+            });
+            const measure = async rate => {
+                ShadowClass.VR_REFRESH_RATE = rate;
+                counts.fill(0);
+                for (let i = 0; i < 15; i++) {
+                    await new Promise(resolve => window.vrClub.scene.onAfterRenderObservable.addOnce(resolve));
+                }
+                return [...counts];
+            };
+            try {
+                return { everyFrame: await measure(1), reduced: await measure(originalRate) };
+            } finally {
+                ShadowClass.VR_REFRESH_RATE = originalRate;
+                shadows.targets.forEach((entry, i) => { entry.target._render = originals[i]; });
+            }
+        });
+        for (let i = 0; i < 2; i++) {
+            expect(cadence.everyFrame[i]).toBeGreaterThanOrEqual(12);
+            expect(cadence.reduced[i]).toBeGreaterThan(0);
+            expect(cadence.reduced[i] * 2).toBeLessThan(cadence.everyFrame[i]);
+        }
         const vrTargets = await page.evaluate(() => {
             const c = window.vrClub;
             const rigs = c.scene.activeCamera?.rigCameras || [];

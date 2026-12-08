@@ -16,8 +16,6 @@ const uiLog = {
 const venueParams = new URLSearchParams(window.location.search);
 const gashouderDemo = window.VRClubCore?.isGashouderDemoRequested() === true;
 const venueSelect = document.getElementById('venueSelect');
-const presetSelect = document.getElementById('gashouderPresetSelect');
-const presetControl = document.getElementById('gashouderPresetControl');
 const venueHost = window.location.hostname;
 const defaultVenue = venueHost === 'gashouder.mitwee.nl' ||
     venueHost === 'gashouder-vr.pages.dev' || venueHost.endsWith('.gashouder-vr.pages.dev')
@@ -26,16 +24,6 @@ const initialVenue = gashouderDemo ? 'gashouder' : venueParams.get('venue') || d
 if (venueSelect && ['nocturne', 'gashouder'].includes(initialVenue)) {
     venueSelect.value = initialVenue;
 }
-if (presetSelect && window.GASHOUDER_PRESETS?.[venueParams.get('preset')]) {
-    presetSelect.value = venueParams.get('preset');
-}
-if (gashouderDemo && presetSelect) presetSelect.value = 'techno';
-const updateGashouderPresetVisibility = () => {
-    if (presetControl && venueSelect) presetControl.hidden = venueSelect.value !== 'gashouder';
-};
-updateGashouderPresetVisibility();
-if (venueSelect?.addEventListener) venueSelect.addEventListener('change', updateGashouderPresetVisibility);
-
 const venueName = venueId => venueId === 'gashouder' ? 'Gashouder' : 'NOCTURNE';
 
 function ensureMusicLibrary(club) {

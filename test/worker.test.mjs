@@ -20,6 +20,7 @@ test('production relay and account origins include main without admitting isolat
     for (const key of ['ALLOWED_ORIGINS', 'EXTRA_APP_ORIGINS']) {
         const origins = relay.parseAllowedOrigins(config.match(new RegExp(`^${key} = "([^"]+)"`, 'm'))?.[1]);
         assert.ok(origins.includes('https://my-pwa-apps.github.io'), key);
+        assert.ok(origins.includes('https://preview-nocturne.mitwee.nl'), key);
         assert.ok(!origins.includes('https://nocturnedev.mitwee.nl'), key);
         assert.ok(!origins.includes('https://nocturne-dev.pages.dev'), key);
     }
