@@ -388,7 +388,7 @@ class ShowDirector {
                 },
                 gashouderChase: {
                     hue: 0.34, intensity: 0.62, punch: 0.18,
-                    ledPattern: 5, ledLevel: 0.42, ledHarmony: 'match',
+                    ledPattern: 2, ledLevel: 0.44, ledHarmony: 'match',
                     spotlightPattern: 2, spotSequence: 1,
                     spotlightSpeed: 0.7, roofLevel: 0.42, smokeRegion: 'stage',
                     fogIntensity: [1.05, 1.35], fogImmersion: [0.05, 0.22],
@@ -416,7 +416,7 @@ class ShowDirector {
                 },
                 gashouderColumns: {
                     hue: 0.12, palette: 'complementary', intensity: 0.64, punch: 0.18,
-                    ledPattern: 16, ledMulti: true, ledLevel: 0.48, ledHarmony: 'complement',
+                    ledPattern: 0, ledMulti: true, ledLevel: 0.48, ledHarmony: 'complement',
                     spotlightPattern: 1, spotSequence: 5, spotSequenceRate: 4,
                     spotlightSpeed: 0.55, roofLevel: 0.42, smokeRegion: 'all',
                     fogIntensity: 1.1, fogImmersion: 0, fogBurstMode: 'continuous', gashouderCeilingMode: 3
@@ -1787,7 +1787,7 @@ class ShowDirector {
                 intensity: [0.66, 0.82], punch: 0.18, palette: 'analogous', hue: 0.08, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: 0.5, ledLevel: 0.55,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 1, ledWallSpeed: 0.65, ledLevel: 0.55,
                 spotlightPattern: 5, spotlightMode: 1, spotlightSpeed: 1,
                 fogIntensity: 1.2
             },
@@ -1797,7 +1797,7 @@ class ShowDirector {
                 intensity: 0.78, punch: 0.20, palette: 'analogous', hue: 0.58, ledHarmony: 'analogous',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 12, ledWallSpeed: 0.5, ledLevel: 0.55,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 2, ledWallSpeed: 0.6, ledLevel: 0.55,
                 spotlightPattern: 7, spotlightMode: 1, spotlightSpeed: 1,
                 spotHead1Color: 8, spotHead4Color: 8, spotHead1Motion: 2, spotHead4Motion: 2,
                 fogIntensity: 1.2
@@ -1807,7 +1807,7 @@ class ShowDirector {
                 intensity: [0.72, 0.94], punch: 0.30, palette: 'analogous', hue: 0.82, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: 0.65, ledLevel: 0.65,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 0, ledWallSpeed: 0.75, ledLevel: 0.65,
                 spotlightPattern: 6, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 4, spotSequenceRate: 4, spotPrismActive: true,
                 fogIntensity: 1.4
             },
@@ -1816,7 +1816,7 @@ class ShowDirector {
                 intensity: [0.68, 0.84], punch: 0.20, palette: 'analogous', hue: 0.10, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 12, ledWallSpeed: 0.5, ledLevel: 0.55,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 8, ledWallSpeed: 0.55, ledLevel: 0.55,
                 spotlightPattern: 1, spotlightMode: 3, spotlightSpeed: 1, spotSequence: 5, spotSequenceRate: 4,
                 fogIntensity: 1.2
             },
@@ -1825,7 +1825,7 @@ class ShowDirector {
                 intensity: [0.74, 0.94], punch: 0.28, palette: 'analogous', hue: 0.82, ledHarmony: 'complement',
                 lightsActive: true, lasersActive: false, laserSheetActive: false,
                 strobesActive: false, mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: 0.6, ledLevel: 0.60,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 6, ledWallSpeed: 0.7, ledLevel: 0.60,
                 spotlightPattern: 2, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 5, spotSequenceRate: 4,
                 fogIntensity: 1.4
             },
@@ -1860,7 +1860,7 @@ class ShowDirector {
                 lightsActive: false, lasersActive: false, laserSheetActive: true,
                 strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
                 mirrorBallActive: false,
-                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 5, ledLevel: 0.75,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 9, ledWallSpeed: 0.65, ledLevel: 0.72,
                 laserSheetOrigin: 'both', laserSheetMotion: 'lateral',
                 laserSpeed: [0.30, 0.55], fogIntensity: 1.8
             },
@@ -1870,7 +1870,7 @@ class ShowDirector {
                 lightsActive: false, lasersActive: false, laserSheetActive: true,
                 strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
                 mirrorBallActive: false,
-                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 5, ledLevel: 0.75,
+                smokeActive: true, ledWallActive: true, ledMonochrome: false, ledPattern: 7, ledWallSpeed: 0.7, ledLevel: 0.72,
                 laserSheetOrigin: 'both', laserSheetMotion: 'vertical',
                 laserSpeed: [0.32, 0.60], fogIntensity: 1.9
             },
@@ -2031,7 +2031,7 @@ class ShowDirector {
                 strobesActive: true, strobePattern: 'chase', strobeSync: 'bar', strobeSpeed: 1.0,
                 mirrorBallActive: false,
                 smokeActive: true, ledWallActive: true, ledMonochrome: false,
-                ledPattern: 5, ledWallSpeed: 0.65,
+                ledPattern: 3, ledWallSpeed: 0.85,
                 spotlightPattern: 6, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 3, spotSequenceRate: 4,
                 laserSpeed: 0.55, mirrorBallSpeed: 0.3,
                 fogIntensity: 1.5
@@ -2104,7 +2104,7 @@ class ShowDirector {
                 intensity: [0.62, 1.0], punch: 0.30, palette: 'complementary', colorLock: true, hue: 0.90,
                 lightsActive: true, lasersActive: false, strobesActive: false,
                 mirrorBallActive: false, smokeActive: true,
-                ledWallActive: true, ledMonochrome: false, ledPattern: 11, ledWallSpeed: [0.6, 1.0], ledLevel: 0.70,
+                ledWallActive: true, ledMonochrome: false, ledPattern: 0, ledWallSpeed: [0.6, 1.15], ledLevel: 0.70,
                 spotlightPattern: 6, spotlightMode: 1, spotlightSpeed: 1, spotSequence: 4, spotSequenceRate: 2,
 
                 fogIntensity: [1.5, 1.9]

@@ -228,6 +228,82 @@ class LEDPatternMethods {
         return out;
     }
 
+    /**
+     * Shared zero-allocation musical clock for immersive LED geometry.
+     * Anchors pattern travel, symmetry morphing, and stepped geometry to the
+     * club's live beat/bar grid (`spotRigBeat` / `vjDirector.beatNumber`) while
+     * honoring `ledWallSpeed`, kick envelope, and Photosensitive Safe Mode.
+     */
+    _ledMusicState(time, audioData) {
+        const st = this._ledMusic || (this._ledMusic = {
+            lastTime: NaN, animTime: 0, smoothStep: 0, lastStep: NaN,
+            kickSmooth: 0, bpm: 128, beats: 0, beatFrac: 0, step: 0, bar: 0,
+            kick: 0, speed: 1, flow: 0, safe: false
+        });
+        const safe = !!this.photosensitiveSafeMode;
+        const rawSpeed = Number.isFinite(this.ledWallSpeed) ? this.ledWallSpeed : 1;
+        const speed = safe
+            ? Math.min(0.65, Math.max(0.25, rawSpeed * 0.65))
+            : Math.max(0.25, Math.min(2.5, rawSpeed));
+
+        let dt = 0;
+        if (!Number.isFinite(st.lastTime) || time < st.lastTime || time - st.lastTime > 1.0) {
+            st.animTime = time * speed;
+        } else {
+            dt = Math.min(0.1, Math.max(0, time - st.lastTime));
+            st.animTime += dt * speed;
+        }
+        st.lastTime = time;
+
+        const rawBpm = this.vjDirector?.bpm || this.vjBPM || this.bpm || 128;
+        const bpm = Math.max(60, Math.min(200, rawBpm));
+        let beats;
+        if (typeof this.spotRigBeat === 'function') {
+            beats = this.spotRigBeat(time);
+        } else if (this.vjDirector && Number.isFinite(this.vjDirector.beatNumber)) {
+            const inBar = ((this.vjDirector.beatNumber % 4) + 4) % 4;
+            const frac = Math.max(0, Math.min(1, (this.barPhase || 0) * 4 - inBar));
+            beats = this.vjDirector.beatNumber + frac;
+        } else {
+            beats = time * bpm / 60;
+        }
+
+        const stride = (bpm > 150 || safe) ? 2 : 1;
+        const steppedBeat = beats / stride;
+        const step = Math.floor(steppedBeat);
+        const stepFrac = steppedBeat - step;
+        if (!Number.isFinite(st.lastStep) || Math.abs(steppedBeat - st.smoothStep) > 3) {
+            st.smoothStep = steppedBeat;
+        } else {
+            const ease = 1 - Math.exp(-(dt || 1 / 60) / (safe ? 0.34 : 0.13));
+            st.smoothStep += (steppedBeat - st.smoothStep) * ease;
+        }
+        st.lastStep = steppedBeat;
+
+        const hasAudio = !!(audioData && audioData.hasAudio);
+        const bass = hasAudio ? (audioData.bass || 0) : 0;
+        const rawEnv = Math.max(
+            this.beatEnvelope || 0,
+            (this.kickPulse || 0) * 1.35,
+            hasAudio ? Math.max(0, bass - 0.32) * 0.9 : 0
+        );
+        const envTarget = safe ? Math.min(0.32, rawEnv * 0.45) : Math.min(1, rawEnv);
+        const envRate = 1 - Math.exp(-(dt || 1 / 60) * (envTarget > st.kickSmooth ? 22 : 7.5));
+        st.kickSmooth += (envTarget - st.kickSmooth) * envRate;
+
+        st.bpm = bpm;
+        st.beats = beats;
+        st.beatFrac = ((beats % 1) + 1) % 1;
+        st.step = step;
+        st.stepFrac = stepFrac;
+        st.bar = Math.floor(beats / 4);
+        st.kick = st.kickSmooth;
+        st.speed = speed;
+        st.safe = safe;
+        st.flow = st.animTime * 0.52 + beats * 0.58 * Math.min(1.6, 0.55 + speed * 0.45);
+        return st;
+    }
+
     _writeLedAccum(panel, r, g, b) {
         const buf = panel.colorBuffer || (panel.colorBuffer = new BABYLON.Color3());
         if (r < 0.015 && g < 0.015 && b < 0.015) {
@@ -245,63 +321,73 @@ class LEDPatternMethods {
     // === IMMERSIVE DANCE CLUB PATTERNS ===
 
     /**
-     * patternHypnoticSpiral — Architectural Horizon & Monolith Gates (replaces the old rainbow spiral).
+     * patternHypnoticSpiral — Beat-locked Counter-Rotating Spiral Vortex & Cathedral Gates.
      *
-     * Sweeping symmetric vertical light pillars, receding cathedral chevrons, and a bass-reactive
-     * horizon pulse rendered in the show's active palette (`color` + hot white core) rather than a
-     * multi-colored rainbow wheel. Keeps the method name at slot [0] for saved-preset compatibility.
+     * Interleaving logarithmic spiral arms and beat-stepped polygon portals (triangle -> diamond ->
+     * hexagon -> octagon) that counter-rotate and breathe with the kick in the show's active palette.
+     * Keeps the method name at slot [0] for saved-preset compatibility.
      */
     patternHypnoticSpiral(color, time, audioData) {
         const cols = this.ledCols || 21;
         const rows = this.ledRows || 10;
         const centerX = (cols - 1) / 2;
         const centerY = (rows - 1) / 2;
-        const halfW = Math.max(1, centerX);
-        const halfH = Math.max(1, centerY);
+        const layoutScale = Math.min(1, 21 / cols);
+        const tileAspect = cols > 28 ? 0.92 : (cols / rows) * 0.48;
+        const maxR = Math.max(1, Math.hypot(centerX * layoutScale, centerY * tileAspect));
 
+        const m = this._ledMusicState(time, audioData);
         const hasAudio = !!(audioData && audioData.hasAudio);
         const bass = hasAudio ? (audioData.bass || 0) : 0;
-        const mid = hasAudio ? (audioData.mid || 0) : 0;
 
         if (this._spiralBassEnv === undefined) this._spiralBassEnv = 0;
         const k = bass > this._spiralBassEnv ? 0.48 : 0.08;
         this._spiralBassEnv += (bass - this._spiralBassEnv) * k;
-        const breath = hasAudio ? this._spiralBassEnv : (0.35 + 0.35 * Math.sin(time * 1.4));
+        const breath = Math.max(m.kick, hasAudio ? this._spiralBassEnv : (0.35 + 0.35 * Math.sin(m.animTime * 1.4)));
 
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const baseColor = color || this.cachedColors.cyan;
 
-        // Traveling architectural gates expanding symmetrically from the stage center outward along the curve
-        const gateTravel = time * (2.2 + mid * 1.1);
-        const horizonWave = Math.sin(time * 0.9) * 0.22;
+        const barFlip = (m.bar & 1) ? -1 : 1;
+        const spinA = m.flow * 1.15 * barFlip + m.smoothStep * 0.28;
+        const spinB = -m.flow * 0.85 * barFlip - m.smoothStep * 0.18;
+        const arms = 3 + (m.bar % 3); // 3, 4, 5 spiral arms evolving per bar
+        const polySides = 3 + ((m.bar >> 1) % 4); // 3, 4, 5, 6-sided hypnotic inner portal
+        const slice = (Math.PI * 2) / polySides;
+        const cosHalf = Math.cos(Math.PI / polySides);
+        const portalTravel = m.beats * 0.42;
 
         for (let p = 0; p < this.ledPanels.length; p++) {
             const panel = this.ledPanels[p];
-            const nx = Math.abs(panel.col - centerX) / halfW; // 0 at center .. 1 at wing tips
-            const ny = (panel.row - centerY) / halfH;         // -1 at bottom .. +1 at top
+            const dx = (panel.col - centerX) * layoutScale;
+            const dy = (panel.row - centerY) * tileAspect;
+            const r = Math.hypot(dx, dy);
+            const rn = r / maxR;
+            const theta = Math.atan2(dy, dx);
 
-            // 1. Symmetric receding monolith pillars + angled cathedral chevron ribs
-            const chevronCoord = nx * 5.5 + Math.abs(ny) * 1.35 - gateTravel;
-            const gateBand = Math.pow(Math.max(0, Math.cos(chevronCoord * Math.PI)), 6);
+            // 1. Dual counter-rotating logarithmic spiral arms locked to the beat flow
+            const twist = Math.log(r + 1.15) * 3.1;
+            const armA = Math.pow(Math.max(0, Math.cos(theta * arms + twist - spinA)), 5.0);
+            const armB = Math.pow(Math.max(0, Math.cos(theta * arms - twist * 0.85 - spinB)), 6.0);
 
-            // 2. Crisp vertical architectural columns breathing on the kick
-            const pillarScan = Math.pow(Math.max(0, Math.cos((nx * 9.0 - time * 0.65) * Math.PI)), 10) * (0.35 + breath * 0.65);
+            // 2. Beat-marching sacred-polygon portal rings expanding from the vortex eye
+            const aPoly = (((theta + spinB * 0.5) % slice) + slice) % slice - slice * 0.5;
+            const polyDist = (r * Math.cos(aPoly)) / Math.max(0.35, cosHalf);
+            const gateWave = Math.pow(Math.max(0, Math.cos((polyDist * 0.52 - portalTravel) * Math.PI)), 7.0);
 
-            // 3. Glowing horizon line & bass-driven stage foundation
-            const horizonDist = Math.abs(ny - horizonWave * (1 - nx * 0.5));
-            const horizonGlow = Math.exp(-horizonDist * (5.5 - breath * 2.2)) * (0.45 + breath * 0.55);
+            // 3. Hypnotic central singularity breathing on the kick
+            const eyeGlow = Math.exp(-(rn * rn) / (0.045 + breath * 0.035)) * (0.42 + breath * 0.58);
 
-            const intensity = Math.min(1.0, gateBand * 0.78 + pillarScan * 0.55 + horizonGlow * 0.68);
-            if (intensity < 0.04) {
+            const spiralMix = Math.max(armA * 0.85, armB * 0.68) * Math.min(1, rn * 1.45 + 0.15);
+            const intensity = Math.min(1.0, spiralMix + gateWave * 0.56 * (0.5 + breath * 0.5) + eyeGlow);
+            if (intensity < 0.03) {
                 this.updateLEDPanel(panel, baseColor, 0);
                 continue;
             }
 
-            // Monochromatic show palette with crisp white-hot core on peak crests (zero rainbow wheel)
-            const hotCore = Math.max(0, intensity - 0.68) * (0.65 + breath * 0.55);
-            tone.r = Math.min(1, baseColor.r + hotCore);
-            tone.g = Math.min(1, baseColor.g + hotCore);
-            tone.b = Math.min(1, baseColor.b + hotCore);
+            const bandIdx = (armA >= armB ? 0 : 1) ^ (gateWave > 0.55 ? 1 : 0);
+            const crest = Math.max(0, intensity - 0.64) * (0.65 + breath * 0.55);
+            this._resolveLedTone(baseColor, bandIdx, crest, tone);
             this.updateLEDPanel(panel, tone, intensity);
         }
     }
@@ -369,8 +455,8 @@ class LEDPatternMethods {
     }
 
     /**
-     * patternConcentricRings — endless rings rippling outward across the full curved arc
-     * in true physical 1:1 tile proportions and the show's active palette harmony.
+     * patternConcentricRings — beat-born hypnotic superellipse & orbital rings rippling outward
+     * across the full curved arc, morphing smoothly between circular, elliptical, and lobed contours.
      */
     patternConcentricRings(color, time, audioData) {
         const cols = this.ledCols || 21;
@@ -380,23 +466,34 @@ class LEDPatternMethods {
         const layoutScale = Math.min(1, 21 / cols);
         const tileAspect = cols > 28 ? 0.92 : (cols / rows) * 0.48;
 
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
-        const expandSpeed = 3.8 + bass * 2.4;
+        const expandSpeed = 3.8 + bass * 2.2 + m.kick * 0.8;
 
-        const shapes = this._ensureExpandingShapes('rings', time, 0.62, 3.6, 6);
-        const ringWidth = 0.95;
+        const shapes = this._ensureExpandingShapes('rings', m.animTime, 0.58, 3.6, 6, (s, i) => {
+            const seed = (s.serial ?? i) + 1;
+            s.lobes = [0, 3, 4, 6][seed % 4];
+            s.warp = s.lobes === 0 ? 0 : 0.14;
+            s.phase = (seed * 1.0472) % (Math.PI * 2);
+            s.spin = (seed & 1) ? 0.65 : -0.65;
+        });
+        const ringWidth = 0.95 + m.kick * 0.22;
+        const orbitShift = Math.sin(m.beats * Math.PI * 0.25) * 0.85;
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
 
         for (let p = 0; p < this.ledPanels.length; p++) {
             const panel = this.ledPanels[p];
-            const dx = (panel.col - centerX) * layoutScale;
+            const dx = (panel.col - centerX) * layoutScale - orbitShift * 0.35;
             const dy = (panel.row - centerY) * tileAspect;
-            const dist = Math.sqrt(dx * dx + dy * dy);
+            const baseDist = Math.sqrt(dx * dx + dy * dy);
+            const theta = Math.atan2(dy, dx);
 
             let r = 0, g = 0, b = 0;
             for (let i = 0; i < shapes.length; i++) {
                 const s = shapes[i];
                 if (s.age < 0 || s.age > s.life) continue;
+                const warp = s.warp ? (1 + s.warp * Math.cos(s.lobes * theta + s.phase + m.flow * s.spin)) : 1;
+                const dist = baseDist * warp;
                 const radius = s.age * expandSpeed;
                 const offset = Math.abs(dist - radius);
                 if (offset > ringWidth) continue;
@@ -415,8 +512,8 @@ class LEDPatternMethods {
     }
 
     /**
-     * patternNestedSquares — crisp architectural frames blooming across all 72 columns
-     * without vertical squashing, respecting monochrome, colour-lock, and multi-tone cues.
+     * patternNestedSquares — rotating geometric frames that morph between crisp squares,
+     * diamonds, and octagons on the beat across all 72 columns without abrupt full-field steps.
      */
     patternNestedSquares(color, time, audioData) {
         const cols = this.ledCols || 21;
@@ -426,29 +523,47 @@ class LEDPatternMethods {
         const layoutScale = Math.min(1, 21 / cols);
         const tileAspect = cols > 28 ? 0.92 : (cols / rows) * 0.48;
 
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
-        const expandSpeed = 3.4 + bass * 2.2;
+        const expandSpeed = 3.5 + bass * 2.1;
 
-        const shapes = this._ensureExpandingShapes('squares', time, 0.72, 3.8, 5);
-        const lineWidth = 0.88;
+        const shapes = this._ensureExpandingShapes('squares', m.animTime, 0.68, 3.9, 6, (s, i) => {
+            const seed = (s.serial ?? i);
+            // Alternate square (0°), diamond (45°), and octagon blend per spawned frame
+            s.kind = seed % 3;
+            s.tiltDir = (seed & 1) ? 1 : -1;
+        });
+        const lineWidth = 0.90;
+        const baseTurn = m.smoothStep * (Math.PI / 12); // smooth 15° musical rotation per beat
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
 
         for (let p = 0; p < this.ledPanels.length; p++) {
             const panel = this.ledPanels[p];
-            const dx = Math.abs(panel.col - centerX) * layoutScale;
-            const dy = Math.abs(panel.row - centerY) * tileAspect;
-            const dist = Math.max(dx, dy);
+            const px = (panel.col - centerX) * layoutScale;
+            const py = (panel.row - centerY) * tileAspect;
 
             let r = 0, g = 0, b = 0;
             for (let i = 0; i < shapes.length; i++) {
                 const s = shapes[i];
                 if (s.age < 0 || s.age > s.life) continue;
+                const ang = baseTurn * s.tiltDir + (s.kind === 1 ? Math.PI * 0.25 : 0);
+                const ca = Math.cos(ang), sa = Math.sin(ang);
+                const rx = Math.abs(px * ca - py * sa);
+                const ry = Math.abs(px * sa + py * ca);
+                let dist;
+                if (s.kind === 2) {
+                    // Crisp 8-sided octagonal portal
+                    const d45 = (rx + ry) * 0.70710678;
+                    dist = Math.max(rx, ry, d45);
+                } else {
+                    dist = Math.max(rx, ry);
+                }
                 const radius = s.age * expandSpeed;
                 const offset = Math.abs(dist - radius);
                 if (offset > lineWidth) continue;
                 const tBand = 1.0 - offset / lineWidth;
                 const band = tBand * tBand * (3 - 2 * tBand);
-                const cornerAccent = 1.0 + 0.18 * Math.max(0, 1.0 - Math.abs(dx - dy));
+                const cornerAccent = 1.0 + 0.20 * Math.max(0, 1.0 - Math.abs(rx - ry));
                 const lifeFade = Math.pow(1.0 - (s.age / s.life), 0.85);
                 const intensity = band * lifeFade * cornerAccent;
                 if (intensity < 0.015) continue;
@@ -462,8 +577,8 @@ class LEDPatternMethods {
     }
 
     /**
-     * patternMandalaBloom — deterministic radial lotus petals opening across the full curved wall
-     * in physical proportions, harmonised with the show's active colour palette.
+     * patternMandalaBloom — sacred-geometry rosette & star-polygon mandalas opening and
+     * counter-rotating on the beat across the full curved wall in physical proportions.
      */
     patternMandalaBloom(color, time, audioData) {
         const cols = this.ledCols || 21;
@@ -473,17 +588,20 @@ class LEDPatternMethods {
         const layoutScale = Math.min(1, 21 / cols);
         const tileAspect = cols > 28 ? 0.92 : 1.0;
 
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
 
-        const shapes = this._ensureExpandingShapes('mandala', time, 1.6, 4.6, 3, (s, i) => {
+        const shapes = this._ensureExpandingShapes('mandala', m.animTime, 1.45, 4.6, 4, (s, i) => {
             const seed = (s.serial ?? i) + 1;
             const h = (((seed * 2654435761) >>> 0) % 1000) / 1000;
-            s.petals = [6, 8, 10][seed % 3];
-            s.spin = (seed % 2 === 0 ? 1 : -1) * (0.28 + h * 0.28);
+            s.petals = [5, 6, 8, 12][seed % 4];
+            s.spin = (seed % 2 === 0 ? 1 : -1) * (0.32 + h * 0.30);
+            s.sharp = 1.8 + (seed % 3) * 0.55;
         });
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
-        const expandSpeed = 2.6 + bass * 1.4;
+        const expandSpeed = 2.75 + bass * 1.45 + m.kick * 0.5;
         const maxR = Math.hypot(centerX * layoutScale, centerY * tileAspect);
+        const beatTwist = m.smoothStep * 0.22;
 
         for (let p = 0; p < this.ledPanels.length; p++) {
             const panel = this.ledPanels[p];
@@ -497,15 +615,21 @@ class LEDPatternMethods {
                 const s = shapes[i];
                 if (s.age < 0 || s.age > s.life) continue;
                 const radius = s.age * expandSpeed;
-                if (dist > radius + 1.2) continue;
+                if (dist > radius + 1.5) continue;
 
-                const petalRaw = Math.sin(s.petals * theta + s.spin * time);
-                const petal = Math.pow(Math.max(0, petalRaw * 0.5 + 0.5), 2.4);
-                const radialEdge = Math.exp(-Math.abs(dist - radius * 0.78) * 0.65);
+                const dir = s.spin >= 0 ? 1 : -1;
+                const petalAngle = s.petals * theta + s.spin * m.flow + dir * beatTwist;
+                const petalRaw = Math.cos(petalAngle);
+                const innerStar = Math.cos(s.petals * 0.5 * theta - s.spin * m.flow * 0.8);
+                const petal = Math.pow(Math.max(0, petalRaw * 0.5 + 0.5), s.sharp);
+                const contourR = radius * (0.66 + 0.34 * petal);
+                const contourBand = Math.exp(-Math.abs(dist - contourR) * 0.82);
+                const filigree = Math.exp(-Math.abs(dist - radius * 0.45) * 0.9) * Math.max(0, innerStar) * 0.55;
                 const lifeFade = Math.pow(1.0 - (s.age / s.life), 0.8);
-                const intensity = petal * radialEdge * lifeFade * Math.min(1, radius / Math.max(1, maxR) + 0.35);
+                const scaleFill = Math.min(1, radius / Math.max(1, maxR) + 0.38);
+                const intensity = Math.min(1, (contourBand * (0.45 + 0.55 * petal) + filigree) * lifeFade * scaleFill);
                 if (intensity < 0.015) continue;
-                this._resolveLedTone(color, s.serial ?? i, radialEdge * petal * lifeFade, tone);
+                this._resolveLedTone(color, s.serial ?? i, contourBand * petal * lifeFade, tone);
                 r += tone.r * intensity;
                 g += tone.g * intensity;
                 b += tone.b * intensity;
@@ -515,25 +639,27 @@ class LEDPatternMethods {
     }
 
     /**
-     * patternRippleRain — deterministic circular water-droplet ripples spawning across the wall
-     * in true 1:1 physical tile aspect and show-palette harmony.
+     * patternRippleRain — beat-accented geometric ripples (circles, diamonds, hexagons)
+     * blooming and interfering across the wall in 1:1 physical tile aspect.
      */
     patternRippleRain(color, time, audioData) {
         const cols = this.ledCols || 21;
         const rows = this.ledRows || 10;
         const tileAspect = 0.92;
 
-        const shapes = this._ensureExpandingShapes('rain', time, 0.38, 2.6, 9, (s, i) => {
+        const m = this._ledMusicState(time, audioData);
+        const shapes = this._ensureExpandingShapes('rain', m.animTime, 0.36, 2.6, 9, (s, i) => {
             const seed = ((s.serial ?? i) + 1) | 0;
             const hx = (((seed * 2246822519) >>> 0) % 10000) / 10000;
             const hy = (((seed * 3266489917 + 1013904223) >>> 0) % 10000) / 10000;
             s.x = (0.06 + hx * 0.88) * (cols - 1);
             s.y = (0.10 + hy * 0.80) * (rows - 1);
+            s.form = seed % 3; // 0 = circle, 1 = diamond, 2 = hexagon
         });
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
-        const expandSpeed = (cols > 28 ? 8.5 : 5.2) + bass * 3.2;
-        const ringWidth = cols > 28 ? 1.15 : 0.8;
+        const expandSpeed = (cols > 28 ? 8.8 : 5.4) + bass * 3.2 + m.kick * 1.4;
+        const ringWidth = (cols > 28 ? 1.2 : 0.85) + m.kick * 0.18;
 
         for (let p = 0; p < this.ledPanels.length; p++) {
             const panel = this.ledPanels[p];
@@ -541,9 +667,16 @@ class LEDPatternMethods {
             for (let i = 0; i < shapes.length; i++) {
                 const s = shapes[i];
                 if (s.age < 0 || s.age > s.life) continue;
-                const dx = panel.col - s.x;
-                const dy = (panel.row - s.y) * tileAspect;
-                const dist = Math.sqrt(dx * dx + dy * dy);
+                const ax = Math.abs(panel.col - s.x);
+                const ay = Math.abs(panel.row - s.y) * tileAspect;
+                let dist;
+                if (s.form === 1) {
+                    dist = (ax + ay) * 0.76;
+                } else if (s.form === 2) {
+                    dist = Math.max(ax * 0.8660254 + ay * 0.5, ay);
+                } else {
+                    dist = Math.sqrt(ax * ax + ay * ay);
+                }
                 const radius = s.age * expandSpeed;
                 const offset = Math.abs(dist - radius);
                 if (offset > ringWidth) continue;
@@ -589,121 +722,186 @@ class LEDPatternMethods {
     }
 
     patternTunnel(color, time, audioData) {
-        // Anti-aliased architectural perspective portal tunnel across the full curved arc
+        // Hypnotic 3D perspective portal tunnel whose cross-section morphs smoothly across bars
+        // between architectural square, diamond, hexagonal, and circular infinity chambers.
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const centerX = (cols - 1) * 0.5;
         const centerY = (rows - 1) * 0.5;
         const halfW = Math.max(1, centerX);
         const halfH = Math.max(1, centerY);
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const panels = this.ledPanels;
 
+        // Smoothly cycle tunnel geometry every 2 bars: square -> diamond -> hexagon -> circle
+        const morphPos = ((m.beats / 8) % 4 + 4) % 4;
+        const formA = Math.floor(morphPos);
+        const formB = (formA + 1) % 4;
+        const fBlend = morphPos - formA;
+        const smoothBlend = fBlend * fBlend * (3 - 2 * fBlend);
+        const vanishX = Math.sin(m.beats * Math.PI * 0.125) * 0.14;
+        const vanishY = Math.cos(m.beats * Math.PI * 0.25) * 0.10;
+        const twistRate = Math.sin(m.beats * Math.PI / 16) * 0.42;
+        const travel = m.beats * 1.15 + m.animTime * 1.35;
+
+        const metric = (form, ax, ay, r) => {
+            if (form === 0) return Math.max(ax, ay * 0.94);
+            if (form === 1) return (ax + ay * 0.96) * 0.74;
+            if (form === 2) return Math.max(ax * 0.8660254 + ay * 0.5, ay * 0.96);
+            return r;
+        };
+
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
-            const nx = Math.abs(panel.col - centerX) / halfW;
-            const ny = Math.abs(panel.row - centerY) / halfH;
-            const frameDist = Math.max(nx, ny * 0.94);
-            const depthCoord = 1.65 / Math.max(0.14, frameDist + 0.08);
-            const phase = depthCoord * 1.35 + time * 2.4;
-            const rib = Math.pow(Math.max(0, Math.cos(phase)), 5.0);
+            const sx = (panel.col - centerX) / halfW - vanishX;
+            const sy = (panel.row - centerY) / halfH - vanishY;
+            const r = Math.hypot(sx, sy);
+            const twist = twistRate / Math.max(0.28, r + 0.18);
+            const ct = Math.cos(twist), st = Math.sin(twist);
+            const rx = Math.abs(sx * ct - sy * st);
+            const ry = Math.abs(sx * st + sy * ct);
+
+            const dA = metric(formA, rx, ry, r);
+            const dB = metric(formB, rx, ry, r);
+            const frameDist = dA + (dB - dA) * smoothBlend;
+
+            const depthCoord = 1.72 / Math.max(0.13, frameDist + 0.07);
+            const phase = depthCoord * 1.45 + travel;
+            const rib = Math.pow(Math.max(0, Math.cos(phase)), 5.2);
             const portalIndex = Math.floor(phase / (Math.PI * 2)) & 1;
-            const diag = Math.exp(-Math.pow(Math.abs(nx - ny), 2) / 0.035) * 0.28;
-            const depthShade = Math.min(1.0, 0.22 + frameDist * 0.92);
-            const coreGlow = Math.exp(-(nx * nx + ny * ny) / 0.06) * (0.28 + bass * 0.24);
-            const brightness = Math.min(1.0, (rib * depthShade + diag * frameDist + coreGlow));
+            const strut = Math.exp(-Math.pow(Math.abs(rx - ry), 2) / 0.03) * 0.30;
+            const depthShade = Math.min(1.0, 0.20 + frameDist * 0.95);
+            const coreGlow = Math.exp(-(r * r) / (0.055 + m.kick * 0.03)) * (0.30 + bass * 0.24 + m.kick * 0.22);
+            const brightness = Math.min(1.0, rib * depthShade + strut * frameDist + coreGlow);
             this._resolveLedTone(color, portalIndex, rib * frameDist, tone);
             this.updateLEDPanel(panel, tone, brightness);
         }
     }
 
     patternKaleidoscope(color, time, audioData) {
-        // Anti-aliased folded interference facets scaled cleanly across wide curved walls
+        // True N-fold dihedral mirror kaleidoscope (6-, 8-, and 10-fold crystal symmetry)
+        // folding beat-stepped geometric shards across wide curved walls.
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const centerX = (cols - 1) * 0.5;
         const centerY = (rows - 1) * 0.5;
         const layoutScale = Math.min(1, 21 / cols);
+        const tileAspect = cols > 28 ? 0.92 : 1.05;
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const panels = this.ledPanels;
 
+        const symmetry = [6, 8, 10, 8][(m.bar >> 1) % 4];
+        const sector = (Math.PI * 2) / symmetry;
+        const halfSector = sector * 0.5;
+        const spin = m.flow * 0.36 + m.smoothStep * 0.18;
+        const shardShift = m.smoothStep * 0.65;
+
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
-            const x = Math.abs(panel.col - centerX) * layoutScale;
-            const y = Math.abs(panel.row - centerY) * 0.95;
-            const u = Math.max(x, y);
-            const v = Math.min(x, y);
-            const w1 = Math.sin(u * 0.72 - time * 1.55) * Math.cos(v * 0.88 + time * 1.15);
-            const w2 = Math.cos((x + y) * 0.52 - time * 1.05);
-            const facet = Math.max(0, w1 * 0.68 + w2 * 0.36);
-            const brightness = Math.min(1.0, Math.pow(facet, 1.35) * (0.92 + bass * 0.22));
-            const bandIdx = (w1 > w2 ? 0 : 1);
-            this._resolveLedTone(color, bandIdx, Math.max(0, brightness - 0.55), tone);
+            const dx = (panel.col - centerX) * layoutScale;
+            const dy = (panel.row - centerY) * tileAspect;
+            const r = Math.hypot(dx, dy);
+            let a = (((Math.atan2(dy, dx) + spin) % sector) + sector) % sector;
+            if (a > halfSector) a = sector - a; // Mirror fold inside each crystal wedge
+
+            const fx = r * Math.cos(a);
+            const fy = r * Math.sin(a);
+            const chevron = Math.cos((fx * 0.85 + fy * 1.35) - shardShift);
+            const diamond = Math.sin((fx * 1.15 - fy * 1.65) + m.flow * 1.3);
+            const ring = Math.cos(r * 0.72 - m.beats * 0.85);
+
+            const ridgeA = Math.pow(Math.max(0, chevron * 0.55 + ring * 0.45), 1.7);
+            const ridgeB = Math.pow(Math.max(0, diamond * 0.65 + chevron * 0.35), 2.1);
+            const brightness = Math.min(1.0, (ridgeA * 0.78 + ridgeB * 0.52) * (0.88 + bass * 0.20 + m.kick * 0.16));
+            const bandIdx = ridgeB > ridgeA * 0.85 ? 1 : 0;
+            this._resolveLedTone(color, bandIdx, Math.max(0, brightness - 0.52), tone);
             this.updateLEDPanel(panel, tone, brightness);
         }
     }
 
     patternDNAHelix(color, time, audioData) {
-        // Smooth 3D double helix with depth-shaded front/back strands and connecting base-pair rungs
+        // Smooth 3D braided helix ribbons with beat-traveling energy nodes and connecting rungs
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const turns = cols > 28 ? Math.PI * 6 : Math.PI * 4;
         const sigmaSq = cols > 28 ? 1.55 : 0.95;
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const panels = this.ledPanels;
 
+        const twistPhase = m.flow * 1.85 + m.smoothStep * 0.24;
+        const ampScale = 0.37 + 0.06 * Math.sin(m.beats * Math.PI * 0.5) + m.kick * 0.04;
+        const amp = (rows - 1) * Math.min(0.45, ampScale);
+        const midY = (rows - 1) * 0.5;
+        const pulseTravel = m.beats * 1.5;
+
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
-            const phase = (panel.col / Math.max(1, cols - 1)) * turns - time * 2.1;
+            const u = panel.col / Math.max(1, cols - 1);
+            const phase = u * turns - twistPhase;
             const s = Math.sin(phase);
             const zFront = Math.cos(phase);
-            const amp = (rows - 1) * 0.40;
-            const midY = (rows - 1) * 0.5;
             const y1 = midY + s * amp;
             const y2 = midY - s * amp;
 
             const d1 = panel.row - y1;
             const d2 = panel.row - y2;
-            const strand1 = Math.exp(-(d1 * d1) / sigmaSq) * (0.62 + 0.38 * Math.max(0, zFront));
-            const strand2 = Math.exp(-(d2 * d2) / sigmaSq) * (0.62 + 0.38 * Math.max(0, -zFront));
+            const beatPacket = 0.78 + 0.28 * Math.pow(Math.max(0, Math.cos(u * Math.PI * 4 - pulseTravel)), 4);
+            const strand1 = Math.exp(-(d1 * d1) / sigmaSq) * (0.60 + 0.40 * Math.max(0, zFront)) * beatPacket;
+            const strand2 = Math.exp(-(d2 * d2) / sigmaSq) * (0.60 + 0.40 * Math.max(0, -zFront)) * beatPacket;
 
-            const rungMask = Math.pow(Math.max(0, Math.cos(phase * 3)), 10);
-            const between = (panel.row >= Math.min(y1, y2) - 0.4 && panel.row <= Math.max(y1, y2) + 0.4) ? 1 : 0;
-            const rung = rungMask * between * (0.34 + bass * 0.22);
+            const rungMask = Math.pow(Math.max(0, Math.cos(phase * 3)), 9);
+            const between = (panel.row >= Math.min(y1, y2) - 0.45 && panel.row <= Math.max(y1, y2) + 0.45) ? 1 : 0;
+            const rung = rungMask * between * (0.36 + bass * 0.24 + m.kick * 0.16);
 
             const brightness = Math.min(1.0, Math.max(strand1, strand2, rung));
             const strandIdx = strand2 > strand1 ? 1 : 0;
-            this._resolveLedTone(color, strandIdx, Math.max(0, brightness - 0.65), tone);
+            this._resolveLedTone(color, strandIdx, Math.max(0, brightness - 0.62), tone);
             this.updateLEDPanel(panel, tone, brightness);
         }
     }
 
     patternInfinityLoop(color, time, audioData) {
-        // Continuous 56-sample Lissajous figure-8 ribbon with incandescent comet head across wide walls
+        // Hypnotic parametric Lissajous & harmonograph ribbons that evolve smoothly across musical
+        // phrases (figure-8 -> 3:2 trefoil knot -> 4:3 harmonic weave) with dual counter-chasing comets.
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
-        const t = time * 1.85;
+        const m = this._ledMusicState(time, audioData);
+        const t = m.flow * 1.75;
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
 
-        const scaleX = cols > 28 ? (cols - 1) * 0.45 : Math.min(cols, rows) * 0.42;
-        const scaleY = cols > 28 ? (rows - 1) * 0.72 : scaleX;
-        const tube = cols > 28 ? 2.15 : 1.15;
+        const scaleX = cols > 28 ? (cols - 1) * 0.45 : (cols - 1) * 0.43;
+        const scaleY = (rows - 1) * 0.40;
+        const tube = (cols > 28 ? 2.15 : 1.20) + m.kick * 0.22;
         const tubeSq = tube * tube;
         const cx = (cols - 1) * 0.5;
         const cy = (rows - 1) * 0.5;
         const samples = 56;
         const xs = (this._infinityX && this._infinityX.length === samples) ? this._infinityX : (this._infinityX = new Float32Array(samples));
         const ys = (this._infinityY && this._infinityY.length === samples) ? this._infinityY : (this._infinityY = new Float32Array(samples));
+
+        // Phrase-locked harmonic ratios with smooth cross-blend near phrase boundaries
+        const knotMode = (m.bar >> 1) % 3;
+        const freqX = knotMode === 0 ? 1 : (knotMode === 1 ? 2 : 3);
+        const freqY = knotMode === 0 ? 2 : (knotMode === 1 ? 3 : 2);
+        const delta = m.beats * 0.22;
+
         for (let i = 0; i < samples; i++) {
-            const lt = t - i * 0.055;
-            const sinLt = Math.sin(lt);
-            const denom = 1 + sinLt * sinLt;
-            const cosLt = Math.cos(lt);
-            xs[i] = cx + (scaleX * cosLt) / denom;
-            ys[i] = cy + (scaleY * sinLt * cosLt) / denom;
+            const lt = t - i * 0.062;
+            if (knotMode === 0) {
+                const sinLt = Math.sin(lt);
+                const denom = 1 + sinLt * sinLt * 0.45;
+                xs[i] = cx + (scaleX * Math.cos(lt)) / denom;
+                ys[i] = cy + (scaleY * 1.55 * sinLt * Math.cos(lt + 0.18 * Math.sin(delta))) / denom;
+            } else {
+                xs[i] = cx + scaleX * Math.sin(freqX * lt + delta * 0.5);
+                ys[i] = cy + scaleY * Math.sin(freqY * lt);
+            }
         }
 
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
@@ -713,81 +911,110 @@ class LEDPatternMethods {
             const pc = panel.col, pr = panel.row;
             let bestBright = 0;
             let bestHead = 0;
+            let bestStrand = 0;
             for (let i = 0; i < samples; i++) {
-                const dx = pc - xs[i];
-                const dy = (pr - ys[i]) * 0.92;
-                const dSq = dx * dx + dy * dy;
-                if (dSq >= tubeSq) continue;
-                const radial = 1.0 - Math.sqrt(dSq) / tube;
-                const trailFade = 1.0 - (i / samples) * 0.72;
-                const bVal = radial * radial * (3 - 2 * radial) * trailFade;
-                if (bVal > bestBright) {
-                    bestBright = bVal;
-                    bestHead = Math.max(0, 1.0 - i / 10) * radial;
+                // Primary comet + mirrored counter-orbiting twin for balanced symmetry
+                for (let twin = 0; twin < 2; twin++) {
+                    const tx = twin === 0 ? xs[i] : (cols - 1 - xs[i]);
+                    const ty = twin === 0 ? ys[i] : (rows - 1 - ys[i]);
+                    const dx = pc - tx;
+                    const dy = (pr - ty) * 0.92;
+                    const dSq = dx * dx + dy * dy;
+                    if (dSq >= tubeSq) continue;
+                    const radial = 1.0 - Math.sqrt(dSq) / tube;
+                    const trailFade = 1.0 - (i / samples) * 0.72;
+                    const bVal = radial * radial * (3 - 2 * radial) * trailFade;
+                    if (bVal > bestBright) {
+                        bestBright = bVal;
+                        bestHead = Math.max(0, 1.0 - i / 10) * radial;
+                        bestStrand = twin;
+                    }
                 }
             }
-            const brightness = Math.min(1.0, bestBright * (0.94 + bass * 0.18));
-            const lobeIdx = pc >= cx ? 0 : 1;
-            this._resolveLedTone(color, lobeIdx, bestHead, tone);
+            const brightness = Math.min(1.0, bestBright * (0.94 + bass * 0.18 + m.kick * 0.14));
+            this._resolveLedTone(color, bestStrand, bestHead, tone);
             this.updateLEDPanel(panel, tone, brightness);
         }
     }
 
-    patternPlasma(color, time, _audioData) {
-        // Organic interference plasma routed safely through updateLEDPanel (never mutating cachedColors.black)
+    patternPlasma(color, time, audioData) {
+        // Hypnotic cymatic standing-wave interference contours (Chladni nodal geometry)
+        // morphing across musical phrases while respecting monochrome, colourLock, and own-hue plasma.
         const cols = this.ledCols || 28;
-        const scale = cols > 28 ? 0.085 : 0.12;
+        const rows = this.ledRows || 8;
+        const cx = (cols - 1) * 0.5;
+        const cy = (rows - 1) * 0.5;
+        const scaleX = cols > 28 ? 0.095 : 0.14;
+        const scaleY = 0.16;
+        const m = this._ledMusicState(time, audioData);
         const panels = this.ledPanels;
         const scratch = this._ledColor || (this._ledColor = new BABYLON.Color3());
+
+        const modePair = (m.bar >> 1) % 3;
+        const kx = modePair === 0 ? 1.15 : (modePair === 1 ? 1.45 : 0.90);
+        const ky = modePair === 0 ? 1.35 : (modePair === 1 ? 0.95 : 1.55);
+        const phase = m.flow * 1.15 + m.smoothStep * 0.18;
+
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
-            const x = panel.col * scale;
-            const y = panel.row * 0.14;
-            const v1 = Math.sin(x + time);
-            const v2 = Math.sin(y + time * 0.85);
-            const v3 = Math.sin((x + y) * 0.8 + time * 1.1);
-            const v4 = Math.sin(Math.sqrt(x * x + y * y) + time * 0.9);
-            const val = (v1 + v2 + v3 + v4) * 0.25;
+            const x = (panel.col - cx) * scaleX;
+            const y = (panel.row - cy) * scaleY;
+            const r = Math.sqrt(x * x + y * y);
+            const v1 = Math.cos(x * kx * 2.1 + phase) * Math.cos(y * ky * 2.1 - phase * 0.75);
+            const v2 = Math.sin((x + y) * 1.25 - phase * 0.9);
+            const v3 = Math.cos(r * 2.35 - m.beats * 0.72);
+            const val = (v1 * 0.45 + v2 * 0.28 + v3 * 0.27);
+            // Crisp cymatic nodal ridges + undulating harmonic field
+            const ridge = Math.exp(-Math.abs(val) * 3.2);
+            const wave = Math.sin(val * Math.PI) * 0.5 + 0.5;
+            const sculpt = 0.34 + 0.66 * Math.max(wave * 0.85, ridge);
+
             if (this.ledMonochrome) {
-                const lum = Math.sin(val * Math.PI) * 0.45 + 0.55;
-                scratch.r = lum; scratch.g = lum; scratch.b = lum;
+                scratch.r = sculpt; scratch.g = sculpt; scratch.b = sculpt;
             } else if (this.colorLockActive && color) {
-                const mod = Math.sin(val * Math.PI) * 0.42 + 0.58;
-                const hot = Math.max(0, mod - 0.78) * 0.9;
-                scratch.r = Math.min(1, color.r * mod + hot);
-                scratch.g = Math.min(1, color.g * mod + hot);
-                scratch.b = Math.min(1, color.b * mod + hot);
+                const hot = Math.max(0, sculpt - 0.76) * 0.95;
+                scratch.r = Math.min(1, color.r * sculpt + hot);
+                scratch.g = Math.min(1, color.g * sculpt + hot);
+                scratch.b = Math.min(1, color.b * sculpt + hot);
             } else {
-                scratch.r = Math.sin(val * Math.PI) * 0.5 + 0.5;
-                scratch.g = Math.sin(val * Math.PI + 2) * 0.5 + 0.5;
-                scratch.b = Math.sin(val * Math.PI + 4) * 0.5 + 0.5;
+                const hueShift = val * Math.PI + m.flow * 0.35;
+                scratch.r = (Math.sin(hueShift) * 0.5 + 0.5) * sculpt + ridge * 0.16;
+                scratch.g = (Math.sin(hueShift + 2.094) * 0.5 + 0.5) * sculpt + ridge * 0.16;
+                scratch.b = (Math.sin(hueShift + 4.188) * 0.5 + 0.5) * sculpt + ridge * 0.16;
+                scratch.r = Math.min(1, scratch.r);
+                scratch.g = Math.min(1, scratch.g);
+                scratch.b = Math.min(1, scratch.b);
             }
-            this.updateLEDPanel(panel, scratch, 0.92);
+            this.updateLEDPanel(panel, scratch, 0.94);
         }
     }
 
-    patternAurora(color, time, _audioData) {
-        // Multi-harmonic borealis curtains centered vertically on any wall height (10 or 16 rows)
+    patternAurora(color, time, audioData) {
+        // Multi-harmonic borealis curtains & vertical corona rays gently undulating with the bar
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const centerY = (rows - 1) * 0.46;
         const bandHalf = Math.max(2.2, rows * 0.28);
         const xScale = cols > 28 ? 0.11 : 0.20;
+        const m = this._ledMusicState(time, audioData);
         const panels = this.ledPanels;
         const scratch = this._ledColor || (this._ledColor = new BABYLON.Color3());
+        const tFlow = m.animTime;
+        const barSwell = 1.0 + 0.12 * Math.sin(m.beats * Math.PI * 0.5) + m.kick * 0.10;
 
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
             const x = panel.col;
             const y = panel.row;
-            const wave = Math.sin(x * xScale + time * 0.9) * (rows * 0.20)
-                + Math.sin(x * xScale * 2.3 - time * 1.45) * (rows * 0.10);
+            const wave = Math.sin(x * xScale + tFlow * 0.9) * (rows * 0.20)
+                + Math.sin(x * xScale * 2.3 - tFlow * 1.45) * (rows * 0.10);
             const dy = y - (centerY + wave);
             // Asymmetric borealis curtain: crisp lower ribbon edge, taller shimmering upper veil
-            const normDist = dy >= 0 ? dy / (bandHalf * 1.35) : -dy / (bandHalf * 0.78);
+            const normDist = dy >= 0 ? dy / (bandHalf * 1.35 * barSwell) : -dy / (bandHalf * 0.78 * barSwell);
             const curtain = Math.max(0, 1.0 - normDist);
-            const shimmer = 0.78 + 0.22 * Math.sin(x * 0.45 + y * 0.35 - time * 2.1);
-            const brightness = curtain * curtain * shimmer;
+            const rayPillar = 0.76 + 0.24 * Math.pow(Math.max(0, Math.cos(x * xScale * 3.1 - m.beats * 0.35)), 3);
+            const shimmer = 0.80 + 0.20 * Math.sin(x * 0.45 + y * 0.35 - tFlow * 2.1);
+            const brightness = Math.min(1.0, curtain * curtain * shimmer * rayPillar);
             if (this.ledMonochrome) {
                 scratch.r = 0.92; scratch.g = 0.95; scratch.b = 1.0;
             } else if (this.colorLockActive && color) {
@@ -805,26 +1032,34 @@ class LEDPatternMethods {
         }
     }
 
-    patternRainbowRave(_color, time, _audioData) {
-        // Full RGB cycle routed through updateLEDPanel so shared cachedColors.black is never mutated
+    patternRainbowRave(_color, time, audioData) {
+        // Prismatic geometric diamond & chevron refraction lattice cycling smoothly on the beat
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 10;
+        const cx = (cols - 1) * 0.5;
+        const cy = (rows - 1) * 0.5;
+        const scaleX = Math.min(1, 21 / cols);
+        const m = this._ledMusicState(time, audioData);
         const panels = this.ledPanels;
         const scratch = this._ledColor || (this._ledColor = new BABYLON.Color3());
 
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
-            const hue = ((panel.col / cols + panel.row / rows + time) % 1.0 + 1.0) % 1.0;
+            const dx = Math.abs(panel.col - cx) * scaleX;
+            const dy = Math.abs(panel.row - cy);
+            const facetCoord = (dx * 0.065 + dy * 0.085);
+            const hue = ((facetCoord - m.flow * 0.32 - m.smoothStep * 0.05) % 1.0 + 1.0) % 1.0;
             const h = hue * 6;
-            const c = 1.0;
-            const x = c * (1 - Math.abs(h % 2 - 1));
-            if (h < 1) { scratch.r = c; scratch.g = x; scratch.b = 0; }
-            else if (h < 2) { scratch.r = x; scratch.g = c; scratch.b = 0; }
-            else if (h < 3) { scratch.r = 0; scratch.g = c; scratch.b = x; }
-            else if (h < 4) { scratch.r = 0; scratch.g = x; scratch.b = c; }
-            else if (h < 5) { scratch.r = x; scratch.g = 0; scratch.b = c; }
-            else { scratch.r = c; scratch.g = 0; scratch.b = x; }
-            this.updateLEDPanel(panel, scratch, 1.0);
+            const x = 1 - Math.abs(h % 2 - 1);
+            if (h < 1) { scratch.r = 1; scratch.g = x; scratch.b = 0; }
+            else if (h < 2) { scratch.r = x; scratch.g = 1; scratch.b = 0; }
+            else if (h < 3) { scratch.r = 0; scratch.g = 1; scratch.b = x; }
+            else if (h < 4) { scratch.r = 0; scratch.g = x; scratch.b = 1; }
+            else if (h < 5) { scratch.r = x; scratch.g = 0; scratch.b = 1; }
+            else { scratch.r = 1; scratch.g = 0; scratch.b = x; }
+
+            const lattice = 0.62 + 0.38 * Math.cos((dx - dy) * 0.85 + m.beats * 0.9);
+            this.updateLEDPanel(panel, scratch, lattice);
         }
     }
 
@@ -868,61 +1103,72 @@ class LEDPatternMethods {
     }
     
     patternShockwave(color, time, audioData) {
-        // Concentric shockwave fronts sweeping all the way to the outer wings of wide curved walls
+        // Beat-locked geometric shockwave fronts (alternating circles, diamonds, and hexagons)
+        // sweeping all the way to the outer wings of wide curved walls.
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const centerX = (cols - 1) * 0.5;
         const centerY = (rows - 1) * 0.5;
         const tileAspect = cols > 28 ? 0.92 : 1.6;
         const maxSpan = Math.hypot(centerX, centerY * tileAspect) * 1.15;
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
 
-        const waveSpeed = (cols > 28 ? 18 : 13) + bass * 4;
         const ringCount = 4;
         const waveSpacing = maxSpan / ringCount;
-        const ringWidth = cols > 28 ? 2.1 : 1.5;
+        const ringWidth = (cols > 28 ? 2.15 : 1.55) + m.kick * 0.35;
+        const travel = m.beats * (waveSpacing * 0.85) + m.animTime * (cols > 28 ? 5.5 : 3.8);
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const panels = this.ledPanels;
 
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
-            const dx = panel.col - centerX;
-            const dy = (panel.row - centerY) * tileAspect;
-            const dist = Math.sqrt(dx * dx + dy * dy);
+            const ax = Math.abs(panel.col - centerX);
+            const ay = Math.abs(panel.row - centerY) * tileAspect;
+            const dCircle = Math.sqrt(ax * ax + ay * ay);
+            const dDiamond = (ax + ay) * 0.78;
+            const dHex = Math.max(ax * 0.8660254 + ay * 0.5, ay);
 
             let brightness = 0;
             let bestRing = 0;
             for (let i = 0; i < ringCount; i++) {
-                const wavePos = (time * waveSpeed + i * waveSpacing) % maxSpan;
+                const waveTot = travel + i * waveSpacing;
+                const wavePos = ((waveTot % maxSpan) + maxSpan) % maxSpan;
+                const gen = Math.floor(waveTot / maxSpan) + i;
+                const kind = ((gen % 3) + 3) % 3;
+                const dist = kind === 1 ? dDiamond : (kind === 2 ? dHex : dCircle);
                 const ringDist = Math.abs(dist - wavePos);
                 if (ringDist < ringWidth) {
                     const tBand = 1.0 - ringDist / ringWidth;
-                    const fade = Math.pow(Math.max(0, 1.0 - wavePos / maxSpan), 0.72);
-                    const bVal = tBand * tBand * (3 - 2 * tBand) * fade;
+                    const fade = Math.pow(Math.max(0, 1.0 - wavePos / maxSpan), 0.70);
+                    const bVal = tBand * tBand * (3 - 2 * tBand) * fade * (0.92 + bass * 0.14);
                     if (bVal > brightness) {
                         brightness = bVal;
-                        bestRing = i;
+                        bestRing = gen & 1;
                     }
                 }
             }
-            this._resolveLedTone(color, bestRing, Math.max(0, brightness - 0.55), tone);
-            this.updateLEDPanel(panel, tone, brightness);
+            this._resolveLedTone(color, bestRing, Math.max(0, brightness - 0.52), tone);
+            this.updateLEDPanel(panel, tone, Math.min(1, brightness));
         }
     }
     
     patternPulseStar(color, time, audioData) {
-        // Radiant multi-point star corona with anti-aliased rays spanning wide curved walls
+        // Beat-morphing sacred star polygon (5, 6, 8, and 10 points across bars) with
+        // counter-rotating inner star corona and anti-aliased rays spanning wide walls.
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const centerX = (cols - 1) * 0.5;
         const centerY = (rows - 1) * 0.5;
         const layoutScale = Math.min(1, 21 / cols);
-        const tileAspect = cols > 28 ? 0.92 : 1.6;
+        const tileAspect = cols > 28 ? 0.92 : 1.5;
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
 
-        const pulse = Math.sin(time * 3.4) * 0.5 + 0.5;
-        const rotation = time * 0.42;
-        const numPoints = 6;
+        const beatBreath = 0.5 + 0.5 * Math.cos(m.beatFrac * Math.PI * 2);
+        const pulse = m.safe ? (0.45 + 0.25 * Math.sin(m.animTime * 1.8)) : (0.35 + 0.65 * Math.max(beatBreath * 0.65, m.kick));
+        const rotation = m.flow * 0.38 + m.smoothStep * 0.20;
+        const numPoints = [5, 6, 8, 6][(m.bar >> 1) % 4];
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const panels = this.ledPanels;
 
@@ -930,41 +1176,45 @@ class LEDPatternMethods {
             const panel = panels[p];
             const dx = (panel.col - centerX) * layoutScale;
             const dy = (panel.row - centerY) * tileAspect;
-            const angle = Math.atan2(dy, dx) + rotation;
+            const baseAngle = Math.atan2(dy, dx);
             const dist = Math.sqrt(dx * dx + dy * dy);
 
-            const lobe = Math.pow((Math.cos(angle * numPoints) + 1) * 0.5, 2.2);
-            const subLobe = Math.pow((Math.cos(angle * numPoints * 2 - time * 1.1) + 1) * 0.5, 3.0) * 0.45;
-            const innerRadius = 2.2 + pulse * 1.6 + bass * 0.9;
-            const outerRadius = 7.4 + pulse * 3.8 + bass * 1.4;
+            const lobe = Math.pow((Math.cos((baseAngle + rotation) * numPoints) + 1) * 0.5, 2.1);
+            const subLobe = Math.pow((Math.cos((baseAngle - rotation * 0.75) * numPoints * 2) + 1) * 0.5, 2.8) * 0.52;
+            const innerRadius = 2.0 + pulse * 1.5 + bass * 0.85;
+            const outerRadius = 7.6 + pulse * 4.0 + bass * 1.4;
             const starRadius = innerRadius + (outerRadius - innerRadius) * Math.max(lobe, subLobe);
 
             let brightness = 0;
             if (dist < starRadius) {
                 const tRad = 1.0 - dist / starRadius;
-                brightness = Math.pow(tRad, 0.78) * (0.62 + pulse * 0.38);
+                brightness = Math.pow(tRad, 0.74) * (0.60 + pulse * 0.40);
             }
-            const core = Math.exp(-(dist * dist) / 4.2) * (0.45 + bass * 0.3);
-            brightness = Math.min(1.0, brightness + core);
-            this._resolveLedTone(color, lobe > subLobe ? 0 : 1, core, tone);
+            // Crisp geometric star outline ring
+            const rim = Math.exp(-Math.abs(dist - starRadius * 0.92) * 1.15) * 0.45 * (0.5 + lobe * 0.5);
+            const core = Math.exp(-(dist * dist) / 4.2) * (0.45 + bass * 0.30);
+            brightness = Math.min(1.0, brightness + rim + core);
+            this._resolveLedTone(color, lobe >= subLobe ? 0 : 1, core + rim * 0.5, tone);
             this.updateLEDPanel(panel, tone, brightness);
         }
     }
     
     patternRadialPulse(color, time, audioData) {
-        // Anti-aliased searchlight corona with full-arc outward pulse rings
+        // Hypnotic counter-rotating polar turbine & searchlight corona with beat-stepped sectors
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const centerX = (cols - 1) * 0.5;
         const centerY = (rows - 1) * 0.5;
         const tileAspect = cols > 28 ? 0.92 : 1.8;
         const maxSpan = Math.hypot(centerX, centerY * tileAspect) * 1.12;
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
 
         const numRays = 12;
-        const rayRotation = time * 0.28;
-        const pulseDist = (time * (cols > 28 ? 14 : 8.5)) % maxSpan;
-        const pulseWidth = cols > 28 ? 3.2 : 2.0;
+        const rayRotation = m.flow * 0.30 + m.smoothStep * (Math.PI / numRays) * ((m.bar & 1) ? 1 : -1);
+        const pulseDist = ((m.beats * (maxSpan * 0.34) + m.animTime * 3.2) % maxSpan + maxSpan) % maxSpan;
+        const pulseDist2 = ((pulseDist + maxSpan * 0.5) % maxSpan);
+        const pulseWidth = cols > 28 ? 3.3 : 2.1;
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const panels = this.ledPanels;
 
@@ -973,15 +1223,17 @@ class LEDPatternMethods {
             const dx = panel.col - centerX;
             const dy = (panel.row - centerY) * tileAspect;
             const dist = Math.sqrt(dx * dx + dy * dy);
-            const angle = Math.atan2(dy, dx) + rayRotation;
+            const twist = dist * 0.045 * Math.sin(m.beats * Math.PI * 0.25);
+            const angle = Math.atan2(dy, dx) + rayRotation + twist;
 
-            const rayComb = Math.pow(Math.max(0, Math.cos(angle * numRays * 0.5)), 6.0);
-            const pulseDelta = Math.abs(dist - pulseDist);
-            const pulseBand = pulseDelta < pulseWidth
-                ? (1.0 - pulseDelta / pulseWidth) * Math.max(0.2, 1.0 - pulseDist / maxSpan)
-                : 0;
+            const rayComb = Math.pow(Math.max(0, Math.cos(angle * numRays * 0.5)), 5.5);
+            const d1 = Math.abs(dist - pulseDist);
+            const d2 = Math.abs(dist - pulseDist2);
+            const band1 = d1 < pulseWidth ? (1.0 - d1 / pulseWidth) * Math.max(0.22, 1.0 - pulseDist / maxSpan) : 0;
+            const band2 = d2 < pulseWidth ? (1.0 - d2 / pulseWidth) * Math.max(0.22, 1.0 - pulseDist2 / maxSpan) * 0.72 : 0;
+            const pulseBand = Math.max(band1, band2);
             const core = Math.exp(-(dist * dist) / 5.5);
-            const brightness = Math.min(1.0, rayComb * (0.24 + pulseBand * 0.85) + pulseBand * 0.28 + core * (0.85 + bass * 0.2));
+            const brightness = Math.min(1.0, rayComb * (0.24 + pulseBand * 0.86) + pulseBand * 0.30 + core * (0.82 + bass * 0.20 + m.kick * 0.15));
             const sector = Math.floor(((angle / (Math.PI * 2)) % 1 + 1) * numRays) & 1;
             this._resolveLedTone(color, sector, core * 0.8 + pulseBand * 0.5, tone);
             this.updateLEDPanel(panel, tone, brightness);
@@ -989,30 +1241,36 @@ class LEDPatternMethods {
     }
     
     patternWaveCollide(color, time, audioData) {
-        // Counter-sweeping vertical light curtains with smooth exponential wake and central radial bloom
+        // Beat-synchronized converging chevron & curtain waves colliding at stage center
+        // every two beats, launching an expanding diamond halo back across the room.
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const centerX = (cols - 1) * 0.5;
         const centerY = (rows - 1) * 0.5;
+        const m = this._ledMusicState(time, audioData);
         const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
 
-        const waveSpeed = cols > 28 ? 16 : 8;
-        const halfSpan = centerX + 4;
-        const phase = (time * waveSpeed) % (halfSpan * 1.25);
-        const leftWave = phase - 2;
-        const rightWave = (cols - 1) - (phase - 2);
-        const wakeWidth = cols > 28 ? 4.2 : 2.2;
-        const leadWidth = cols > 28 ? 1.6 : 1.0;
+        const halfSpan = centerX + 3;
+        const cycle = ((m.beats * 0.5 + m.animTime * 0.12) % 1 + 1) % 1; // 2-beat convergence cycle
+        const chevronTilt = ((m.bar & 1) ? 1 : -1) * (cols > 28 ? 3.8 : 1.8);
+        const wakeWidth = cols > 28 ? 4.4 : 2.3;
+        const leadWidth = cols > 28 ? 1.7 : 1.05;
 
-        const meetDist = Math.abs(leftWave - centerX);
-        const impact = Math.exp(-(meetDist * meetDist) / (cols > 28 ? 14 : 6));
+        const leftBase = cycle * (halfSpan * 1.18) - 2;
+        const meetDist = Math.abs(leftBase - centerX);
+        const impact = Math.exp(-(meetDist * meetDist) / (cols > 28 ? 16 : 6.5));
         const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
         const panels = this.ledPanels;
 
         for (let p = 0; p < panels.length; p++) {
             const panel = panels[p];
             const x = panel.col;
-            const ny = Math.abs(panel.row - centerY) / Math.max(1, centerY);
+            const sy = (panel.row - centerY) / Math.max(1, centerY);
+            const ny = Math.abs(sy);
+            const chevronOffset = (1 - ny) * chevronTilt;
+
+            const leftWave = leftBase + chevronOffset;
+            const rightWave = (cols - 1) - leftBase - chevronOffset;
 
             const dl = x - leftWave;
             const leftCurtain = dl <= 0
@@ -1024,9 +1282,10 @@ class LEDPatternMethods {
                 ? Math.exp(dr / wakeWidth) * 0.78
                 : Math.exp(-(dr * dr) / (leadWidth * leadWidth));
 
-            const centerDx = (x - centerX) / (cols > 28 ? 6.5 : 3.2);
-            const splash = impact * Math.exp(-(centerDx * centerDx + ny * ny * 0.55)) * (0.95 + bass * 0.25);
-            const curtain = Math.max(leftCurtain, rightCurtain) * (1.0 - ny * 0.22);
+            const centerDx = Math.abs(x - centerX) / (cols > 28 ? 6.8 : 3.3);
+            const diamondDist = centerDx + ny * 0.85;
+            const splash = impact * Math.exp(-(diamondDist * diamondDist) * 1.35) * (0.95 + bass * 0.25 + m.kick * 0.2);
+            const curtain = Math.max(leftCurtain, rightCurtain) * (1.0 - ny * 0.20);
             const brightness = Math.min(1.0, Math.max(curtain, splash));
             const sideIdx = rightCurtain > leftCurtain ? 1 : 0;
             this._resolveLedTone(color, sideIdx, splash, tone);
@@ -1034,55 +1293,73 @@ class LEDPatternMethods {
         }
     }
     
-    patternCellularPulse(color, time, _audioData) {
-        // Organic cell-like blobs that pulse and merge
+    patternCellularPulse(color, time, audioData) {
+        // Beat-choreographed metaball & sacred-contour cells that orbit, fuse into glowing
+        // liquid bridges, and invert into crisp equipotential rings across wide walls.
         const cols = this.ledCols || 28;
         const rows = this.ledRows || 8;
         const wideScale = Math.max(1, cols / 21);
         const yScale = cols > 28 ? (10 / rows) * 2 * wideScale : 2;
-        
-        // Define 4 cell centers that move slowly
-        if (!this._cellularCenters) {
-            this._cellularCenters = Array.from({ length: 4 }, () => ({ x: 0, y: 0, pulse: 0 }));
+        const m = this._ledMusicState(time, audioData);
+        const bass = (audioData && audioData.hasAudio) ? audioData.bass : 0;
+
+        if (!this._cellularCenters || this._cellularCenters.length !== 5) {
+            this._cellularCenters = Array.from({ length: 5 }, () => ({ x: 0, y: 0, pulse: 0 }));
         }
         const cells = this._cellularCenters;
-        cells[0].x = cols * 0.25 + Math.sin(time * 0.5) * 3 * wideScale;
-        cells[0].y = rows * 0.3 + Math.cos(time * 0.7) * 2;
-        cells[1].x = cols * 0.75 + Math.sin(time * 0.6 + 1) * 3 * wideScale;
-        cells[1].y = rows * 0.3 + Math.cos(time * 0.5 + 1) * 2;
-        cells[2].x = cols * 0.25 + Math.sin(time * 0.4 + 2) * 3 * wideScale;
-        cells[2].y = rows * 0.7 + Math.cos(time * 0.8 + 2) * 2;
-        cells[3].x = cols * 0.75 + Math.sin(time * 0.7 + 3) * 3 * wideScale;
-        cells[3].y = rows * 0.7 + Math.cos(time * 0.6 + 3) * 2;
+        const orbit = m.flow * 0.58 + m.smoothStep * 0.16;
+        const beatBreath = 0.5 + 0.5 * Math.cos(m.beatFrac * Math.PI * 2);
+
+        cells[0].x = cols * 0.22 + Math.sin(orbit * 0.9) * 3.4 * wideScale;
+        cells[0].y = rows * 0.30 + Math.cos(orbit * 1.1) * 2.1;
+        cells[1].x = cols * 0.78 + Math.sin(orbit * 1.05 + 1.2) * 3.4 * wideScale;
+        cells[1].y = rows * 0.30 + Math.cos(orbit * 0.85 + 1.2) * 2.1;
+        cells[2].x = cols * 0.22 + Math.sin(orbit * 0.78 + 2.4) * 3.4 * wideScale;
+        cells[2].y = rows * 0.70 + Math.cos(orbit * 1.2 + 2.4) * 2.1;
+        cells[3].x = cols * 0.78 + Math.sin(orbit * 1.15 + 3.6) * 3.4 * wideScale;
+        cells[3].y = rows * 0.70 + Math.cos(orbit * 0.95 + 3.6) * 2.1;
+        // Fifth central nucleus weaving figure-8 bridges between the outer 4 cells
+        cells[4].x = cols * 0.50 + Math.sin(orbit * 0.72) * 4.8 * wideScale;
+        cells[4].y = rows * 0.50 + Math.sin(orbit * 1.44) * 2.3;
+
         for (let i = 0; i < cells.length; i++) {
-            cells[i].pulse = Math.sin(time * (3 + i * 0.5)) * 0.5 + 0.5;
+            const ph = Math.sin(m.flow * 2.2 + i * 1.25) * 0.5 + 0.5;
+            cells[i].pulse = 0.45 + 0.35 * ph + 0.20 * Math.max(beatBreath * 0.6, m.kick);
         }
+
+        const contourBand = (m.bar & 1) === 1;
+        const tone = this._ledColor2 || (this._ledColor2 = new BABYLON.Color3());
 
         for (let panelIndex = 0; panelIndex < this.ledPanels.length; panelIndex++) {
             const panel = this.ledPanels[panelIndex];
-            let totalInfluence = 0;
+            let field = 0;
+            let domIdx = 0;
+            let domVal = 0;
 
-            // Sum influence from all cells (metaball-like)
             for (let i = 0; i < cells.length; i++) {
                 const cell = cells[i];
-                const dist = Math.sqrt(Math.pow(panel.col - cell.x, 2) + Math.pow((panel.row - cell.y) * yScale, 2));
-                const radius = (3 + cell.pulse * 3) * wideScale;
+                const dx = panel.col - cell.x;
+                const dy = (panel.row - cell.y) * yScale;
+                const dist = Math.sqrt(dx * dx + dy * dy);
+                const radius = (3.4 + cell.pulse * 3.2 + bass * 0.8) * wideScale;
                 if (dist < radius) {
-                    totalInfluence += (1.0 - dist / radius) * cell.pulse;
+                    const t = 1.0 - dist / radius;
+                    const contrib = t * t * (3 - 2 * t) * (0.65 + cell.pulse * 0.55);
+                    field += contrib;
+                    if (contrib > domVal) {
+                        domVal = contrib;
+                        domIdx = i;
+                    }
                 }
             }
 
-            const brightness = Math.min(1.0, totalInfluence);
-
-            // Shift color based on brightness for organic feel
-            if (!panel._cellularColor) panel._cellularColor = new BABYLON.Color3();
-            panel._cellularColor.set(
-                color.r * (0.7 + brightness * 0.3),
-                color.g * (0.5 + brightness * 0.5),
-                color.b * (0.8 + brightness * 0.2)
-            );
-
-            this.updateLEDPanel(panel, panel._cellularColor, brightness);
+            // Alternate bars emphasize luminous equipotential contour rings vs glowing merged cores
+            const ringAccent = contourBand
+                ? Math.exp(-Math.pow(field - 0.62, 2) / 0.055) * 0.55
+                : 0;
+            const brightness = Math.min(1.0, field * (contourBand ? 0.76 : 0.95) + ringAccent);
+            this._resolveLedTone(color, domIdx & 1, Math.max(0, brightness - 0.58), tone);
+            this.updateLEDPanel(panel, tone, brightness);
         }
     }
 
@@ -1379,6 +1656,7 @@ class LEDPatternMethods {
         const panels = this.ledPanels;
         if (!panels?.length) return;
         const cols = this.ledCols || 21, rows = this.ledRows || 10;
+        const wideScale = Math.min(1, 21 / cols);
         const beat = this.spotSequence && this.spotSequenceBeat ? this.spotSequenceBeat(time)
             : this.spotRigBeat ? this.spotRigBeat(time)
             : (this.vjDirector?.beatNumber || 0) + ((this.barPhase || 0) * 4 % 1);
@@ -1394,18 +1672,30 @@ class LEDPatternMethods {
         const ease = 1 - Math.exp(-dt / (this.photosensitiveSafeMode ? 0.45 : 0.22));
         const peak = Math.min(1, Math.max(0, ((this.ledWallLevel ?? 0.55) - 0.6) / 0.3));
         const cx = (cols - 1) / 2, cy = (rows - 1) / 2;
+        const turn = (step % 8) * (Math.PI / 8);
+        const ct = Math.cos(turn), st = Math.sin(turn);
         for (let i = 0; i < panels.length; i++) {
-            const panel = panels[i], x = panel.col - cx, y = panel.row - cy;
-            const radius = 2 + step % 4 * 1.5;
+            const panel = panels[i];
+            const x = (panel.col - cx) * wideScale, y = panel.row - cy;
+            const rx = Math.abs(x * ct - y * st), ry = Math.abs(x * st + y * ct);
+            const radius = 2 + (step % 4) * 1.5;
             let shape;
             if (program === 0) shape = Math.max(0, 1 - Math.abs(Math.hypot(x * 0.8, y) - radius));
-            else if (program === 1) shape = Math.max(0, 1 - Math.abs(Math.max(Math.abs(x * 0.7), Math.abs(y)) - radius * 0.65));
-            else if (program === 2) shape = (panel.col + step) % 5 < 2 ? 0.8 : 0;
-            else if (program === 3) shape = Math.max(0, 1 - Math.abs(Math.abs(x) * 0.5 + Math.abs(y) - radius));
-            else if (program === 4) shape = (Math.floor(panel.col / 3) + Math.floor(panel.row / 2) + step) % 3 === 0 ? 0.8 : 0;
-            else if (program === 5) shape = Math.max(0, 1 - Math.abs(y - Math.sin(x * 0.45 + step * 0.5) * 2.5));
-            else if (program === 6) shape = Math.max(0, 1 - Math.abs(Math.abs(y) - (step % 4 + 0.5)));
-            else shape = Math.max(0, 1 - Math.abs(Math.abs(x * 0.6) - Math.abs(y) - step % 3));
+            else if (program === 1) shape = Math.max(0, 1 - Math.abs(Math.max(rx * 0.72, ry) - radius * 0.68));
+            else if (program === 2) {
+                const hex = Math.max(Math.abs(x) * 0.72 + Math.abs(y) * 0.5, Math.abs(y));
+                shape = Math.max(0, 1 - Math.abs(hex - radius * 0.78));
+            } else if (program === 3) shape = Math.max(0, 1 - Math.abs(Math.abs(x) * 0.52 + Math.abs(y) - radius));
+            else if (program === 4) {
+                const r = Math.hypot(x * 0.85, y);
+                const ang = Math.atan2(y, x * 0.85) + step * 0.45;
+                const starR = (2.2 + (step % 3) * 1.1) * (0.72 + 0.28 * Math.cos(ang * 5));
+                shape = Math.max(0, 1 - Math.abs(r - starR));
+            } else if (program === 5) shape = Math.max(0, 1 - Math.abs(y - Math.sin(x * 0.48 + step * 0.65) * 2.6));
+            else if (program === 6) {
+                const chevron = Math.abs(x) * 0.45 + y * ((step & 2) ? 1 : -1);
+                shape = Math.max(0, 1 - Math.abs(chevron - ((step % 4) - 1.5) * 1.6));
+            } else shape = Math.max(0, 1 - Math.abs(Math.abs(x * 0.62) - Math.abs(y) - (step % 3)));
             const target = 0.1 + shape * (this.photosensitiveSafeMode ? 0.3 : 0.55 + 0.3 * peak);
             state.level[i] += (target - state.level[i]) * ease;
             this.updateLEDPanel(panel, color, state.level[i]);
@@ -1537,7 +1827,7 @@ class LEDPatternMethods {
         const fresh = wh.fresh, ft = wh.freshTone;
         fresh.fill(0); ft.fill(0);
         const cx = (cols - 1) / 2, cy = (rows - 1) / 2;
-        const ASPECT = 1.2;                                // panels are 1.2 m wide, 1.0 m tall
+        const ASPECT = cols > 28 ? 0.92 * (21 / cols) : 1.2;
         const flip = (bar & 1) ? -1 : 1;
         // Tone 2 = white-hot, 1 = the accent colour, 0 = the wall colour. At the top of a flash only
         // the even shapes go white-hot, so the wall colour (and the accent) stays visible on the rest.
@@ -1545,13 +1835,14 @@ class LEDPatternMethods {
         const prog = wh.program;
 
         if (prog === 0) {
-            // BARS: vertical bars march sideways a column a beat; alternate bars take the flash.
-            const spacing = en > 0.6 ? 4 : 5;                      // never more than 40% of the columns
-            const width = en > 0.5 ? 2 : 1;
-            const pos = beats * flip;
+            // CHEVRON BARS: symmetric angled portals marching outward/inward on the beat.
+            const spacing = en > 0.6 ? 5 : 6;
+            const width = en > 0.5 ? 2 : 1.4;
+            const pos = beats * 1.15 * flip;
+            const slant = ((bar & 2) ? -0.55 : 0.55);
             for (let p = 0; p < panels.length; p++) {
                 const panel = panels[p];
-                const u = panel.col - pos;
+                const u = Math.abs(panel.col - cx) + Math.abs(panel.row - cy) * slant - pos;
                 const m = ((u % spacing) + spacing) % spacing;
                 if (m >= width) continue;
                 const id = Math.floor(u / spacing);
@@ -1560,36 +1851,48 @@ class LEDPatternMethods {
                 ft[panel.row * cols + panel.col] = tn(id);
             }
         } else if (prog === 1) {
-            // BLOCKS: 3x2 tiles; each beat lights a handful, more as the energy climbs.
+            // SYMMETRIC MOSAIC: mirrored architectural glyphs igniting on the beat across the wall.
             const mod = wh.mod;
             mod.fill(0);
-            const count = 2 + Math.floor(en * 5);
+            const halfModCols = Math.ceil(wh.modCols / 2);
+            const count = 2 + Math.floor(en * 4);
             for (let b = sb; b >= sb - 1; b--) {
                 for (let k = 0; k < count; k++) {
-                    const mi = Math.floor(this._ugHash(b * 7.31 + k * 13.7 + 0.5) * mod.length);
+                    const mc = Math.floor(this._ugHash(b * 7.31 + k * 13.7 + 0.5) * halfModCols);
+                    const mr = Math.floor(this._ugHash(b * 11.17 + k * 5.9 + 0.3) * wh.modRows);
                     const level = b === sb ? lit : lo * 0.9;
-                    if (level > mod[mi]) mod[mi] = level;
+                    const leftIdx = mr * wh.modCols + mc;
+                    const rightIdx = mr * wh.modCols + (wh.modCols - 1 - mc);
+                    if (level > mod[leftIdx]) mod[leftIdx] = level;
+                    if (level > mod[rightIdx]) mod[rightIdx] = level;
                 }
             }
             for (let p = 0; p < panels.length; p++) {
                 const panel = panels[p];
-                const mi = Math.floor(panel.col / 3) + Math.floor(panel.row / 2) * wh.modCols;
+                const mc = Math.floor(panel.col / 3), mr = Math.floor(panel.row / 2);
+                const mi = mr * wh.modCols + mc;
                 const idx = panel.row * cols + panel.col;
                 fresh[idx] = mod[mi];
-                ft[idx] = tn(mi);
+                ft[idx] = tn(mc + mr);
             }
         } else if (prog === 2 || prog === 4) {
-            // RINGS (2) expand from the centre and DIAMONDS (4) collapse into it, one per beat.
-            const diamond = prog === 4;
+            // POLYGON RINGS (2: hexagons/circles expanding) and DIAMONDS/OCTAGONS (4: collapsing), one per beat.
+            const collapse = prog === 4;
             const maxR = Math.hypot(cx * ASPECT, cy) + 1;
+            const hexStyle = (bar & 1) === 1;
             for (let p = 0; p < panels.length; p++) {
                 const panel = panels[p];
-                const dx = (panel.col - cx) * ASPECT, dy = panel.row - cy;
-                const d = diamond ? Math.abs(dx) + Math.abs(dy) * 1.2 : Math.hypot(dx, dy);
+                const ax = Math.abs(panel.col - cx) * ASPECT, ay = Math.abs(panel.row - cy);
+                let d;
+                if (collapse) {
+                    d = hexStyle ? Math.max(ax, ay, (ax + ay) * 0.7071) : ax + ay * 1.15;
+                } else {
+                    d = hexStyle ? Math.max(ax * 0.866 + ay * 0.5, ay) : Math.hypot(ax, ay);
+                }
                 let best = 0, bestTone = 0;
                 for (let k = 0; k < 3; k++) {
                     const age = (beats / stride - (sb - k));       // stepped beats since this ring was born
-                    const r = diamond ? maxR * 1.3 * (1 - age / 3) : age * (maxR / 3);
+                    const r = collapse ? maxR * 1.3 * (1 - age / 3) : age * (maxR / 3);
                     const thick = 1.0 + 0.5 * en;
                     const off = Math.abs(d - r);
                     if (off >= thick) continue;
@@ -1599,59 +1902,64 @@ class LEDPatternMethods {
                 if (best > 0) { fresh[panel.row * cols + panel.col] = best; ft[panel.row * cols + panel.col] = bestTone; }
             }
         } else if (prog === 3) {
-            // SLATS: horizontal bars that slide up and down; alternate bars take the flash.
+            // WAVE SLATS: horizontal harmonic ribbons that undulate and step on the beat.
             const spacing = 3;
             const pos = beats * 0.75 * flip;
+            const waveAmp = 0.85 * Math.sin(beats * Math.PI * 0.25);
             for (let p = 0; p < panels.length; p++) {
                 const panel = panels[p];
-                const u = panel.row - pos;
+                const xNorm = (panel.col - cx) / Math.max(1, cx);
+                const u = panel.row - pos + Math.cos(xNorm * Math.PI * 2) * waveAmp;
                 const m = ((u % spacing) + spacing) % spacing;
-                if (m >= 1) continue;
+                if (m >= 1.05) continue;
                 const id = Math.floor(u / spacing);
                 const idx = panel.row * cols + panel.col;
                 fresh[idx] = ((id & 1) === (sb & 1)) ? lit : lo;
                 ft[idx] = tn(id);
             }
         } else if (prog === 5) {
-            // SCAN: a vertical line crosses the wall once a bar (the direction alternates),
-            // and at higher energy a horizontal one crosses every two bars.
+            // PRISM SCAN: symmetric dual cross-hairs / X-prism sweeping across the wall once per bar.
             const sweep = (beats / 4 - bar);                      // 0..1 across the bar
-            const x = (flip > 0 ? sweep : 1 - sweep) * (cols - 1);
+            const spanX = (flip > 0 ? sweep : 1 - sweep) * cx;
             const y = ((beats / 8) % 1) * (rows - 1);
             for (let p = 0; p < panels.length; p++) {
                 const panel = panels[p];
                 const idx = panel.row * cols + panel.col;
-                const vx = Math.max(0, 1 - Math.abs(panel.col - x) / 1.1);
-                const vy = en > 0.35 ? Math.max(0, 1 - Math.abs(panel.row - y) / 0.9) : 0;
+                const distSymX = Math.abs(Math.abs(panel.col - cx) - spanX);
+                const vx = Math.max(0, 1 - distSymX / 1.15);
+                const vy = en > 0.35 ? Math.max(0, 1 - Math.abs(panel.row - y) / 0.95) : 0;
                 const v = Math.max(vx, vy * 0.85);
                 if (v > 0) { fresh[idx] = v * lit; ft[idx] = tn(vx >= vy ? 0 : 1); }
             }
         } else if (prog === 6) {
-            // CHECKER: 2x2 blocks that invert every beat. Half the wall is always lit, so
-            // the total light holds steady while every panel changes at only half the beat rate.
-            // The new half ramps in over the first fifth of the beat while the old half decays, so
-            // an inversion is a cross-fade at constant coverage, not a frame of full wall.
+            // DIAMOND LATTICE: diagonal geometric tiles that invert smoothly every beat.
+            // Half the wall is lit, cross-fading at constant coverage without a full-wall flash.
             const ramp = this._ugSmooth((beats / stride - sb) / 0.2);
             for (let p = 0; p < panels.length; p++) {
                 const panel = panels[p];
-                const parity = (Math.floor(panel.col / 2) + Math.floor(panel.row / 2) + sb) & 1;
+                const gx = Math.floor((panel.col + panel.row) / 3);
+                const gy = Math.floor((panel.col - panel.row + rows * 2) / 3);
+                const parity = (gx + gy + sb) & 1;
                 if (parity) continue;
                 const idx = panel.row * cols + panel.col;
                 fresh[idx] = lit * 0.9 * ramp;
-                ft[idx] = tn(sb);
+                ft[idx] = tn(sb + (gx & 1));
             }
         } else {
-            // RADAR: one or two wedges sweeping round the centre, a turn every two bars.
-            const wedges = en > 0.5 ? 2 : 1;
+            // STARBURST TURBINE: symmetric counter-sweeping geometric wedges around the centre.
+            const wedges = en > 0.5 ? 3 : 2;
             const theta = (beats / 8) * Math.PI * 2 * flip;
-            const width = 0.42 + 0.25 * fl;
+            const width = 0.34 + 0.20 * fl;
             for (let p = 0; p < panels.length; p++) {
                 const panel = panels[p];
-                const ang = Math.atan2(panel.row - cy, (panel.col - cx) * ASPECT);
+                const dx = (panel.col - cx) * ASPECT, dy = panel.row - cy;
+                const r = Math.hypot(dx, dy);
+                const ang = Math.atan2(dy, dx) + r * 0.06 * flip;
                 let best = 0, tone = 0;
                 for (let w = 0; w < wedges; w++) {
-                    let d = Math.abs(ang - (theta + w * Math.PI));
-                    d = Math.min(d % (Math.PI * 2), Math.PI * 2 - (d % (Math.PI * 2)));
+                    const targetAng = theta + w * (Math.PI * 2 / wedges);
+                    let d = Math.abs(ang - targetAng) % (Math.PI * 2);
+                    if (d > Math.PI) d = Math.PI * 2 - d;
                     const v = Math.max(0, 1 - d / width);
                     if (v > best) { best = v; tone = w; }
                 }

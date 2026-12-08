@@ -18403,6 +18403,117 @@ test('Gashouder 72x16 LED patterns keep cachedColors.black immutable, span wide 
     assert.ok(maxRedMulti > maxRedLocked * 1.5, 'ledMulti must blend ledAccentColor crests when colour lock is off');
 });
 
+test('hypnotic geometric LED patterns morph on the beat grid, stay distinct, and avoid abrupt full-field flashes', () => {
+    const BABYLON = makeBabylonStub();
+    const { LEDPatterns } = loadClassic('js/ledPatterns.js', { BABYLON }).window;
+    const cols = 21, rows = 10, bpm = 128;
+    const baseColor = new BABYLON.Color3(0.12, 0.65, 1.0);
+    const accentColor = new BABYLON.Color3(1.0, 0.25, 0.55);
+    const geometricPatterns = [
+        'patternHypnoticSpiral',
+        'patternConcentricRings',
+        'patternNestedSquares',
+        'patternMandalaBloom',
+        'patternRippleRain',
+        'patternShockwave',
+        'patternPulseStar',
+        'patternRadialPulse',
+        'patternWaveCollide',
+        'patternCellularPulse',
+        'patternTunnel',
+        'patternKaleidoscope',
+        'patternDNAHelix',
+        'patternInfinityLoop',
+        'patternPlasma'
+    ];
+
+    const signatures = new Set();
+    for (const name of geometricPatterns) {
+        let beat = 0;
+        const makeProbe = (safe) => Object.assign({}, LEDPatterns, {
+            ledCols: cols,
+            ledRows: rows,
+            ledWallSpeed: 1.0,
+            ledMulti: true,
+            ledMonochrome: false,
+            colorLockActive: false,
+            photosensitiveSafeMode: safe,
+            ledAccentColor: accentColor,
+            bpm,
+            vjBPM: bpm,
+            beatEnvelope: 0,
+            kickPulse: 0,
+            vjDirector: { bpm, beatNumber: 0 },
+            spotRigBeat: () => beat,
+            cachedColors: { cyan: new BABYLON.Color3(0, 1, 1), black: new BABYLON.Color3(0, 0, 0) },
+            ledPanels: Array.from({ length: cols * rows }, (_, i) => ({
+                col: i % cols,
+                row: Math.floor(i / cols),
+                colorBuffer: new BABYLON.Color3(),
+                material: { emissiveColor: new BABYLON.Color3() }
+            }))
+        });
+
+        const club = makeProbe(false);
+        let prevMean = 0;
+        let maxMeanStep = 0;
+        let snapshotBar0 = '';
+        let snapshotBar2 = '';
+        for (let frame = 0; frame < 480; frame++) {
+            const t = frame / 60;
+            beat = t * bpm / 60;
+            club.vjDirector.beatNumber = Math.floor(beat);
+            club.barPhase = ((beat % 4) + 4) % 4 / 4;
+            const beatFrac = beat - Math.floor(beat);
+            club.beatEnvelope = Math.exp(-beatFrac * 4.5);
+            club.kickPulse = club.beatEnvelope * 0.35;
+            club[name](baseColor, t, { hasAudio: true, bass: 0.65, mid: 0.45, treble: 0.3 });
+
+            let mean = 0;
+            for (const p of club.ledPanels) {
+                const c = p.material.emissiveColor;
+                assert.ok(Number.isFinite(c.r) && Number.isFinite(c.g) && Number.isFinite(c.b), `${name} wrote non-finite RGB`);
+                mean += (c.r + c.g + c.b) / 3;
+            }
+            mean /= club.ledPanels.length;
+            if (frame > 2) maxMeanStep = Math.max(maxMeanStep, Math.abs(mean - prevMean));
+            prevMean = mean;
+
+            if (frame === 60) {
+                snapshotBar0 = club.ledPanels.map(p => Math.round(Math.max(p.material.emissiveColor.r, p.material.emissiveColor.g, p.material.emissiveColor.b) * 8)).join('');
+            }
+            if (frame === 300) {
+                snapshotBar2 = club.ledPanels.map(p => Math.round(Math.max(p.material.emissiveColor.r, p.material.emissiveColor.g, p.material.emissiveColor.b) * 8)).join('');
+            }
+        }
+        assert.notEqual(snapshotBar0, snapshotBar2, `${name} did not evolve across musical bars`);
+        assert.ok(maxMeanStep < 0.14, `${name} jumped whole-wall brightness by ${maxMeanStep.toFixed(3)} in one frame`);
+        signatures.add(snapshotBar2);
+
+        // Verify musical beat phase directly shapes geometry even at identical wall-clock time
+        const phaseA = makeProbe(false);
+        beat = 0.25;
+        phaseA[name](baseColor, 10.0, { hasAudio: true, bass: 0.5, mid: 0.4, treble: 0.2 });
+        const sigBeatA = phaseA.ledPanels.map(p => p.material.emissiveColor.b.toFixed(2)).join(',');
+
+        const phaseB = makeProbe(false);
+        beat = 6.75;
+        phaseB[name](baseColor, 10.0, { hasAudio: true, bass: 0.5, mid: 0.4, treble: 0.2 });
+        const sigBeatB = phaseB.ledPanels.map(p => p.material.emissiveColor.b.toFixed(2)).join(',');
+        if (name !== 'patternRippleRain' && name !== 'patternConcentricRings') {
+            assert.notEqual(sigBeatA, sigBeatB, `${name} ignored musical beat/bar progression`);
+        }
+
+        // Safe Mode caps step speed and kick modulation smoothly
+        const safeClub = makeProbe(true);
+        beat = 4.0;
+        safeClub[name](baseColor, 2.0, { hasAudio: true, bass: 0.9, mid: 0.5, treble: 0.4 });
+        assert.ok(safeClub._ledMusic.speed <= 0.65, `${name} exceeded Safe Mode speed cap`);
+        assert.ok(safeClub._ledMusic.kick <= 0.32, `${name} exceeded Safe Mode kick modulation cap`);
+    }
+    assert.equal(signatures.size, geometricPatterns.length, 'every geometric pattern must produce a distinct wall image');
+});
+
 test('Gashouder 14x4 curved LED air grid and 8-emitter plume medium density avoid spatial smearing and compounding', () => {
     const BABYLON = makeBabylonStub();
     const animWin = loadClassic('js/club/07-animation-core.js', {
