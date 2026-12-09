@@ -57,6 +57,9 @@ neutral and governs flashes; master zero immediately blacks show-owned output.
 Keep sheet speed/opacity bounded, maximum smoke output tier-aware, both automatic
 bursts on one musical clock, manual bursts expiring, and sequences advancing
 through missed detector beats without exceeding the cadence governor.
+NOCTURNE's nozzle plumes are smaller and disperse in roughly 4–8 seconds,
+rather than Gashouder's 8–16 seconds, to avoid a hanging curtain across the DJ
+stage. Keep its thin ambient haze and Gashouder's larger plumes unchanged.
 Independent movable/pickable heads and their ordinary soft pools remain intact.
 Projected gobo filters are removed from controls, rendering and shared state.
 Imports of complete older presets discard their retired gobo fields.

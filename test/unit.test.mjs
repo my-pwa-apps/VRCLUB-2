@@ -7832,6 +7832,71 @@ test('seat picks choose the nearest cushion and preserve tracked VR height', () 
     assert.equal(club._activeSeat, null);
 });
 
+test('NOCTURNE nozzle smoke stays compact and clears sooner without reducing Gashouder or ambient haze', () => {
+    const B = require('../js/vendor/babylon.js');
+    const engine = new B.NullEngine();
+    const scenes = [];
+    const canvasContext = {
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() {},
+        createRadialGradient: () => ({ addColorStop() {} }),
+        fillRect() {}
+    };
+    const { window } = loadClassic('js/club/05-fixtures.js', {
+        BABYLON: { ...B, Texture: class {
+            constructor(_url, scene) {
+                return B.RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, scene);
+            }
+        } },
+        VRClubEnvironment: class {},
+        document: { createElement: () => ({ getContext: () => canvasContext, toDataURL: () => '' }) }
+    });
+    const fixtures = window.VRClubFixtures.prototype;
+    const create = (gashouderLighting) => {
+        const scene = new B.Scene(engine);
+        scenes.push(scene);
+        scene.getAnimationRatio = () => 1;
+        const club = Object.assign(Object.create(fixtures), {
+            scene, gashouderLighting, graphicsTier: 'balanced',
+            tierSettings: { fogParticleCapacity: 500, hazeCapacity: 800 },
+            vrSettings: { desktop: { hazeAlpha: [0.04, 0.03] } },
+            materialFactory: {
+                createStandardMaterial: name => new B.StandardMaterial(name, scene),
+                createPBRMaterial: name => new B.PBRMaterial(name, scene),
+                getPreset: name => new B.StandardMaterial(name, scene)
+            }
+        });
+        club.createHyperrealisticSmoke();
+        // animate(true) bypasses render-frame deduplication; use normal-time steps, not accelerated prewarming.
+        for (const { emitter } of club.fogMachines) emitter.preWarmStepOffset = 1;
+        return club;
+    };
+    const advance = (club, seconds) => {
+        for (let frame = 0; frame < seconds * 60; frame++) {
+            for (const { emitter } of club.fogMachines) emitter.animate(true);
+        }
+    };
+    try {
+        const nocturne = create(null);
+        const gashouder = create({ fogMachineCount: 8 });
+        for (const club of [nocturne, gashouder]) advance(club, 20);
+        const particles = club => club.fogMachines.flatMap(({ emitter }) => emitter.particles);
+        const largest = club => Math.max(...particles(club).map(p => p.size));
+        assert.ok(largest(nocturne) < largest(gashouder) * 0.7,
+            'NOCTURNE must not inherit the hall-sized billows');
+        assert.equal(nocturne.haze.emitRate, gashouder.haze.emitRate, 'ambient beam haze is unchanged');
+        for (const club of [nocturne, gashouder]) {
+            for (const { emitter } of club.fogMachines) emitter.emitRate = 0;
+            advance(club, 9);
+        }
+        assert.equal(particles(nocturne).length, 0, 'NOCTURNE plumes must disperse within nine seconds');
+        assert.ok(particles(gashouder).length > 0, 'Gashouder retains its longer-lived plumes');
+    } finally {
+        for (const scene of scenes) scene.dispose();
+        engine.dispose();
+    }
+});
+
 test('smoke drift is smooth, bounded and independent of frame rate', () => {
     const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
     const drift = window.VRClubAnimationCore.prototype._driftAirParticles;
