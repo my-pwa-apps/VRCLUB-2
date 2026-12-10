@@ -2693,10 +2693,12 @@ function initSocialBar(mp) {
         bar.hidden = !visible;
         if (!visible) closeAll();
         if (micBtn) {
-            micBtn.setAttribute('aria-pressed', String(mp.micEnabled));
-            micBtn.classList.toggle('active', mp.micEnabled);
-            if (micLabel) micLabel.textContent = mp.micEnabled ? (mp.voiceAudience === null ? 'Mic: everyone' : 'Mic: selected') : 'Mic off';
-            micBtn.setAttribute('aria-label', `Microphone ${mp.micEnabled ? 'on' : 'off'}. Audience: ${mp.audienceLabel('voice')}. Change recipients in People, Talk.`);
+            const micReady = mp.micEnabled && !mp.micStarting;
+            micBtn.setAttribute('aria-pressed', String(micReady));
+            micBtn.classList.toggle('active', micReady);
+            if (micLabel) micLabel.textContent = mp.micStarting ? 'Cancel mic start' : mp.micEnabled ? (mp.voiceAudience === null ? 'Mic: everyone' : 'Mic: selected') : 'Mic off';
+            micBtn.setAttribute('aria-label', mp.micStarting ? 'Cancel microphone startup. Allow browser permission if requested.' :
+                `Microphone ${mp.micEnabled ? 'on' : 'off'}. Audience: ${mp.audienceLabel('voice')}. Change recipients in People, Talk.`);
         }
         for (const button of tray ? tray.querySelectorAll('[data-gesture="dance"]') : []) {
             button.setAttribute('aria-pressed', String(mp.dancing));
@@ -3050,8 +3052,8 @@ function initNetworkMenu() {
         if (connectBtnLabel) connectBtnLabel.textContent = connecting ? 'Cancel' : 'Join room';
         for (const input of [nameInput, roomInput, serverUrlInput]) if (input) input.disabled = connecting;
         if (micBtn) {
-            setToggleState(micBtn, mp.micEnabled);
-            if (micBtnLabel) micBtnLabel.textContent = mp.micEnabled ? 'Turn my microphone off' : 'Turn my microphone on';
+            setToggleState(micBtn, mp.micEnabled && !mp.micStarting);
+            if (micBtnLabel) micBtnLabel.textContent = mp.micStarting ? 'Cancel microphone startup' : mp.micEnabled ? 'Turn my microphone off' : 'Turn my microphone on';
         }
         if (duckBtn) {
             duckBtn.textContent = `Lower the music while people talk: ${mp.duckForVoice ? 'ON' : 'OFF'}`;

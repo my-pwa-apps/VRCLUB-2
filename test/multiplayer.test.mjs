@@ -570,6 +570,116 @@ test('gestures, emoji and the mic do nothing while disconnected', async () => {
     assert.deepEqual(plain(mp.people()), []);
 });
 
+test('VR microphone shows permission progress and failure rather than claiming it turned off', async () => {
+    const { mp, context, window } = connectedController();
+    context.VRClubAnimationFinish = class {};
+    vm.runInContext(readClubSource(join(ROOT, 'js/club/10-ui.js')), context);
+    const ui = Object.create(window.VRClubUI.prototype);
+    ui._multiplayer = () => mp;
+    ui._refreshVRQuickMenu = () => {};
+    const messages = [];
+    ui.showErrorMessage = message => messages.push(message);
+    let rejectCapture;
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise((resolve, reject) => { rejectCapture = reject; }) } };
+    const pending = ui._runVRNetworkAction({ op: 'mic' });
+    assert.equal(mp.micStarting, true);
+    assert.match(ui._vrNetSubtitle('voiceAudience'), /ALLOW MICROPHONE/);
+    assert.equal(ui._vrNetValue({ op: 'mic' }, false), 'PRESS TO CANCEL');
+    const error = new Error('Permission denied');
+    error.name = 'NotAllowedError';
+    rejectCapture(error);
+    await pending;
+    assert.equal(mp.micEnabled, false);
+    assert.equal(mp.micStarting, false);
+    assert.match(ui._vrNetSubtitle('voiceAudience'), /QUEST BROWSER SETTINGS/);
+    assert.equal(ui._vrNetValue({ op: 'mic' }, false), 'SEE MIC PAGE');
+    assert.ok(!messages.includes('Microphone off'));
+});
+
+test('a pending microphone request cannot block or overwrite a later room attempt', async () => {
+    const { mp, context } = connectedController();
+    const captures = [];
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise((resolve, reject) => captures.push({ resolve, reject })) } };
+    const first = mp.toggleMic();
+    mp.disconnect();
+    mp.connect({ serverUrl: 'wss://relay.example', room: 'next' });
+    FakeSocket.instances.at(-1).receive({ type: 'welcome', id: 'me', hostId: 'me', peers: [] });
+    const second = mp.toggleMic();
+    const oldError = new Error('Old request denied');
+    oldError.name = 'NotAllowedError';
+    captures[0].reject(oldError);
+    await first;
+    assert.equal(mp.micStarting, true);
+    assert.match(mp.micStatus, /permission/);
+    const error = new Error('New request denied');
+    error.name = 'NotAllowedError';
+    captures[1].reject(error);
+    await second;
+    assert.equal(mp.micStarting, false);
+    assert.match(mp.micStatus, /Quest Browser/);
+});
+
+test('VR microphone reports an SFU publication failure instead of an off confirmation', async () => {
+    const { mp } = connectedController();
+    mp.client.enableVoice = async () => {
+        mp.client.disableVoice();
+        mp.client.onError(new Error('SFU negotiation timed out.'));
+    };
+    assert.equal(await mp.toggleMic(), false);
+    assert.equal(mp.micStarting, false);
+    assert.match(mp.micStatus, /SFU negotiation timed out/);
+});
+
+test('unanswered microphone permission expires, allows retry and stops a late capture', async () => {
+    const { mp, context } = connectedController();
+    const timers = new Map();
+    let timerId = 0;
+    context.setTimeout = (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; };
+    context.clearTimeout = id => timers.delete(id);
+    const captures = [];
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise(resolve => captures.push(resolve)) } };
+    const first = mp.toggleMic();
+    const deadline = [...timers.values()].find(timer => timer.ms === 30000);
+    assert.ok(deadline);
+    deadline.fn();
+    assert.equal(await first, false);
+    assert.equal(mp.micStarting, false);
+    assert.match(mp.micStatus, /permission timed out/);
+    const second = mp.toggleMic();
+    let stopped = 0;
+    captures[0]({ getTracks: () => [{ stop() { stopped++; } }] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(stopped, 1);
+    assert.equal(mp.micEnabled, false);
+    assert.equal(mp.micStarting, true);
+    captures[1]({ getTracks: () => [] });
+    assert.equal(await second, true);
+    assert.equal(mp.micStarting, false);
+    assert.equal(timers.size, 0);
+    mp.disconnect();
+});
+
+test('microphone startup can be cancelled and retried without an old completion clearing the new request', async () => {
+    const { mp, context } = connectedController();
+    const captures = [];
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise(resolve => captures.push(resolve)) } };
+    const first = mp.toggleMic();
+    assert.equal(await mp.toggleMic(), false);
+    assert.equal(mp.micStarting, false);
+    const second = mp.toggleMic();
+    await first;
+    assert.equal(mp.micStarting, true);
+    assert.equal(captures.length, 2);
+    let stopped = false;
+    captures[0]({ getTracks: () => [{ stop() { stopped = true; } }] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(stopped, true);
+    assert.equal(mp.micEnabled, false);
+    captures[1]({ getTracks: () => [] });
+    assert.equal(await second, true);
+    mp.disconnect();
+});
+
 test('a head nod in VR becomes the nod gesture, once, and never when looking up and staying there', () => {
     const { mp, socket } = connectedController();
     let pitch = 0;

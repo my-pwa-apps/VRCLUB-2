@@ -60,6 +60,13 @@ through missed detector beats without exceeding the cadence governor.
 NOCTURNE's nozzle plumes are smaller and disperse in roughly 4–8 seconds,
 rather than Gashouder's 8–16 seconds, to avoid a hanging curtain across the DJ
 stage. Keep its thin ambient haze and Gashouder's larger plumes unchanged.
+Smoke tint uses emitting head colours and the LED wall's actual output, not a
+selected colour from a dark fixture. VR microphone startup and failures appear
+on the microphone audience page; browser permission and SFU publication must
+remain separate from lighting and music controls.
+Unanswered microphone permission requests expire after 30 seconds. Pressing the
+microphone control during startup cancels it and permits a fresh attempt; late
+capture results are stopped without enabling the microphone.
 Independent movable/pickable heads and their ordinary soft pools remain intact.
 Projected gobo filters are removed from controls, rendering and shared state.
 Imports of complete older presets discard their retired gobo fields.

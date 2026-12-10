@@ -185,6 +185,9 @@ class VRClubSocialUI extends window.VRClubMenu {
             (mp.roomDirectory.loaded && !mp.directoryRooms().length ? 'NO ROOMS: JOIN LOBBY OR ENTER A PRIVATE CODE' :
                 'PUBLIC ROOMS + YOUR SAVED PRIVATE CODES')).slice(0, 56).toUpperCase();
         if (page === 'voiceAudience' || page === 'chatAudience') {
+            if (page === 'voiceAudience' && mp.connected && mp.micStatus) {
+                return (mp.micStarting && mp.micEnabled ? 'CONNECTING MICROPHONE TO ROOM' : mp.micStatus).slice(0, 65).toUpperCase();
+            }
             return `TO: ${mp.audienceLabel(page === 'voiceAudience' ? 'voice' : 'chat')}`.slice(0, 56).toUpperCase();
         }
         if (page === 'person') {
@@ -215,7 +218,7 @@ class VRClubSocialUI extends window.VRClubMenu {
             case 'audienceAll': return mp[`${button.scope}Audience`] === null;
             case 'audiencePeer': return !!mp[`${button.scope}Audience`]?.includes(button.peer);
             case 'connection': return mp.connected;
-            case 'mic': return mp.micEnabled;
+            case 'mic': return mp.micEnabled && !mp.micStarting;
             case 'personalSpace': return mp.personalSpace;
             case 'nameTags': return mp.nameTags;
             case 'duck': return mp.duckForVoice;
@@ -257,7 +260,8 @@ class VRClubSocialUI extends window.VRClubMenu {
             case 'safetyPrivate': return 'RECOMMENDED';
             case 'safetyAccept': return 'I UNDERSTAND';
             case 'connection': return mp.connected ? 'CONNECTED' : mp.connecting ? 'CONNECTING' : 'OFFLINE';
-            case 'mic': return !mp.connected ? 'JOIN A ROOM FIRST' : active ? (mp.voiceAudience === null ? 'ON: EVERYONE' : 'ON: SELECTED') : 'MIC OFF';
+            case 'mic': return !mp.connected ? 'JOIN A ROOM FIRST' : mp.micStarting ? 'PRESS TO CANCEL' :
+                active ? (mp.voiceAudience === null ? 'ON: EVERYONE' : 'ON: SELECTED') : mp.micStatus ? 'SEE MIC PAGE' : 'MIC OFF';
             case 'chatUnread': return mp.chatUnread ? ` NEW` : '';
             case 'duck': return active ? 'WHILE TALKING' : 'OFF';
             case 'phrase': return !mp.connected ? 'JOIN A ROOM FIRST' : '';
@@ -366,9 +370,12 @@ class VRClubSocialUI extends window.VRClubMenu {
             }
             case 'mic':
                 if (needConnection()) break;
-                this.showErrorMessage((await mp.toggleMic())
-                    ? (mp.duckForVoice ? 'Microphone on: others hear you, and the music is lowered' : 'Microphone on: others hear you')
-                    : 'Microphone off');
+                {
+                    const wasOn = mp.micEnabled && !mp.micStarting;
+                    const on = await mp.toggleMic();
+                    if (on) this.showErrorMessage(mp.duckForVoice ? 'Microphone on: others hear you, and the music is lowered' : 'Microphone on: others hear you');
+                    else if (wasOn) this.showErrorMessage('Microphone off');
+                }
                 break;
             case 'avatar':
                 if (!needConnection()) { mp.rerollAvatar(); this.showErrorMessage('Picking a new look\u2026'); }

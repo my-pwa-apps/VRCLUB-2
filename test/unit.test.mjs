@@ -3064,6 +3064,7 @@ test('dense show smoke is emitted in bounded bursts, accumulates gradually and d
             scene: { fogDensity: 0.028, fogColor: {} }, smokeActive: true, fogIntensity: 2,
             fogImmersion: 1, fogBurstMode: 'auto', lightsActive: true, masterIntensity: 0.75,
             currentSpotColor: { r: 0.2, g: 0.6, b: 1 },
+            spotlights: Array.from({ length: 4 }, () => ({ _photoIntensity: 80, beamVisible: true })),
             vrSettings: { desktop: { fogDensity: 0.028 } },
             fogMachines: [0, 1].map(() => ({ emitter: {}, ledMat: {} })),
             cachedColors: {}, spotRigBeat: () => club.beat, _tintClubAir: proto._tintClubAir
@@ -8100,6 +8101,7 @@ test('shipped club air keeps fog on and tints toward the look without changing h
         isInVRMode: false,
         masterIntensity: 1,
         currentSpotColor: new BABYLON.Color3(1, 0, 0),
+        spotlights: Array.from({ length: 4 }, () => ({ _photoIntensity: 80, beamVisible: true })),
         vrSettings: {
             desktop: { fogDensity: 0.028 },
             vr: { fogDensity: 0.022 }
@@ -16029,6 +16031,44 @@ test('smoke off is clear air and smoke on is haze: the level eases and scales fo
     const before = toggled._smokeLevel;
     proto._tintClubAir.call(toggled, 1 / 60, 1);
     assert.ok(toggled._smokeLevel > before && toggled._smokeLevel < before + 0.01, 'a burst builds haze gradually');
+});
+
+test('NOCTURNE smoke uses emitting head colours and the actual LED wall, not selected colours', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
+    const proto = window.VRClubAnimationCore.prototype;
+    let frame = 0;
+    const red = { r: 1, g: 0, b: 0 }, blue = { r: 0, g: 0, b: 1 };
+    const head = { _rigColor: blue, _photoIntensity: 80, beamVisible: true,
+        _photoPos: { x: 0, y: 7, z: -12 }, _photoDir: { x: 0, y: -1, z: 0 } };
+    const club = {
+        scene: { getFrameId: () => ++frame, fogColor: { r: 0, g: 0, b: 0 } },
+        lightsActive: true, spotlights: [head], currentSpotColor: red, masterIntensity: 1,
+        _gatherAirLedWall: proto._gatherAirLedWall
+    };
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.ok(club.scene.fogColor.b > 0.018 && club.scene.fogColor.r === 0.015);
+    assert.equal(proto._gatherAirBeams.call(club)[0].color, blue);
+    head.beamVisible = false;
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.equal(club.scene.fogColor.r, 0.015);
+    assert.equal(club.scene.fogColor.b, 0.018);
+    head.beamVisible = true;
+    head._photoIntensity = 0;
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.equal(club.scene.fogColor.r, 0.015);
+    assert.equal(club.scene.fogColor.b, 0.018);
+    club.lightsActive = false;
+    club.ledWallActive = true;
+    club.ledShowColor = red;
+    club.ledCols = 1;
+    club.ledRows = 1;
+    club.ledPanels = [{ material: { emissiveColor: blue } }];
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.ok(club.scene.fogColor.b > 0.018 && club.scene.fogColor.r === 0.015);
+    club.ledPanels[0].material.emissiveColor = { r: 0, g: 0, b: 0 };
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.equal(club.scene.fogColor.r, 0.015);
+    assert.equal(club.scene.fogColor.b, 0.018);
 });
 
 test('lasers, the laser sheet and the beams scatter less in clear air than in a hazy room', () => {

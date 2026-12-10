@@ -194,6 +194,9 @@ class ClubMultiplayer {
         this._liveAudioState = null;
         this.lastError = '';
         this.notice = '';
+        this.micStarting = false;
+        this.micStatus = '';
+        this._micAttempt = null;
         this.moderationReports = [];
         this.selfAvatar = null;
         this.locked = false;
@@ -615,6 +618,9 @@ class ClubMultiplayer {
         this.pendingMusic = null;
         this.lastError = '';
         this.notice = '';
+        this.micStarting = false;
+        this.micStatus = '';
+        this._micAttempt = null;
         this.selfAvatar = null;
         this.locked = false;
         this.dancing = false;
@@ -669,6 +675,9 @@ class ClubMultiplayer {
         if (!this.client) return;
         // disconnect() reports every peer through onPeerLeave, which removes their avatars.
         this.client.disconnect();
+        this.micStarting = false;
+        this.micStatus = '';
+        this._micAttempt = null;
         this._waterOfflineAllowed = true;
         this.club.setSessionWater?.([]);
         this.listenAlong = false;
@@ -826,6 +835,9 @@ class ClubMultiplayer {
             club._uploadedAvatarSharing?.().connect(status === 'connected' ? client : null);
             if (status === 'connected' && /^private-/i.test(client.room)) this.savePrivateRoom(client.room, client.serverUrl);
             if (status !== 'connected') {
+                this.micStarting = false;
+                this.micStatus = '';
+                this._micAttempt = null;
                 this._stopLiveAudio();
                 this.liveEvent = null;
                 this._publisherToken = null;
@@ -945,6 +957,8 @@ class ClubMultiplayer {
         client.onError = (err) => {
             if (typeof err.code === 'string' && /^(appearance-|avatar-)/.test(err.code)) club._appearancePending?.reject(err.message);
             this.lastError = `Error: ${err.message}`;
+            if (this.client === client && this.micStarting && !client.micEnabled) this.micStatus = `Mic connection failed: ${err.message}`;
+            else if (this.client === client && /^Microphone capture ended\./.test(err.message)) this.micStatus = err.message;
             if (err.code) this.notice = err.message;
             if (typeof err.code === 'string' && err.code.startsWith('avatar-') && typeof club.showErrorMessage === 'function') club.showErrorMessage(err.message);
             this._emit();
@@ -957,21 +971,48 @@ class ClubMultiplayer {
     async toggleMic() {
         const client = this.client;
         if (!client || !client.connected) return false;
+        if (this.micStarting) {
+            this._micAttempt = null;
+            client.disableVoice();
+            this.micStarting = false;
+            this.micStatus = '';
+            this._emit();
+            return false;
+        }
         if (client.micEnabled) {
             client.disableVoice();
+            this.micStatus = '';
         } else {
+            const attempt = {};
+            this._micAttempt = attempt;
+            this.micStarting = true;
+            this.micStatus = 'Allow microphone permission in your browser';
+            this._emit();
             try {
                 client.setVoiceActivityContext(this.club.audioContext);
                 await client.enableVoice();
+                if (this._micAttempt !== attempt || !client.connected) return false;
+                if (client.micEnabled) this.micStatus = '';
+                else if (this.micStatus === 'Allow microphone permission in your browser') {
+                    this.micStatus = 'Microphone did not start. Try again.';
+                }
             } catch (err) {
+                if (this._micAttempt !== attempt || !client.connected) return false;
                 this.lastError = `Mic error: ${err.message}`;
                 const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
                 const missing = err && (err.name === 'NotFoundError' || err.name === 'OverconstrainedError');
+                this.micStatus = denied ? 'Allow microphone access in Quest Browser settings'
+                    : missing ? 'No microphone found' : `Mic failed: ${err.message}`;
                 if (typeof this.club.showErrorMessage === 'function') {
                     this.club.showErrorMessage(denied
                         ? 'The browser did not allow the microphone. Allow it (the icon in the address bar), then try again. You can also type instead.'
                         : missing ? 'No microphone was found. You can type a message instead.'
                             : 'The microphone could not start. You can type a message instead.');
+                }
+            } finally {
+                if (this._micAttempt === attempt) {
+                    this._micAttempt = null;
+                    this.micStarting = false;
                 }
             }
         }

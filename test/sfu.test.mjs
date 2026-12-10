@@ -512,13 +512,13 @@ class Stream {
     getTracks() { return this.tracks; }
     getAudioTracks() { return this.tracks; }
 }
-function clientJoin(room) {
+function clientJoin(room, getAudio = null) {
     room._roomName ||= 'private-sfu-browser-test';
     const track = { kind: 'audio', stop() { this.stopped = true; } };
     const window = {};
     const context = vm.createContext({ window, console, setTimeout, clearTimeout, URL, performance,
         RTCPeerConnection: PC, MediaStream: Stream, WebSocket: { OPEN: 1 },
-        navigator: { mediaDevices: { getUserMedia: async () => new Stream([track]) } } });
+        navigator: { mediaDevices: { getUserMedia: getAudio || (async () => new Stream([track])) } } });
     for (const file of ['sfuClient', 'networkClient']) {
         vm.runInContext(readFileSync(new URL(`../js/${file}.js`, import.meta.url), 'utf8'), context);
     }
@@ -535,6 +535,35 @@ function clientJoin(room) {
     const session = room._acceptSession(ws, 'Browser');
     return { client, ws, session, streams, music, errors, track };
 }
+
+test('SFU microphone can be republished immediately after muting', async t => {
+    api(t);
+    const tracks = [];
+    const room = new ClubRoom({}, env);
+    const publisher = clientJoin(room, async () => {
+        const track = { kind: 'audio', readyState: 'live', stop() { this.readyState = 'ended'; } };
+        tracks.push(track);
+        return new Stream([track]);
+    });
+    const listener = clientJoin(room);
+    await publisher.client.enableVoice();
+    await settle(room);
+    assert.ok(listener.streams.some(entry => entry.stream));
+    publisher.client.disableVoice();
+    const restarted = publisher.client.enableVoice();
+    await restarted;
+    await settle(room);
+    assert.equal(tracks[0].readyState, 'ended');
+    assert.equal(tracks[1].readyState, 'live');
+    assert.equal(publisher.client.micEnabled, true);
+    assert.equal(publisher.client.sfu.slots.get('voicePub')?.published, true);
+    assert.ok(listener.streams.at(-1)?.stream, 'listener receives the republished microphone');
+    assert.deepEqual(publisher.errors, []);
+    publisher.client.disconnect();
+    listener.client.disconnect();
+    cleanup(room);
+    await settle(room);
+});
 
 test('browser transport publishes mic once, receives aggregated spatial voice, music consent and mute stay separate', async t => {
     api(t);

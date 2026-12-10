@@ -565,6 +565,20 @@ class VRClubAnimationCore extends VRClubEffects {
         if (this.ledWallActive && typeof this._gatherAirLedWall === 'function') this._gatherAirLedWall();
         let activeColor = null;
         let tintMix = 0;
+        let spotR = 0, spotG = 0, spotB = 0, spotWeight = 0;
+        if (this.lightsActive && spotLevel > 0 && this.spotlights) {
+            for (let i = 0; i < this.spotlights.length; i++) {
+                const fixture = this.spotlights[i];
+                if (fixture.beamVisible === false) continue;
+                const output = Math.max(0, Math.min(1, (fixture._photoIntensity || 0) / 80));
+                const color = fixture._rigColor || spot;
+                if (!color || output <= 0.01) continue;
+                spotR += color.r * output;
+                spotG += color.g * output;
+                spotB += color.b * output;
+                spotWeight += output;
+            }
+        }
         if (this.venueId === 'gashouder') {
             let r = 0, g = 0, b = 0, weight = 0;
             const roofLit = Math.max(this._gashouderRoofR || 0, this._gashouderRoofG || 0, this._gashouderRoofB || 0);
@@ -575,26 +589,12 @@ class VRClubAnimationCore extends VRClubEffects {
                 b += this._gashouderRoofB / roofLit * sourceWeight;
                 weight += sourceWeight;
             }
-            let spotR = 0, spotG = 0, spotB = 0, spotWeight = 0;
-            if (this.lightsActive && spotLevel > 0 && this.spotlights) {
-                for (let i = 0; i < this.spotlights.length; i++) {
-                    const fixture = this.spotlights[i];
-                    if (fixture.beamVisible === false) continue;
-                    const output = Math.max(0, Math.min(1, (fixture._photoIntensity || 0) / 80));
-                    const color = fixture._renderColor || spot;
-                    if (!color || output <= 0.01) continue;
-                    spotR += color.r * output;
-                    spotG += color.g * output;
-                    spotB += color.b * output;
-                    spotWeight += output;
-                }
-                if (spotWeight > 0) {
-                    const sourceWeight = 0.07 * Math.min(1, spotWeight / 4) * Math.min(1, spotLevel);
-                    r += (spotR / spotWeight) * sourceWeight;
-                    g += (spotG / spotWeight) * sourceWeight;
-                    b += (spotB / spotWeight) * sourceWeight;
-                    weight += sourceWeight;
-                }
+            if (spotWeight > 0) {
+                const sourceWeight = 0.07 * Math.min(1, spotWeight / 4) * Math.min(1, spotLevel);
+                r += (spotR / spotWeight) * sourceWeight;
+                g += (spotG / spotWeight) * sourceWeight;
+                b += (spotB / spotWeight) * sourceWeight;
+                weight += sourceWeight;
             }
             if (this.mirrorBallActive && this.mirrorBallSpotlightColor && this.mirrorBallRaysActive !== false) {
                 r += this.mirrorBallSpotlightColor.r * 0.018;
@@ -650,9 +650,12 @@ class VRClubAnimationCore extends VRClubEffects {
                 tintMix = Math.min(0.1, weight);
             }
         } else {
-            if (this.lightsActive && spot && spotLevel > 0) {
-                activeColor = spot;
-                tintMix = 0.07 * Math.min(1, spotLevel);
+            if (spotWeight > 0) {
+                activeColor = this._smokeTintColor || (this._smokeTintColor = { r: 0, g: 0, b: 0 });
+                activeColor.r = spotR / spotWeight;
+                activeColor.g = spotG / spotWeight;
+                activeColor.b = spotB / spotWeight;
+                tintMix = 0.07 * Math.min(1, spotWeight / 4) * Math.min(1, spotLevel);
             }
             if (this.mirrorBallActive && this.mirrorBallSpotlightColor && tintMix < 0.018) {
                 activeColor = this.mirrorBallSpotlightColor;
@@ -671,9 +674,19 @@ class VRClubAnimationCore extends VRClubEffects {
             }
             const wallBrightness = Number.isFinite(this.ledWallBrightness)
                 ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.ledWallBrightness)) : 1;
-            if (this.ledWallActive && this.ledShowColor && wallLevel * wallBrightness * 0.014 > tintMix) {
-                activeColor = this.ledShowColor;
-                tintMix = wallLevel * wallBrightness * 0.014;
+            const meanLit = this._airLedHasMean ? this._airLedMeanLit || 0 : 0;
+            const wallTint = this._airLedHasMean ? Math.min(1.5, meanLit) * 0.014 : wallLevel * wallBrightness * 0.014;
+            if (this.ledWallActive && wallTint > tintMix) {
+                if (this._airLedHasMean && meanLit > 0.001) {
+                    activeColor = this._smokeTintColor || (this._smokeTintColor = { r: 0, g: 0, b: 0 });
+                    activeColor.r = this._airLedMeanR / meanLit;
+                    activeColor.g = this._airLedMeanG / meanLit;
+                    activeColor.b = this._airLedMeanB / meanLit;
+                    tintMix = wallTint;
+                } else if (!this._airLedHasMean && this.ledShowColor) {
+                    activeColor = this.ledShowColor;
+                    tintMix = wallTint;
+                }
             }
         }
         const gashouder = this.venueId === 'gashouder';
@@ -915,7 +928,7 @@ class VRClubAnimationCore extends VRClubEffects {
                 const b = beams[n] || (beams[n] = {});
                 b.spot = spot;
                 b.laserBeam = null;
-                b.color = spot._renderColor || this.currentSpotColor;
+                b.color = spot._rigColor || this.currentSpotColor;
                 b.ox = pos.x; b.oy = pos.y; b.oz = pos.z;
                 b.dx = dir.x; b.dy = dir.y; b.dz = dir.z;
                 b.tan = Math.tan((spot._photoAngle || 0.52) * 0.5);
