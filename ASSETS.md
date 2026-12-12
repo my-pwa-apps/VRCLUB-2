@@ -770,3 +770,9 @@ These are tracked in `BACKLOG.md` and must be closed before any public release:
    commercial use; this is an evidence gap, not a finding that they require payment.
 3. **Non-copyright rights**: asset licences do not confer brand/trademark or artist endorsement rights.
    The Quest UI does not name artists; review any prominent product branding before store marketing.
+
+## Stage apron
+
+`js/models/stage/apron.glb` is original geometry generated with Blender 4.3.
+Rebuild with `blender -b --factory-startup -P scripts/build-stage.py` from the project root.
+Six metal bays share a vertex-coloured mesh and one material with no external textures.

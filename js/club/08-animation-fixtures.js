@@ -66,6 +66,20 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
             data[o + 3] = wall.useFloat ? 1 : 255;
         }
         wall.texture.update(data);
+        // Average the actual output after show, master and comfort controls. The 21
+        // physical columns form three equal banks. Bound HDR peaks before averaging.
+        const zones = this._floorWallZones;
+        if (zones) {
+            for (const zone of zones) zone.set(0, 0, 0);
+            const scale = wall.useFloat ? 1 : 1 / 255;
+            for (let i = 0; i < wall.rows * wall.cols; i++) {
+                const zone = zones[Math.floor((i % wall.cols) * 3 / wall.cols)];
+                zone.r += Math.min(1, Math.max(0, data[i * 4] * scale));
+                zone.g += Math.min(1, Math.max(0, data[i * 4 + 1] * scale));
+                zone.b += Math.min(1, Math.max(0, data[i * 4 + 2] * scale));
+            }
+            for (const zone of zones) zone.scaleToRef(3 / (wall.cols * wall.rows), zone);
+        }
     }
 
     /** Perimeter dance-floor LED strip, coloured per lighting phase. */

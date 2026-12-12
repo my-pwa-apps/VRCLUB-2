@@ -1,5 +1,30 @@
 'use strict';
 class VRClubFixtures extends VRClubEnvironment {
+    // Blender coordinates are relative to the centre of the riser's front edge.
+    // The existing box remains the walkable surface and offline fallback.
+    async _loadStageApron(platform) {
+        let container;
+        try {
+            container = await this.modelLoader.loadAssetContainer('./js/models/stage/apron.glb', this.scene);
+            if (this._disposed || this.scene.isDisposed) {
+                container.dispose();
+                return;
+            }
+            const root = container.meshes[0];
+            root.position.set(platform.position.x, 0, platform.position.z + 2);
+            for (const mesh of container.meshes) {
+                mesh.isPickable = false;
+                mesh.checkCollisions = false;
+                if (mesh.material) mesh.material.maxSimultaneousLights = this.materialFactory.maxLights;
+            }
+            container.addAllToScene();
+            for (const mesh of container.meshes) mesh.freezeWorldMatrix();
+        } catch (error) {
+            container?.dispose();
+            if (!this._disposed) log.warn('Stage trim unavailable, retaining the steel riser', error);
+        }
+    }
+
     createDJBooth() {
         // === HYPERREALISTIC INTEGRATED DJ/VJ BOOTH ===
         // Positioned at BACK of club. DJ faces the DANCE FLOOR (toward +z).
@@ -43,6 +68,10 @@ class VRClubFixtures extends VRClubEnvironment {
         platform.freezeWorldMatrix(); // OPTIMIZATION: Freeze static platform
         platform.doNotSyncBoundingInfo = true;
         
+        if (this.modelLoader?.loadAssetContainer) {
+            this.modelLoadPromise = Promise.all([this.modelLoadPromise, this._loadStageApron(platform)]);
+        }
+
         // Anti-slip surface
         const platformTop = BABYLON.MeshBuilder.CreateBox("djPlatformTop", {
             width: 6,

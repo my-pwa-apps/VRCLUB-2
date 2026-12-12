@@ -440,6 +440,71 @@ class VRClubRendering extends VRClubLifecycle {
         });
     }
 
+    // Approximate indirect light on the concrete in the existing PBR pass. World-space
+    // distances keep the pools fixed between eyes. The broad sheen follows each eye.
+    _installFloorLighting(material) {
+        if (!BABYLON.MaterialPluginBase || this.engine.isWebGPU) return;
+        const club = this;
+        const zones = Array.from({ length: 3 }, () => new BABYLON.Color3());
+        const names = ['wallLeft', 'wallCentre', 'wallRight', 'stripFront', 'stripBack', 'stripLeft', 'stripRight'];
+        class FloorLighting extends BABYLON.MaterialPluginBase {
+            constructor() {
+                super(material, 'ClubFloorLighting', 210);
+                this.doNotSerialize = true;
+                this.registerForExtraEvents = true;
+                this._enable(true);
+            }
+            getUniforms() {
+                return { externalUniforms: names };
+            }
+            // The floor is frozen, so ordinary material binds can be skipped.
+            hardBindForSubMesh(buffer, scene, engine, subMesh) {
+                const effect = subMesh.effect;
+                for (let i = 0; i < names.length; i++) {
+                    const colour = i < 3 ? zones[i] : club.danceFloorLEDs?.[i - 3]?.material.emissiveColor;
+                    if (colour) effect.setColor3(names[i], colour);
+                    else effect.setFloat3(names[i], 0, 0, 0);
+                }
+            }
+            getCustomCode(stage) {
+                if (stage !== 'fragment') return null;
+                return {
+                    CUSTOM_FRAGMENT_DEFINITIONS: `
+                        uniform vec3 wallLeft, wallCentre, wallRight;
+                        uniform vec3 stripFront, stripBack, stripLeft, stripRight;
+                    `,
+                    CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: `
+                        // Distance to finite strips, including the rounded falloff past each end.
+                        vec2 pClub = vPositionW.xz - vec2(0.0, -12.0);
+                        vec2 endsClub = max(abs(pClub) - vec2(8.0, 6.0), 0.0);
+                        vec4 deltaClub = pClub.yyxx - vec4(6.04, -5.96, -7.96, 8.04);
+                        vec4 d2Club = deltaClub * deltaClub + endsClub.xxyy * endsClub.xxyy;
+                        vec4 poolClub = 1.0 / (1.0 + 74.0 * d2Club);
+                        vec3 edgeClub = stripFront * poolClub.x + stripBack * poolClub.y
+                                      + stripLeft * poolClub.z + stripRight * poolClub.w;
+
+                        // Wall at z=-20. Fade the lower panels behind the raised DJ platform.
+                        float zClub = max(0.0, vPositionW.z + 20.0);
+                        float reachClub = smoothstep(-0.2, 0.1, vPositionW.z + 20.0)
+                                        / (1.0 + 0.055 * zClub * zClub);
+                        float boothClub = (1.0 - smoothstep(2.6, 3.8, abs(pClub.x)))
+                                        * (1.0 - smoothstep(4.0, 7.0, zClub));
+                        vec3 rayClub = reflect(-viewDirectionW, normalW);
+                        float xClub = pClub.x + rayClub.x * min(8.0, zClub);
+                        vec3 washClub = mix(wallCentre, wallLeft, smoothstep(0.0, 8.4, -xClub))
+                                      + (wallRight - wallCentre) * smoothstep(0.0, 8.4, xClub);
+                        float sheenClub = max(0.0, -rayClub.z);
+                        vec3 spillClub = washClub * reachClub * (1.0 - 0.78 * boothClub)
+                                       * (0.18 + 0.32 * sheenClub * sheenClub);
+                        finalDiffuse += (0.32 * edgeClub + spillClub) * surfaceAlbedo * aoOut.ambientOcclusionColor;
+                    `
+                };
+            }
+        }
+        this._floorLighting = new FloorLighting();
+        this._floorWallZones = zones;
+    }
+
     createFloor() {
         // The floor ends at the club's front wall (z 0.25): the street outside is a separate surface (see
         // CityDistrict). It used to be 35 x 45 m centred on z -10, which ran 12 m out past the facade.
@@ -488,6 +553,7 @@ class VRClubRendering extends VRClubLifecycle {
             floorMat.albedoColor = new BABYLON.Color3(0.3, 0.29, 0.27); // Untextured concrete
         }
         
+        this._installFloorLighting(floorMat);
         floor.material = floorMat;
         // Floor shadow reception is the strongest single cue that objects are actually
         // standing ON the floor rather than hovering over a painted texture. It is also

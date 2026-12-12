@@ -16248,3 +16248,28 @@ test('Unity-ported fog machines face inward into the dance floor, wrap plume bea
     listeners.error();
     assert.ok(diagnostics.some(d => d.includes('error code 3')));
 });
+
+test('floor spill follows wall banks, limits HDR peaks and clears on blackout', () => {
+    const { window } = loadClassic('js/club/08-animation-fixtures.js', { VRClubAnimationCore: class {} });
+    const { Color3 } = makeBabylonStub();
+    const cols = 21, rows = 10;
+    for (const useFloat of [true, false]) {
+        const BufferType = useFloat ? Float32Array : Uint8Array;
+        const zones = Array.from({ length: 3 }, () => new Color3());
+        const ledPanels = Array.from({ length: cols * rows }, (_, i) => ({
+            row: Math.floor(i / cols), col: i % cols,
+            material: { emissiveColor: new Color3(i % cols < 7 ? 3 : 0, i < 105 ? 1 : 0, i % cols >= 14 ? 1 : 0) }
+        }));
+        const club = {
+            _floorWallZones: zones, ledPanels,
+            _ledWall: { cols, rows, useFloat, buffer: new BufferType(cols * rows * 4), texture: { update() {} } }
+        };
+        const flush = window.VRClubAnimationFixtures.prototype._flushLedWall;
+        flush.call(club);
+        const rgb = () => zones.map(c => [c.r, c.g, c.b]);
+        assert.deepEqual(rgb(), [[1, .5, 0], [0, .5, 0], [0, .5, 1]]);
+        for (const panel of ledPanels) panel.material.emissiveColor.set(0, 0, 0);
+        flush.call(club);
+        assert.deepEqual(rgb(), [[0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    }
+});
