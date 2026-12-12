@@ -954,11 +954,25 @@ class ClubMultiplayer {
         client.onWaterClink = event => club.playSessionWaterClink?.(event);
         client.musicDecorator = (music) => this._decorateMusic(music);
         client.onRemoteStream = (id, stream) => stream ? manager.attachVoice(id, stream) : manager.detachVoice(id);
+        client.onVoiceChange = (enabled) => {
+            if (this.client !== client) return;
+            if (enabled) {
+                this.micStarting = false;
+                this.micStatus = client.sfu ? 'Connecting microphone to room...' : '';
+            } else if (!this.micStarting && this.micStatus === 'Connecting microphone to room...') {
+                this.micStatus = '';
+            }
+            this._emit();
+        };
         client.onError = (err) => {
             if (typeof err.code === 'string' && /^(appearance-|avatar-)/.test(err.code)) club._appearancePending?.reject(err.message);
             this.lastError = `Error: ${err.message}`;
-            if (this.client === client && this.micStarting && !client.micEnabled) this.micStatus = `Mic connection failed: ${err.message}`;
-            else if (this.client === client && /^Microphone capture ended\./.test(err.message)) this.micStatus = err.message;
+            if (this.client === client && (this.micStarting || this._micAttempt) && !client.micEnabled) {
+                this.micStatus = `Mic connection failed: ${err.message}`;
+                if (typeof club.showErrorMessage === 'function') club.showErrorMessage(`Microphone connection failed: ${err.message}`);
+            } else if (this.client === client && /^Microphone capture ended\./.test(err.message)) {
+                this.micStatus = err.message;
+            }
             if (err.code) this.notice = err.message;
             if (typeof err.code === 'string' && err.code.startsWith('avatar-') && typeof club.showErrorMessage === 'function') club.showErrorMessage(err.message);
             this._emit();
@@ -980,6 +994,7 @@ class ClubMultiplayer {
             return false;
         }
         if (client.micEnabled) {
+            this._micAttempt = null;
             client.disableVoice();
             this.micStatus = '';
         } else {

@@ -66,7 +66,10 @@ on the microphone audience page; browser permission and SFU publication must
 remain separate from lighting and music controls.
 Unanswered microphone permission requests expire after 30 seconds. Pressing the
 microphone control during startup cancels it and permits a fresh attempt; late
-capture results are stopped without enabling the microphone.
+capture results are stopped without enabling the microphone. Once capture starts,
+the microphone control becomes active immediately while SFU publication finishes
+in the background (proceeding as soon as a reflexive or host ICE candidate is
+gathered, and closing server tracks before tearing down local DTLS on mute).
 Independent movable/pickable heads and their ordinary soft pools remain intact.
 Projected gobo filters are removed from controls, rendering and shared state.
 Imports of complete older presets discard their retired gobo fields.

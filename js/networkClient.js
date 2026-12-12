@@ -239,6 +239,7 @@ class NetworkClient {
         this.onRemoteStream = () => {};
         this.onMusicBroadcast = () => {};
         this.onRemoteMusic = () => {};
+        this.onVoiceChange = () => {};
         this.onLocalSpeakingChange = () => {};
         this.onError = () => {};
         this.onLiveEvent = () => {};
@@ -1167,6 +1168,7 @@ class NetworkClient {
                 this.micEnabled = true;
                 this._watchVoiceTracks(stream);
                 this._startVoiceActivityMeter(stream);
+                this.onVoiceChange?.(true);
                 try {
                     if (this.sfu) await this._publishVoice(this.sfu, stream, epoch);
                     else for (const id of this.peers.keys()) this._attachLocalTracks(id);
@@ -1209,6 +1211,7 @@ class NetworkClient {
 
     /** Stops sending; connections stay up so this guest keeps hearing everyone else. */
     disableVoice() {
+        const wasEnabled = this.micEnabled;
         this._voiceEpoch++;
         this._cancelMicCapture?.();
         this._micPending = null;
@@ -1226,6 +1229,7 @@ class NetworkClient {
             }
         }
         if (stream) for (const track of stream.getTracks()) track.stop();
+        if (wasEnabled) this.onVoiceChange?.(false);
     }
 
     async _publishVoice(sfu, stream, epoch) {

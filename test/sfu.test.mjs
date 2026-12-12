@@ -649,6 +649,84 @@ test('bounded ICE gathering retains usable candidates when STUN completion stall
     await transport._gather({ iceGatheringState: 'complete' });
 });
 
+test('ICE gathering finishes immediately on reflexive candidates, cancels cleanly before publish, and closes server track before DTLS', async () => {
+    const sent = [];
+    const events = [];
+    class GatheringPC extends EventTarget {
+        constructor() {
+            super();
+            this.iceGatheringState = 'gathering';
+            this.connectionState = 'new';
+            this.localDescription = null;
+        }
+        addTransceiver(track) {
+            return { mid: '0', sender: { track, replaceTrack: async next => { events.push(`replace:${!!next}`); } } };
+        }
+        createOffer() { return Promise.resolve({ type: 'offer', sdp: SDP }); }
+        async setLocalDescription(desc) { this.localDescription = desc; }
+        async setRemoteDescription() {
+            this.connectionState = 'connected';
+            this.dispatchEvent(new Event('connectionstatechange'));
+        }
+        close() {
+            events.push('pc.close');
+            this.connectionState = 'closed';
+            this.dispatchEvent(new Event('connectionstatechange'));
+        }
+    }
+    const window = {};
+    const timers = new Map();
+    let nextTimer = 0;
+    vm.runInNewContext(readFileSync(new URL('../js/sfuClient.js', import.meta.url), 'utf8'), {
+        window, console, RTCPeerConnection: GatheringPC,
+        setTimeout: (fn, ms) => { timers.set(++nextTimer, { fn, ms }); return nextTimer; },
+        clearTimeout: id => timers.delete(id)
+    });
+    const sfu = new window.SFUClient({
+        connected: true, voiceAudience: null, musicListening: false,
+        isHost: () => false, onError: () => {},
+        _send: frame => {
+            sent.push(frame);
+            if (frame.type === 'sfu') events.push(`sfu:${frame.action}`);
+        }
+    });
+
+    // 1. Cancelling during ICE gathering never allocates a zombie server publication or sends close.
+    const aborted = sfu.publish('voice', new Stream([{ kind: 'audio' }]));
+    await new Promise(resolve => setImmediate(resolve));
+    await sfu.closeSlot('voicePub');
+    await aborted;
+    assert.deepEqual(sent.filter(frame => frame.type === 'sfu'), []);
+
+    // 2. A server-reflexive candidate completes gathering immediately without waiting for timers.
+    events.length = 0;
+    const publishing = sfu.publish('voice', new Stream([{ kind: 'audio' }]));
+    await new Promise(resolve => setImmediate(resolve));
+    const slot = sfu.slots.get('voicePub');
+    slot.pc.localDescription = { type: 'offer', sdp: `${SDP}a=candidate:2 1 UDP 100 203.0.113.9 50000 typ srflx\r\n` };
+    slot.pc.dispatchEvent(new Event('icecandidate'));
+    await new Promise(resolve => setImmediate(resolve));
+    const pubReq = sent.find(frame => frame.type === 'sfu' && frame.action === 'publish');
+    assert.ok(pubReq, 'publish sent immediately upon srflx candidate');
+    sfu.message({ type: 'sfu-result', request: pubReq.request, result: { sessionDescription: { type: 'answer', sdp: SDP } } });
+    await new Promise(resolve => setImmediate(resolve));
+    const readyReq = sent.find(frame => frame.type === 'sfu' && frame.action === 'ready');
+    sfu.message({ type: 'sfu-result', request: readyReq.request, result: {} });
+    await publishing;
+    assert.equal(slot.published, true);
+
+    // 3. Muting closes the server track before tearing down local DTLS.
+    events.length = 0;
+    const closing = sfu.closeSlot('voicePub');
+    const closeReq = sent.find(frame => frame.type === 'sfu' && frame.action === 'close');
+    assert.ok(closeReq);
+    assert.deepEqual(events, ['replace:false', 'sfu:close']);
+    sfu.message({ type: 'sfu-result', request: closeReq.request, result: {} });
+    await closing;
+    assert.deepEqual(events, ['replace:false', 'sfu:close', 'pc.close']);
+    assert.equal(timers.size, 0);
+});
+
 test('32-person room aggregates 31 publishers in one browser voice receiver and batches subscriptions', async t => {
     const provider = api(t);
     const room = new ClubRoom({}, env), receiver = clientJoin(room);

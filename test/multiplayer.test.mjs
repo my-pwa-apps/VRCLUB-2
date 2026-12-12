@@ -680,6 +680,39 @@ test('microphone startup can be cancelled and retried without an old completion 
     mp.disconnect();
 });
 
+test('microphone leaves starting state as soon as capture begins and can mute instantly while SFU connects', async () => {
+    const { mp, club, context } = connectedController();
+    const toasts = [];
+    club.showErrorMessage = msg => toasts.push(msg);
+    let stopped = 0;
+    context.navigator = {
+        mediaDevices: {
+            getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped++; } }], getAudioTracks: () => [{}] })
+        }
+    };
+    let resolvePublish;
+    mp.client.sfu = {
+        publish: () => new Promise(resolve => { resolvePublish = resolve; }),
+        closeSlot: () => Promise.resolve(),
+        dispose() {},
+        slots: new Map()
+    };
+    const turnOn = mp.toggleMic();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(mp.micEnabled, true, 'microphone is active immediately after getUserMedia');
+    assert.equal(mp.micStarting, false, 'UI does not remain stuck in starting while SFU negotiates');
+    assert.match(mp.micStatus, /Connecting microphone/);
+
+    assert.equal(await mp.toggleMic(), false, 'muting during SFU negotiation turns off immediately');
+    assert.equal(mp.micEnabled, false);
+    assert.equal(stopped, 1);
+    resolvePublish();
+    assert.equal(await turnOn, false);
+    assert.equal(mp.micEnabled, false);
+    assert.deepEqual(toasts, []);
+    mp.disconnect();
+});
+
 test('a head nod in VR becomes the nod gesture, once, and never when looking up and staying there', () => {
     const { mp, socket } = connectedController();
     let pitch = 0;

@@ -35,6 +35,7 @@ class SFUClient {
         this.catalog = [];
         this.closed = false;
         this.closing = new Map();
+        this.closingPcs = new Set();
     }
 
     request(slot, action, fields = {}) {
@@ -85,7 +86,7 @@ class SFUClient {
         let slot = this.slots.get(name);
         if (slot) return slot;
         const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
-        slot = { pc, queue: Promise.resolve(), mids: new Map(), sender: null, stream: null, published: false };
+        slot = { pc, queue: Promise.resolve(), mids: new Map(), sender: null, stream: null, published: false, allocated: false };
         this.slots.set(name, slot);
         pc.addEventListener('track', event => {
             if (this.slots.get(name) !== slot) return;
@@ -127,29 +128,47 @@ class SFUClient {
 
     async _gather(pc) {
         if (pc.iceGatheringState === 'complete') return;
+        const hasCandidate = () => /^a=candidate:/m.test(pc.localDescription?.sdp || '');
+        const hasReflexive = () => /\btyp (?:srflx|relay)\b/.test(pc.localDescription?.sdp || '');
+        if (hasReflexive()) return;
         try {
-            await this._wait(pc, 'icegatheringstatechange', () => pc.iceGatheringState === 'complete', 5000);
+            await this._wait(pc, 'icegatheringstatechange',
+                () => pc.iceGatheringState === 'complete' || hasReflexive(),
+                hasCandidate() ? 150 : 1500,
+                { candidateGraceMs: 150, candidateTest: hasCandidate });
         } catch (error) {
             // An unreachable STUN server can leave gathering pending despite usable
             // host candidates. The SFU's public candidates still allow outbound ICE.
-            if (!/^a=candidate:/m.test(pc.localDescription?.sdp || '')) throw error;
+            if (!hasCandidate()) throw error;
         }
     }
 
-    _wait(pc, event, ready, timeout) {
+    _wait(pc, event, ready, timeout, options = null) {
         if (ready()) return Promise.resolve();
         return new Promise((resolve, reject) => {
+            let graceTimer = null;
+            const events = [event];
+            if (event !== 'connectionstatechange') events.push('connectionstatechange');
+            if (event === 'connectionstatechange') events.push('iceconnectionstatechange');
+            if (options?.candidateGraceMs) events.push('icecandidate');
             const done = error => {
                 clearTimeout(timer);
-                pc.removeEventListener(event, check);
+                clearTimeout(graceTimer);
+                for (const name of events) pc.removeEventListener?.(name, check);
                 if (error) reject(error); else resolve();
             };
             const check = () => {
-                if (pc.connectionState === 'closed' || pc.connectionState === 'failed') done(new Error('SFU connection closed.'));
-                else if (ready()) done();
+                if (pc.connectionState === 'closed' || pc.connectionState === 'failed' ||
+                    pc.iceConnectionState === 'closed' || pc.iceConnectionState === 'failed') {
+                    done(new Error('SFU connection closed.'));
+                } else if (ready()) {
+                    done();
+                } else if (options?.candidateGraceMs && !graceTimer && options.candidateTest?.()) {
+                    graceTimer = setTimeout(() => done(), options.candidateGraceMs);
+                }
             };
             const timer = setTimeout(() => done(new Error('SFU connection timed out.')), timeout);
-            pc.addEventListener(event, check);
+            for (const name of events) pc.addEventListener?.(name, check);
             check();
         });
     }
@@ -172,6 +191,8 @@ class SFUClient {
             const offer = await slot.pc.createOffer();
             await slot.pc.setLocalDescription(kind === 'music' ? SFUClient.musicDescription(offer) : offer);
             await this._gather(slot.pc);
+            if (this.slots.get(name) !== slot) return;
+            slot.allocated = true;
             const result = await this.request(name, 'publish', {
                 mid: transceiver.mid, description: slot.pc.localDescription
             });
@@ -185,9 +206,10 @@ class SFUClient {
                     await slot.sender.setParameters(parameters);
                 }
             }
-            await this._wait(slot.pc, 'connectionstatechange', () => slot.pc.connectionState === 'connected', 30000);
+            await this._wait(slot.pc, 'connectionstatechange', () => slot.pc.connectionState === 'connected', 10000);
             if (this.slots.get(name) !== slot) return;
             await this.request(name, 'ready');
+            if (this.slots.get(name) !== slot) return;
             slot.published = true;
         });
     }
@@ -214,7 +236,8 @@ class SFUClient {
                 for (let offset = 0; offset < missing.length; offset += 8) {
                     const batch = missing.slice(offset, offset + 8).filter(entry => this._wanted(entry));
                     if (!batch.length || this.slots.get(name) !== slot) continue;
-                    const result = await this.request(name, 'subscribe', { owners: batch.map(entry => entry.owner) });
+                    slot.allocated = true;
+                    const result = await this.request(name, 'subscribe', { owners: batch.map(owner => owner.owner) });
                     if (this.slots.get(name) !== slot) return;
                     for (const track of result.tracks) slot.mids.set(track.mid, track);
                     await slot.pc.setRemoteDescription(result.sessionDescription);
@@ -223,30 +246,48 @@ class SFUClient {
                     await this._gather(slot.pc);
                     if (this.slots.get(name) !== slot) return;
                     await this.request(name, 'answer', { description: slot.pc.localDescription });
-                    await this._wait(slot.pc, 'connectionstatechange', () => slot.pc.connectionState === 'connected', 30000);
+                    await this._wait(slot.pc, 'connectionstatechange', () => slot.pc.connectionState === 'connected', 10000);
                 }
             });
         }
     }
 
-    _drop(name) {
+    _detachSlot(name) {
         const slot = this.slots.get(name);
-        if (!slot) return;
+        if (!slot) return null;
         this.slots.delete(name);
-        slot.pc.close();
+        if (slot.sender?.track && typeof slot.sender.replaceTrack === 'function') {
+            void Promise.resolve(slot.sender.replaceTrack(null)).catch(() => {});
+        }
         for (const entry of slot.mids.values()) {
             if (entry.kind === 'music') this.client.onRemoteMusic(entry.owner, null);
             else this.client.onRemoteStream(entry.owner, null);
         }
+        return slot;
+    }
+
+    _drop(name) {
+        const slot = this._detachSlot(name);
+        if (slot) slot.pc.close();
     }
 
     closeSlot(name) {
         if (this.closing.has(name)) return this.closing.get(name);
-        const existed = this.slots.has(name);
-        this._drop(name);
-        if (!existed || this.closed) return Promise.resolve();
+        const slot = this._detachSlot(name);
+        if (!slot) return Promise.resolve();
+        if (!slot.allocated || this.closed || !this.client.connected) {
+            slot.pc.close();
+            return Promise.resolve();
+        }
+        // Close the server track before closing the local DTLS transport; closing
+        // the PeerConnection first makes Cloudflare's track-close RPC wait ~5 s.
+        this.closingPcs.add(slot.pc);
         const closing = this.request(name, 'close').catch(error => this.client.onError(error))
-            .finally(() => { this.closing.delete(name); });
+            .finally(() => {
+                this.closingPcs.delete(slot.pc);
+                slot.pc.close();
+                this.closing.delete(name);
+            });
         this.closing.set(name, closing);
         return closing;
     }
@@ -268,6 +309,8 @@ class SFUClient {
     dispose() {
         this.closed = true;
         for (const name of [...this.slots.keys()]) this._drop(name);
+        for (const pc of [...this.closingPcs]) pc.close();
+        this.closingPcs.clear();
         for (const pending of this.requests.values()) {
             clearTimeout(pending.timer);
             pending.reject(new Error('SFU disconnected.'));
