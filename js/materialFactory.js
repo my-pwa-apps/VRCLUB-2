@@ -3,6 +3,29 @@
 // Eliminates code duplication and ensures consistent material settings
 
 class MaterialFactory {
+    createCrowdBatchMaterial(source, name) {
+        if (!(source instanceof BABYLON.PBRMaterial) && !(source instanceof BABYLON.PBRMetallicRoughnessMaterial)) {
+            throw new Error('GPU crowd batching needs a supported PBR character material.');
+        }
+        const Type = source instanceof BABYLON.PBRMaterial ? BABYLON.PBRMaterial : BABYLON.PBRMetallicRoughnessMaterial;
+        // Instanciate shares embedded GLB textures instead of cloning unready texture wrappers.
+        const material = BABYLON.SerializationHelper.Instanciate(() => new Type(name, this.scene), source);
+        material.id = material.name = name;
+        for (const key of ['clearCoat', 'anisotropy', 'brdf', 'sheen', 'subSurface', 'iridescence', 'stencil']) {
+            if (source[key] && material[key]) BABYLON.SerializationHelper.Instanciate(() => material[key], source[key]);
+        }
+        for (const key of ['needAlphaBlending', 'needAlphaTesting']) {
+            if (Object.hasOwn(source, key)) material[key] = source[key];
+        }
+        if (this._SpecularAAPlugin && source.pluginManager?.getPlugin('VRClubSpecularAA')
+            && !material.pluginManager?.getPlugin('VRClubSpecularAA')) {
+            new this._SpecularAAPlugin(material);
+        }
+        material.unfreeze();
+        material.maxSimultaneousLights = this.maxLights;
+        return material;
+    }
+
     // Freeze policy is explicit: a material whose colours/intensity are written at
     // runtime passes `mutable: true` in its config; everything else is frozen after
     // creation (freezing a mutated material silently no-ops every write). This used to

@@ -93,6 +93,94 @@ test('live publisher verifies publication instead of presenting a swallowed SFU 
     await assert.rejects(client.publish({ getAudioTracks: () => [] }), /active audio input/);
 });
 
+test('event performer samples expire and are removed on connection loss without leaking timers', async t => {
+    const h = harness(t), performers = [];
+    const client = h.create({ onPerformer: value => performers.push(value) });
+    const connected = client.connect();
+    h.welcome(client);
+    await connected;
+    const performer = { id: 'performer' };
+    h.sockets[0].receive({ type: 'event-performer', performer, ttlMs: 2000 });
+    assert.equal(performers.at(-1).id, performer.id);
+    h.fire(2000);
+    assert.equal(performers.at(-1), null);
+    h.sockets[0].receive({ type: 'event-performer', performer, ttlMs: 3000 });
+    h.sockets[0].close(1006);
+    assert.equal(performers.at(-1), null);
+    assert.equal([...h.timers.values()].some(timer => timer.delay === 3000), false);
+    client.close();
+    assert.equal(h.timers.size, 0);
+});
+
+test('overflow renders one non-social performer, while own-room peers and self are never duplicated', t => {
+    const h = harness(t);
+    vm.runInContext(source('multiplayer'), h.context);
+    const club = { showErrorMessage: message => assert.fail(message), _applyDJVisibility() { this.visibilityChanges = (this.visibilityChanges || 0) + 1; } };
+    const mp = new h.window.ClubMultiplayer(club, { storage: null });
+    mp.client = { connected: true, peers: new Map(), selfId: 'audience' };
+    mp.liveEvent = event;
+    const remotes = new Map(), updates = [], removals = [];
+    mp.manager = {
+        ensurePeer(id, name, info) {
+            if (!remotes.has(id)) remotes.set(id, { body: { checkCollisions: true }, name, avatar: info.avatar, appearance: info.appearance });
+            return remotes.get(id);
+        },
+        updatePeerState(id, name, state) { updates.push({ id, name, state }); },
+        removePeer(id) { remotes.delete(id); removals.push(id); }
+    };
+    const performer = { id: 'source', pid: 'a'.repeat(16), name: 'DJ', avatar: 'f2', appearance: null,
+        state: { x: 0, y: 3.5, z: -16, rotY: 0, hands: { left: { x: 0.3 } } } };
+    mp._setEventPerformer(performer);
+    mp._setEventPerformer(performer);
+    assert.equal(remotes.size, 1);
+    assert.equal(remotes.get('source').eventPerformer, true);
+    assert.equal(remotes.get('source').body.checkCollisions, false);
+    assert.equal(updates[0].state.hands.left.x, 0.3);
+    assert.equal(club._eventPerformerPresent, true);
+    assert.equal(club.visibilityChanges, 1);
+    mp._setEventPerformer(null);
+    assert.equal(remotes.size, 0);
+    assert.equal(club._eventPerformerPresent, false);
+    mp.client.peers.set('source', {});
+    mp._setEventPerformer(performer);
+    mp._setEventPerformer(null);
+    assert.deepEqual(removals, ['source'], 'clearing event presence does not remove a real room member');
+    mp.client.selfId = 'source';
+    mp.client.peers.clear();
+    mp._setEventPerformer(performer);
+    assert.equal(remotes.size, 0, 'the performing player never sees a second self');
+});
+
+test('event uploaded models replace the projected body and restore a real peer room model when withdrawn', t => {
+    const h = harness(t);
+    h.window.CustomAvatarAppearance = { sanitize: value => value };
+    vm.runInContext(source('networkClient'), h.context);
+    vm.runInContext(source('multiplayer'), h.context);
+    const errors = [], models = [];
+    const mp = new h.window.ClubMultiplayer({ showErrorMessage: message => errors.push(message) }, { storage: null });
+    mp.liveEvent = event;
+    mp.client = { connected: true, peers: new Map(), selfId: 'audience' };
+    mp.manager = { ensurePeer: () => ({ body: {} }), updatePeerState() {}, removePeer() {},
+        setUploadedAvatar: (id, model) => models.push({ id, model }) };
+    const model = { event: id, hash: 'a'.repeat(64), bytes: 100, appearance: { v: 1 } };
+    const performer = { id: 'source', pid: 'a'.repeat(16), name: 'DJ', avatar: 'f2',
+        uploadedAvatar: model, state: { x: 0, y: 3.5, z: -16, rotY: 0 } };
+    mp._setEventPerformer(performer);
+    assert.equal(models.at(-1).model.event, id);
+    assert.equal(models.at(-1).model.hash, model.hash);
+    mp._setEventPerformer({ ...performer, uploadedAvatar: null });
+    assert.equal(models.at(-1).model, null);
+    const roomModel = { hash: 'b'.repeat(64) };
+    mp.client.peers.set('source', { uploadedAvatar: roomModel });
+    mp._setEventPerformer(performer);
+    assert.equal(models.at(-1).model.event, id);
+    mp._setEventPerformer(null);
+    assert.equal(models.at(-1).model, roomModel, 'event cleanup must preserve the separate room permission');
+    mp._setEventPerformer({ ...performer, uploadedAvatar: { ...model, event: 'wrong-event' } });
+    assert.match(errors.at(-1), /invalid event avatar metadata/);
+    assert.equal(mp._eventPerformer, null);
+});
+
 test('live reconnects are bounded and permission revocation is terminal', async t => {
     const h = harness(t), client = h.create(), connected = client.connect();
     h.welcome(client);

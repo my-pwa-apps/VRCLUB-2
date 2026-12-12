@@ -168,7 +168,8 @@ class MusicLibrary {
         }
         const feed = !soundcloud && MusicLibrary.isFeedUrl(parsed);
         const fallbackName = feed && MusicLibrary.isResidentUrl(parsed) ? 'Resident by Hernan Cattaneo'
-            : (soundcloud ? 'SoundCloud set' : parsed.hostname);
+            : (soundcloud && parsed.pathname.toLowerCase() === '/missmelera/latest' ? 'Colourizon by Miss Melera'
+                : (soundcloud ? 'SoundCloud set' : parsed.hostname));
         const item = {
             url: parsed.href,
             name: String(name || fallbackName).trim().slice(0, 60) || parsed.hostname,
@@ -284,7 +285,7 @@ class MusicLibrary {
         return relay.href.replace(/\/$/, '');
     }
 
-    /** The relay feed's episode for a Miss Melera page, or null when the feed does not list it. */
+    /** The relay feed's episode for a Miss Melera page (or newest when slug is 'latest'), or null when the feed does not list it. */
     async _resolveMelera(item) {
         const slug = this._meleraSlug(new URL(item.url));
         if (!slug) return null;
@@ -294,12 +295,14 @@ class MusicLibrary {
             timeoutMs: 30000,
             cache: 'no-cache'
         }));
+        const episodes = window.AudioUtils.parsePodcastEpisodes(xml);
+        if (slug === 'latest') return episodes[0] || null;
         // The feed's files are `<id>-missmelera-<permalink>.mp3`. A page may use the full permalink or just
         // `colourizon-168`, so the Colourizon number is also accepted.
         const number = /colourizon-(\d+)/.exec(slug);
         const wanted = [`-${slug}.mp3`];
         if (number) wanted.push(`-colourizon-${number[1]}.mp3`);
-        return window.AudioUtils.parsePodcastEpisodes(xml).find(candidate => {
+        return episodes.find(candidate => {
             try {
                 const file = decodeURIComponent(new URL(candidate.url).pathname).split('/').pop().toLowerCase();
                 return wanted.some(suffix => file.endsWith(suffix));
@@ -371,6 +374,7 @@ class MusicLibrary {
             const item = this.current();
             const info = this.club && typeof this.club.getPlaybackInfo === 'function' ? this.club.getPlaybackInfo() : null;
             const playbackUrl = this.club && this.club._audioStreamUrl;
+            if (playbackUrl === this._transientPlaybackUrl) return false;
             if (!item || !info || !info.seekable || !playbackUrl || !this.matchesPlaybackUrl(item.url, playbackUrl)) return false;
             const playback = {
                 savedUrl: item.url,
@@ -532,6 +536,29 @@ class MusicLibrary {
         }
     }
 
+    /** Visit-only share-link music: no saved-set selection, checkpoint or house-set fallback. */
+    async playResidentDemo() {
+        const club = this.club;
+        if (!club.guardHostControl('music')) return false;
+        const previousUrl = club._audioStreamUrl;
+        const previousKind = club._audioKind;
+        const episode = this._residentDemoEpisode ||
+            (await this._feedEpisodes({ url: MusicLibrary.RESIDENT_FEED }))[0];
+        if (club._disposed || club._audioStreamUrl !== previousUrl || club._audioKind !== previousKind) {
+            throw new Error('Demo music was cancelled because the music source changed or the club closed.');
+        }
+        if (!club.guardHostControl('music')) return false;
+        this._residentDemoEpisode = episode;
+        this._transientPlaybackUrl = episode.url;
+        this.lastMode = 'analysed';
+        await club.startAudioStream(episode.url, { onDemand: true, resumeAt: 600, quietBlock: true });
+        club.nowPlayingLabel = episode.title || 'Resident by Hernan Cattaneo';
+        club.syncDJFromSet?.({ label: club.nowPlayingLabel, savedName: 'Resident by Hernan Cattaneo',
+            url: MusicLibrary.RESIDENT_FEED });
+        if (this.onChange) this.onChange();
+        return true;
+    }
+
     async play() {
         try {
             return await this._playSelected();
@@ -552,6 +579,7 @@ class MusicLibrary {
         if (this.club.liveInput?.active) return false;
         if (error && error.name === 'NotAllowedError') return false;
         const club = this.club;
+        if (this._transientPlaybackUrl && club._audioStreamUrl === this._transientPlaybackUrl) return false;
         if (club.multiplayer?.hasLiveEvent) return false;
         try {
             if (club.isFollowingHost && club.isFollowingHost()) return false;
@@ -576,6 +604,7 @@ class MusicLibrary {
         if (!this.club.guardHostControl('music')) return false;
         const item = this.current();
         if (!item) throw new Error('No saved sets. Add a music link in Music first.');
+        this._transientPlaybackUrl = null;
         // How the set plays: always 'analysed' (the audio graph drives the lights and dancers) except when the guest
         // explicitly chose SoundCloud's own player (see playInSoundCloudPlayer).
         this.lastMode = 'analysed';

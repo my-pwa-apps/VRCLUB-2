@@ -89,16 +89,29 @@ class ClubMultiplayer {
         ]).flat())
     });
 
+    static ROOF_DEFAULTS = Object.freeze({
+        gashouderRoofActive: true, gashouderRoofBrightness: 1,
+        gashouderRoofPattern: -1, gashouderRoofColorIndex: -1
+    });
+
+    static CANOPY_DEFAULTS = Object.freeze({
+        laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1
+    });
+
     static MANUAL_FIXTURES = Object.freeze({
         ...ClubMultiplayer.SPOT_RIG_FIXTURES,
         lightsActive: 'b', lasersActive: 'b', ledWallActive: 'b', ledMonochrome: 'b', strobesActive: 'b',
-        mirrorBallActive: 'b', mirrorBallRaysActive: 'b', laserSheetActive: 'b', smokeActive: 'b', spotStrobeActive: 'b',
+        mirrorBallActive: 'b', mirrorBallRaysActive: 'b', laserSheetActive: 'b',
+        laserCanopyActive: 'b', laserCanopyColorIndex: [-2, 8], laserCanopyPattern: [-1, 5],
+        smokeActive: 'b', spotStrobeActive: 'b',
         spotlightMode: [0, 7], spotlightPattern: [0, 7], ledPattern: [0, 63], spotColorIndex: [0, 63],
         spotlightSpeed: [0, 10], laserSpeed: [0, 10], mirrorBallSpeed: [0, 10],
         laserSheetSpeed: [0.25, 2],         laserSheetBrightness: [0, 3],
         spotBrightness: [0, 2],
         laserBrightness: [0, 2],
         ledWallBrightness: [0, 2], fogImmersion: [0, 1],
+        gashouderRoofActive: 'b', gashouderRoofBrightness: [0, 2],
+        gashouderRoofPattern: [-1, 4], gashouderRoofColorIndex: [-2, 8],
         ledWallSpeed: [0, 10], strobeSpeed: [0, 10], vjMaster: [0, 1], strobePatternIndex: [0, 31],
         currentColorIndex: [0, 2], colorLockActive: 'b',
         ledMulti: 'b', ledWallLevel: [0, 1], kickDepth: [0, 1], fogIntensity: [0, 2],
@@ -181,6 +194,9 @@ class ClubMultiplayer {
         this._liveAudioState = null;
         this.lastError = '';
         this.notice = '';
+        this.micStarting = false;
+        this.micStatus = '';
+        this._micAttempt = null;
         this.moderationReports = [];
         this.selfAvatar = null;
         this.locked = false;
@@ -335,6 +351,9 @@ class ClubMultiplayer {
         url.hash = '';
         if (this.hasLiveEvent) url.searchParams.set('event', this.liveEvent.id);
         else url.searchParams.set('room', this.currentRoom);
+        if (['nocturne', 'gashouder'].includes(this.club.venueId)) {
+            url.searchParams.set('venue', this.club.venueId);
+        }
         return url.href;
     }
     get hasLiveEvent() { return !!(this.connected && this.liveEvent && !this.liveEvent.ended); }
@@ -370,11 +389,15 @@ class ClubMultiplayer {
         const url = new URL('broadcast/', window.location.href);
         url.searchParams.set('event', this.liveEvent.id);
         url.searchParams.set('server', this.client.serverUrl);
+        if (['nocturne', 'gashouder'].includes(this.club.venueId)) {
+            url.searchParams.set('venue', this.club.venueId);
+        }
         url.hash = this._publisherToken;
         return url.href;
     }
 
     _stopLiveAudio() {
+        this._setEventPerformer(null);
         const audio = this._liveAudio;
         this._liveAudio = null;
         audio?.close();
@@ -391,6 +414,7 @@ class ClubMultiplayer {
         }
         const previous = this.liveEvent;
         this.liveEvent = event;
+        this.club._avatarSharing?.syncEvent();
         if (!event || event.ended) {
             this._stopLiveAudio();
             this._publisherToken = null;
@@ -445,6 +469,9 @@ class ClubMultiplayer {
                     this._emit();
                 },
                 onState: state => { this._liveAudioState = state; this._emit(); },
+                onPerformer: performer => {
+                    if (this._liveAudio === client) this._setEventPerformer(performer);
+                },
                 onError: error => {
                     if (this._liveAudio === client) {
                         this.club.showErrorMessage(`Live audio interrupted: ${error.message}`);
@@ -458,6 +485,48 @@ class ClubMultiplayer {
             });
         } catch (error) {
             this.club.showErrorMessage(`Could not connect live audio: ${error.message}`);
+        }
+    }
+
+    _setEventPerformer(performer) {
+        const previous = this._eventPerformer;
+        if (performer && this.client?.blockedPids?.has(performer.pid)) performer = null;
+        if (performer?.uploadedAvatar) {
+            const model = window.NetworkClient.sanitizeUploadedAvatar(performer.uploadedAvatar);
+            if (!model || performer.uploadedAvatar.event !== this.liveEvent?.id) {
+                this.club.showErrorMessage('The relay returned invalid event avatar metadata.');
+                performer = null;
+            } else performer = { ...performer, uploadedAvatar: { ...model, event: this.liveEvent.id } };
+        }
+        if (performer && (!this.hasLiveEvent || typeof performer.id !== 'string' || performer.id.length > 64 ||
+            typeof performer.name !== 'string' || !/^[a-f0-9]{16}$/.test(performer.pid || '') ||
+            !/^(?:f[1-8]|m[1-9])$/.test(performer.avatar || '') ||
+            !['x', 'y', 'z', 'rotY'].every(key => Number.isFinite(performer.state?.[key])))) {
+            this.club.showErrorMessage('The relay returned invalid live performer presence.');
+            performer = null;
+        }
+        if (previous && previous.id !== performer?.id && !this.client?.peers.has(previous.id)) {
+            this.manager?.removePeer(previous.id);
+        }
+        if (previous && previous.id !== performer?.id && this.client?.peers.has(previous.id)) {
+            this.manager?.setUploadedAvatar?.(previous.id, this.client.peers.get(previous.id).uploadedAvatar || null);
+        }
+        this._eventPerformer = performer;
+        const present = !!performer;
+        if (!!this.club._eventPerformerPresent !== present) {
+            this.club._eventPerformerPresent = present;
+            this.club._applyDJVisibility?.();
+        }
+        if (!performer || performer.id === this.client?.selfId) return;
+        const local = this.client?.peers.has(performer.id);
+        const peer = local ? null : this.manager?.ensurePeer(performer.id, performer.name, performer);
+        this.manager?.setUploadedAvatar?.(performer.id, performer.uploadedAvatar ||
+            (local ? this.client.peers.get(performer.id).uploadedAvatar : null) || null);
+        if (local) return;
+        if (peer) {
+            peer.eventPerformer = true;
+            peer.body.checkCollisions = false;
+            this.manager.updatePeerState(performer.id, performer.name, performer.state);
         }
     }
     get currentRoom() { return this.client ? this.client.room : this.room; }
@@ -549,6 +618,9 @@ class ClubMultiplayer {
         this.pendingMusic = null;
         this.lastError = '';
         this.notice = '';
+        this.micStarting = false;
+        this.micStatus = '';
+        this._micAttempt = null;
         this.selfAvatar = null;
         this.locked = false;
         this.dancing = false;
@@ -575,6 +647,7 @@ class ClubMultiplayer {
         this.manager.setMuteAll(this.muteAll);
         this.manager.onSpeakingChange = () => this._emit();
         this.client = client;
+        client.onLocalSpeakingChange = () => this._emit();
         client.setVoiceAudience(this.voiceAudience);
         club.networkManager = client;
         this._wire(client);
@@ -602,6 +675,9 @@ class ClubMultiplayer {
         if (!this.client) return;
         // disconnect() reports every peer through onPeerLeave, which removes their avatars.
         this.client.disconnect();
+        this.micStarting = false;
+        this.micStatus = '';
+        this._micAttempt = null;
         this._waterOfflineAllowed = true;
         this.club.setSessionWater?.([]);
         this.listenAlong = false;
@@ -759,6 +835,9 @@ class ClubMultiplayer {
             club._uploadedAvatarSharing?.().connect(status === 'connected' ? client : null);
             if (status === 'connected' && /^private-/i.test(client.room)) this.savePrivateRoom(client.room, client.serverUrl);
             if (status !== 'connected') {
+                this.micStarting = false;
+                this.micStatus = '';
+                this._micAttempt = null;
                 this._stopLiveAudio();
                 this.liveEvent = null;
                 this._publisherToken = null;
@@ -810,7 +889,10 @@ class ClubMultiplayer {
         };
         client.onPeerAvatar = (id, avatar) => { manager.setAvatar(id, avatar); this._emit(); };
         client.onPeerAppearance = (id, appearance) => { manager.setAppearance(id, appearance); this._emit(); };
-        client.onPeerUploadedAvatar = (id, model) => { manager.setUploadedAvatar?.(id, model); this._emit(); };
+        client.onPeerUploadedAvatar = (id, model) => {
+            manager.setUploadedAvatar?.(id, this._eventPerformer?.id === id && this._eventPerformer.uploadedAvatar || model);
+            this._emit();
+        };
         client.onSelfAppearance = appearance => { club._appearanceAcknowledged?.(appearance); this._emit(); };
         client.onSelfAvatar = (avatar) => { this.selfAvatar = avatar; this._emit(); };
         client.onEmoji = (id, emoji) => { manager.showEmoji(id, emoji); club.recordBoothReaction?.(id, emoji); };
@@ -872,9 +954,25 @@ class ClubMultiplayer {
         client.onWaterClink = event => club.playSessionWaterClink?.(event);
         client.musicDecorator = (music) => this._decorateMusic(music);
         client.onRemoteStream = (id, stream) => stream ? manager.attachVoice(id, stream) : manager.detachVoice(id);
+        client.onVoiceChange = (enabled) => {
+            if (this.client !== client) return;
+            if (enabled) {
+                this.micStarting = false;
+                this.micStatus = client.sfu ? 'Connecting microphone to room...' : '';
+            } else if (!this.micStarting && this.micStatus === 'Connecting microphone to room...') {
+                this.micStatus = '';
+            }
+            this._emit();
+        };
         client.onError = (err) => {
             if (typeof err.code === 'string' && /^(appearance-|avatar-)/.test(err.code)) club._appearancePending?.reject(err.message);
             this.lastError = `Error: ${err.message}`;
+            if (this.client === client && (this.micStarting || this._micAttempt) && !client.micEnabled) {
+                this.micStatus = `Mic connection failed: ${err.message}`;
+                if (typeof club.showErrorMessage === 'function') club.showErrorMessage(`Microphone connection failed: ${err.message}`);
+            } else if (this.client === client && /^Microphone capture ended\./.test(err.message)) {
+                this.micStatus = err.message;
+            }
             if (err.code) this.notice = err.message;
             if (typeof err.code === 'string' && err.code.startsWith('avatar-') && typeof club.showErrorMessage === 'function') club.showErrorMessage(err.message);
             this._emit();
@@ -887,20 +985,49 @@ class ClubMultiplayer {
     async toggleMic() {
         const client = this.client;
         if (!client || !client.connected) return false;
-        if (client.micEnabled) {
+        if (this.micStarting) {
+            this._micAttempt = null;
             client.disableVoice();
+            this.micStarting = false;
+            this.micStatus = '';
+            this._emit();
+            return false;
+        }
+        if (client.micEnabled) {
+            this._micAttempt = null;
+            client.disableVoice();
+            this.micStatus = '';
         } else {
+            const attempt = {};
+            this._micAttempt = attempt;
+            this.micStarting = true;
+            this.micStatus = 'Allow microphone permission in your browser';
+            this._emit();
             try {
+                client.setVoiceActivityContext(this.club.audioContext);
                 await client.enableVoice();
+                if (this._micAttempt !== attempt || !client.connected) return false;
+                if (client.micEnabled) this.micStatus = '';
+                else if (this.micStatus === 'Allow microphone permission in your browser') {
+                    this.micStatus = 'Microphone did not start. Try again.';
+                }
             } catch (err) {
+                if (this._micAttempt !== attempt || !client.connected) return false;
                 this.lastError = `Mic error: ${err.message}`;
                 const denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
                 const missing = err && (err.name === 'NotFoundError' || err.name === 'OverconstrainedError');
+                this.micStatus = denied ? 'Allow microphone access in Quest Browser settings'
+                    : missing ? 'No microphone found' : `Mic failed: ${err.message}`;
                 if (typeof this.club.showErrorMessage === 'function') {
                     this.club.showErrorMessage(denied
                         ? 'The browser did not allow the microphone. Allow it (the icon in the address bar), then try again. You can also type instead.'
                         : missing ? 'No microphone was found. You can type a message instead.'
                             : 'The microphone could not start. You can type a message instead.');
+                }
+            } finally {
+                if (this._micAttempt === attempt) {
+                    this._micAttempt = null;
+                    this.micStarting = false;
                 }
             }
         }
@@ -999,7 +1126,9 @@ class ClubMultiplayer {
             club.setVoiceDuck(strength > 0 || now < this._duckHoldUntil, this._nearbyDuckLevel || 1);
             return;
         }
-        const talking = this.micEnabled || (!!this.manager && this.manager.anyoneSpeaking());
+        const client = this.client;
+        const talking = (client?.localVoiceActivityAvailable ? client.localSpeaking : this.micEnabled) ||
+            (!!this.manager && this.manager.anyoneSpeaking());
         if (talking) this._duckHoldUntil = now + ClubMultiplayer.DUCK_HOLD_MS;
         club.setVoiceDuck(talking || now < this._duckHoldUntil);
     }
@@ -1387,8 +1516,11 @@ class ClubMultiplayer {
             ? club.spotRigBeat() : null;
         this._roleApplied = following;
         if (following) {
-            this._savedShowProgram = club.showDirector?.program || 'nocturne';
+            this._savedShowProgram = club.showDirector?.program ||
+                window.ShowDirector?.programsForVenue?.(club.venueId)?.[0] || 'nocturne';
             this._savedSheetSettings = {
+                ...Object.fromEntries(Object.entries(ClubMultiplayer.ROOF_DEFAULTS).map(([key, value]) => [key, club[key] ?? value])),
+                ...Object.fromEntries(Object.entries(ClubMultiplayer.CANOPY_DEFAULTS).map(([key, value]) => [key, club[key] ?? value])),
                 laserSheetSpeed: club.laserSheetSpeed ?? 1, laserSheetBrightness: club.laserSheetBrightness ?? 1,
                 spotBrightness: club.spotBrightness ?? 1, laserBrightness: club.laserBrightness ?? 1,
                 ledWallBrightness: club.ledWallBrightness ?? 1
@@ -1406,7 +1538,8 @@ class ClubMultiplayer {
         } else if (was) {
             const keepsLights = this.connected && (this.isHost() || this.client.vjId === this.client.selfId);
             if (!keepsLights) {
-                club.showDirector?.setProgram?.(this._savedShowProgram || 'nocturne');
+                club.showDirector?.setProgram?.(this._savedShowProgram ||
+                    window.ShowDirector?.programsForVenue?.(club.venueId)?.[0] || 'nocturne');
                 if (this._savedSheetSettings) this._applyFixtures(this._savedSheetSettings, true);
             }
             this._savedShowProgram = null;
@@ -1452,7 +1585,7 @@ class ClubMultiplayer {
                     : /^(spot|mirror)(Red|Green|Blue)$/.test(key)
                         ? (key.startsWith('spot') ? club.currentSpotColor : club.mirrorBallSpotlightColor)?.[
                             key.endsWith('Red') ? 'r' : key.endsWith('Green') ? 'g' : 'b']
-                    : club[key];
+                    : club[key] ?? ClubMultiplayer.ROOF_DEFAULTS[key] ?? ClubMultiplayer.CANOPY_DEFAULTS[key];
             if (key === 'strobePatternIndex' && !(value >= 0)) continue;
             if (spec === 'b' ? typeof value === 'boolean' : typeof spec[0] === 'string'
                 ? spec.includes(value) : (typeof value === 'number' && Number.isFinite(value))) out[key] = value;
@@ -1467,7 +1600,9 @@ class ClubMultiplayer {
         if (!director || !vj) return null;
         const driving = director.isDriving();
         const frame = { m: driving ? 'show' : (club.vjManualMode ? 'manual' : 'off'), ...vj.colourSnapshot() };
-        if (typeof club.isPeopleVisible === 'function') frame.dj = club.isPeopleVisible('dj');
+        if (typeof club.isPeopleVisible === 'function') {
+            frame.dj = club.isPeopleVisible('dj') && !(this.isHost() && club.performingAsDJ && !club.isInVRMode);
+        }
         if (typeof club.djEffectsSnapshot === 'function') frame.audioFx = club.djEffectsSnapshot();
         if (driving) {
             const snap = director.snapshot();
@@ -1493,11 +1628,15 @@ class ClubMultiplayer {
         }
         frame.fx = frame.fx || {};
         frame.fx.showProgram = director.program || 'nocturne';
+        if (driving && director.immersionLook?.suspendedMotion && director.suspensionOff()) frame.fx.suspensionOff = true;
         frame.fx.laserSheetSpeed = club.laserSheetSpeed ?? 1;
         frame.fx.laserSheetBrightness = club.laserSheetBrightness ?? 1;
         frame.fx.spotBrightness = club.spotBrightness ?? 1;
         frame.fx.laserBrightness = club.laserBrightness ?? 1;
         frame.fx.ledWallBrightness = club.ledWallBrightness ?? 1;
+        for (const [key, value] of Object.entries(ClubMultiplayer.ROOF_DEFAULTS)) frame.fx[key] = club[key] ?? value;
+        frame.fx.laserCanopyColorIndex = club.laserCanopyColorIndex ?? -1;
+        frame.fx.laserCanopyPattern = club.laserCanopyPattern ?? -1;
         if (driving && Number.isFinite(vj.showMasterIntensity)) frame.fx.vjMaster = vj.showMasterIntensity;
         frame.fx.spotPrismActive = !!club.spotPrismActive;
         const independent = Array.from({ length: 6 }, (_, i) => club[`spotHead${i}Motion`] === 1).some(Boolean);
@@ -1557,7 +1696,9 @@ class ClubMultiplayer {
         if (!this.followingLights || frame.performanceOnly === true) return;
         const director = club.showDirector, vj = club.vjDirector;
         if (!director || !vj) return;
-        const program = frame.fx?.showProgram === 'aesthetic' ? 'aesthetic' : 'nocturne';
+        const program = window.ShowDirector?.remoteProgram
+            ? window.ShowDirector.remoteProgram(club.venueId, frame.fx?.showProgram)
+            : (frame.fx?.showProgram === 'aesthetic' ? 'aesthetic' : 'nocturne');
         const programChanged = director.program !== program;
         if (programChanged) director.setProgram?.(program);
         const now = performance.now();
@@ -1579,6 +1720,12 @@ class ClubMultiplayer {
         }
 
         if (vj.applyRemoteColour) vj.applyRemoteColour(frame);
+        for (const [key, value] of Object.entries(ClubMultiplayer.ROOF_DEFAULTS)) {
+            if (!Object.hasOwn(frame.fx || {}, key)) club[key] = value;
+        }
+        if (!Object.hasOwn(frame.fx || {}, 'laserCanopyColorIndex')) club.laserCanopyColorIndex = -1;
+        if (!Object.hasOwn(frame.fx || {}, 'laserCanopyPattern')) club.laserCanopyPattern = -1;
+        if (!Object.hasOwn(frame.fx || {}, 'laserCanopyActive')) club.laserCanopyActive = false;
         if (!Object.prototype.hasOwnProperty.call(frame.fx || {}, 'spotSequence') && typeof club.resetSpotRig === 'function') club.resetSpotRig();
         if (!Object.prototype.hasOwnProperty.call(frame.fx || {}, 'spotPrismActive')) club.spotPrismActive = false;
         if (frame.m === 'show') {
@@ -1616,7 +1763,7 @@ class ClubMultiplayer {
             club._spotMotionPhase = fx.spotMotionPhase;
         }
         for (const key of Object.keys(ClubMultiplayer.MANUAL_FIXTURES)) {
-            if (rigOnly && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
+            if (rigOnly && !Object.hasOwn(ClubMultiplayer.ROOF_DEFAULTS, key) && !['laserCanopyColorIndex', 'laserCanopyPattern'].includes(key) && !(key === 'laserCanopyActive' && fx.laserCanopyActive === false) && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
             if (!Object.prototype.hasOwnProperty.call(fx, key)) continue;
             const spec = ClubMultiplayer.MANUAL_FIXTURES[key];
             let value = fx[key];
@@ -1785,6 +1932,7 @@ class ClubMultiplayer {
 
     dispose() {
         this._disposed = true;
+        this._stopLiveAudio();
         if (this._directoryController) this._directoryController.abort();
         this._stopPing();
         if (typeof this.club.setVoiceDuck === 'function') this.club.setVoiceDuck(false);

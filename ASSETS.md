@@ -31,6 +31,20 @@ vertex-colour material, no textures, 658 triangles. Run
 `scripts/build-restroom-monitor-assets.mjs`. There are no new downloaded sound assets:
 the flush, tap and rinse sounds are original procedural Web Audio.
 
+### Stage laser truss
+
+`js/models/stage-truss/stage-truss.glb` is Grab3D's
+[Stage Truss](https://grab3d.com/models/props/stage-truss/), released under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The original GLB
+SHA-256 is `40aecbacde99050b022a804c3a9ce382ec4693885311e5388acb7559334a8929`.
+It is a 6,592-triangle, 2 m aluminium truss. Its three PBR textures are downsampled
+from 2048 to 512 px and recompressed as JPEG, and its vertex attributes use standard
+glTF mesh quantization; the shipped GLB SHA-256 is
+`916bcf318405ccbda846aaa44bc9829e636556e46f8faeccc6978edc1347dd75`.
+It is rotated upright, height-scaled and instanced for the five Gashouder laser
+projectors. Grab3D describes it as procedurally authored with AI-assisted scripts,
+not AI-generated geometry or textures.
+
 Every binary shipped in this repository, with its licence and provenance.
 
 ## Optional ADE development-review artwork

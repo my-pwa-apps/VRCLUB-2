@@ -90,6 +90,38 @@ test('failed postcard restores menu and labels and releases temporary camera', a
     assert.match(notices[0], /test capture failure/);
 });
 
+test('room invitations require confirmation and report clipboard failures', async () => {
+    let now = 10, fail = false;
+    const copied = [], notices = [];
+    const experience = harness({
+        performance: { now: () => now },
+        navigator: { clipboard: { writeText: async url => {
+            if (fail) throw new Error('clipboard denied');
+            copied.push(url);
+        } } }
+    });
+    const club = { multiplayer: { connected: false, inviteUrl: () => 'https://example.test/?room=private-123456' },
+        showErrorMessage: text => notices.push(text) };
+    experience.copyRoomInvite.call(club);
+    assert.match(notices.at(-1), /Join a room/);
+    club.multiplayer.connected = true;
+    experience.copyRoomInvite.call(club);
+    assert.deepEqual(copied, []);
+    assert.match(notices.at(-1), /again to confirm/);
+    now += 4001;
+    experience.copyRoomInvite.call(club);
+    assert.deepEqual(copied, []);
+    experience.copyRoomInvite.call(club);
+    await Promise.resolve();
+    assert.deepEqual(copied, ['https://example.test/?room=private-123456']);
+    assert.match(notices.at(-1), /copied/);
+    fail = true;
+    experience.copyRoomInvite.call(club);
+    experience.copyRoomInvite.call(club);
+    await Promise.resolve();
+    assert.match(notices.at(-1), /clipboard denied/);
+});
+
 test('phone presets require a second explicit replacement and leaving the page cancels pairing', async () => {
     const experience = harness();
     const calls = [];

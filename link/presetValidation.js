@@ -12,16 +12,28 @@ class PresetValidator {
         ]).flat())
     });
 
+    static ROOF_DEFAULTS = Object.freeze({
+        gashouderRoofActive: true, gashouderRoofBrightness: 1,
+        gashouderRoofPattern: -1, gashouderRoofColorIndex: -1
+    });
+
+    static CANOPY_DEFAULTS = Object.freeze({
+        laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1
+    });
     static MANUAL_FIXTURES = Object.freeze({
         ...PresetValidator.SPOT_RIG_FIXTURES,
         lightsActive: 'b', lasersActive: 'b', ledWallActive: 'b', ledMonochrome: 'b', strobesActive: 'b',
-        mirrorBallActive: 'b', mirrorBallRaysActive: 'b', laserSheetActive: 'b', smokeActive: 'b', spotStrobeActive: 'b',
+        mirrorBallActive: 'b', mirrorBallRaysActive: 'b', laserSheetActive: 'b',
+        laserCanopyActive: 'b', laserCanopyColorIndex: [-2, 8], laserCanopyPattern: [-1, 5],
+        smokeActive: 'b', spotStrobeActive: 'b',
         spotlightMode: [0, 7], spotlightPattern: [0, 7], ledPattern: [0, 63], spotColorIndex: [0, 63],
         spotlightSpeed: [0, 10], laserSpeed: [0, 10], mirrorBallSpeed: [0, 10],
         laserSheetSpeed: [0.25, 2],         laserSheetBrightness: [0, 3],
         spotBrightness: [0, 2],
         laserBrightness: [0, 2],
         ledWallBrightness: [0, 2], fogImmersion: [0, 1],
+        gashouderRoofActive: 'b', gashouderRoofBrightness: [0, 2],
+        gashouderRoofPattern: [-1, 4], gashouderRoofColorIndex: [-2, 8],
         ledWallSpeed: [0, 10], strobeSpeed: [0, 10], vjMaster: [0, 1], strobePatternIndex: [0, 31],
         currentColorIndex: [0, 2], colorLockActive: 'b',
         ledMulti: 'b', ledWallLevel: [0, 1], kickDepth: [0, 1], fogIntensity: [0, 2],
@@ -39,7 +51,11 @@ class PresetValidator {
         if (!exact(data, ['version', 'slots']) || data.version !== 1 || !Array.isArray(data.slots)
             || data.slots.length !== PresetValidator.COUNT) throw new Error('This is not a supported NOCTURNE lighting preset file');
         const schema = PresetValidator.MANUAL_FIXTURES;
-        const preBrightnessSchema = { ...schema };
+        const preCanopySchema = { ...schema };
+        for (const key of Object.keys(PresetValidator.CANOPY_DEFAULTS)) delete preCanopySchema[key];
+        const preRoofSchema = { ...preCanopySchema };
+        for (const key of Object.keys(PresetValidator.ROOF_DEFAULTS)) delete preRoofSchema[key];
+        const preBrightnessSchema = { ...preRoofSchema };
         delete preBrightnessSchema.spotBrightness;
         delete preBrightnessSchema.laserBrightness;
         delete preBrightnessSchema.ledWallBrightness;
@@ -60,11 +76,13 @@ class PresetValidator {
             }
             const previous = exact(preset.fx, Object.keys(previousSchema));
             const preBrightness = exact(preset.fx, Object.keys(preBrightnessSchema));
+            const preRoof = exact(preset.fx, Object.keys(preRoofSchema));
+            const preCanopy = exact(preset.fx, Object.keys(preCanopySchema));
             if (!exact(preset, ['name', 'fx', 'colour']) || typeof preset.name !== 'string'
                 || preset.name.trim() !== preset.name || !preset.name || preset.name.length > 32
                 || /[\p{C}\p{Zl}\p{Zp}]/u.test(preset.name)
-                || (!previous && !preBrightness && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
-            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : schema)) {
+                || (!previous && !preBrightness && !preRoof && !preCanopy && !exact(preset.fx, Object.keys(schema)))) throw new Error('A preset has an invalid name or incomplete lighting settings');
+            for (const [key, spec] of Object.entries(previous ? previousSchema : preBrightness ? preBrightnessSchema : preRoof ? preRoofSchema : preCanopy ? preCanopySchema : schema)) {
                 const value = preset.fx[key];
                 if (spec === 'b' ? typeof value !== 'boolean' : typeof spec[0] === 'string' ? !spec.includes(value)
                     : !Number.isFinite(value) || value < spec[0] || value > spec[1]
@@ -79,6 +97,8 @@ class PresetValidator {
                 || !['match', 'analogous', 'complement', 'triad', 'follow'].includes(c.lh)
                 || !Number.isInteger(c.mbi) || c.mbi < 0 || c.mbi > 63) throw new Error('Invalid lighting palette');
             if (previous) preset.fx.fogBurstMode = 'auto';
+            if (previous || preBrightness || preRoof) Object.assign(preset.fx, PresetValidator.ROOF_DEFAULTS);
+            if (previous || preBrightness || preRoof || preCanopy) Object.assign(preset.fx, PresetValidator.CANOPY_DEFAULTS);
             if (previous || preBrightness) {
                 preset.fx.spotBrightness = 1;
                 preset.fx.laserBrightness = 1;

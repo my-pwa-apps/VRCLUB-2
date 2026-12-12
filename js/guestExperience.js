@@ -73,7 +73,9 @@ const GuestExperience = {
 
     setShowMood(program) {
         if (!this.guardHostControl('lights')) return false;
-        if (!['nocturne', 'aesthetic'].includes(program) || !this.showDirector) return false;
+        const programs = window.ShowDirector?.programsForVenue?.(this.venueId)
+            || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic']);
+        if (!this.showDirector || !programs.includes(program)) return false;
         this.showDirector.setProgram(program);
         this.vjDirector?.setMasterIntensity(1);
         this.resumeAutoShow();
@@ -177,13 +179,15 @@ const GuestExperience = {
             return mesh;
         };
         const vestibule = window.VenueLayout.vestibule;
-        create('tonightBoard', -2.7, vestibule.streetLevel + 1.55, vestibule.farZ - 0.24, 0,
-            'TONIGHT', 'rooms', 'ROOMS AND YOUR LIVE EVENT');
-        const restroom = window.VenueLayout.restroom;
-        const wardrobe = create('mirrorWardrobe', restroom.wallX - 0.3, 1.65,
-            (restroom.sinkZ[0] + restroom.sinkZ[1]) / 2, Math.PI / 2,
-            'WARDROBE', 'wardrobe', 'YOUR BODY AND OUTFIT');
-        this._restroomMeshes?.push(wardrobe);
+        if (this.venueId !== 'gashouder') {
+            create('tonightBoard', -2.7, vestibule.streetLevel + 1.55, vestibule.farZ - 0.24, 0,
+                'TONIGHT', 'rooms', 'ROOMS AND YOUR LIVE EVENT');
+            const restroom = window.VenueLayout.restroom;
+            const wardrobe = create('mirrorWardrobe', restroom.wallX - 0.3, 1.65,
+                (restroom.sinkZ[0] + restroom.sinkZ[1]) / 2, Math.PI / 2,
+                'WARDROBE', 'wardrobe', 'YOUR BODY AND OUTFIT');
+            this._restroomMeshes?.push(wardrobe);
+        }
         this._guestTouchpointSubscription = this._multiplayer()?.onChange(() => this._drawTonightBoard());
         this._drawTonightBoard();
         this._createPostcardButton();
@@ -344,22 +348,28 @@ const GuestExperience = {
     },
 
     copyPostcardInvite() {
+        this.copyRoomInvite(true);
+    },
+
+    copyRoomInvite(fromPostcard = false) {
         if (!this.multiplayer?.connected) {
             this.showErrorMessage('Join a room before copying an invitation.');
             return;
         }
-        if (!this._postcardInviteArmed || performance.now() > this._postcardInviteArmed) {
-            this._postcardInviteArmed = performance.now() + 4000;
-            this.showErrorMessage('Press COPY ROOM INVITE again to include a room invitation. Anyone you send it to may join an unlocked room.');
+        if (!this._roomInviteArmed || performance.now() > this._roomInviteArmed) {
+            this._roomInviteArmed = performance.now() + 4000;
+            this.showErrorMessage('Press COPY ROOM INVITE again to confirm. Anyone you send it to may join an unlocked room.');
             return;
         }
-        this._postcardInviteArmed = 0;
+        this._roomInviteArmed = 0;
         if (!navigator.clipboard?.writeText) {
             this.showErrorMessage('Clipboard access is unavailable. Use the Online panel to share your room.');
             return;
         }
         navigator.clipboard.writeText(this.multiplayer.inviteUrl()).then(
-            () => this.showErrorMessage('Room invite copied separately. The photo contains no private room code.'),
+            () => this.showErrorMessage(fromPostcard
+                ? 'Room invite copied separately. The photo contains no private room code.'
+                : 'Room invite copied.'),
             error => this.showErrorMessage(`Could not copy invitation: ${error.message}`));
     },
 

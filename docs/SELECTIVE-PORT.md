@@ -12,6 +12,21 @@ their methods now live in the eager UI controls layer, with shared fixture and
 preset state preserved. The VR controls are on the smoke settings page to keep
 the Effects page within twelve slots.
 
+## QuestTemp HTTPS preview
+
+`https://preview-nocturne.mitwee.nl` is a separate, public Pages project for
+testing QuestTemp before promotion. It uses the real production account,
+device, lease and live Stripe services; it is not a payment sandbox.
+The exact preview origin is allowed by the production relay and payments API.
+Other Worker configurations must retain those entries when redeployed.
+
+Deploy only a preview copy of the build with `X-Robots-Tag: noindex, nofollow`,
+a matching noindex HTML robots tag and a disallowing `robots.txt`. The normal
+production build keeps its existing indexing. Cloudflare may prepend managed
+robots rules that allow crawling; verify the noindex response header rather
+than relying on `robots.txt` to prevent indexing. The Pages `pages.dev` URL
+is cross-site and is not suitable for testing production account cookies.
+
 ## Saved music and container caching
 
 Treat `MusicLibrary.readError` as different from an empty library. Preserve
@@ -42,6 +57,19 @@ neutral and governs flashes; master zero immediately blacks show-owned output.
 Keep sheet speed/opacity bounded, maximum smoke output tier-aware, both automatic
 bursts on one musical clock, manual bursts expiring, and sequences advancing
 through missed detector beats without exceeding the cadence governor.
+NOCTURNE's nozzle plumes are smaller and disperse in roughly 4–8 seconds,
+rather than Gashouder's 8–16 seconds, to avoid a hanging curtain across the DJ
+stage. Keep its thin ambient haze and Gashouder's larger plumes unchanged.
+Smoke tint uses emitting head colours and the LED wall's actual output, not a
+selected colour from a dark fixture. VR microphone startup and failures appear
+on the microphone audience page; browser permission and SFU publication must
+remain separate from lighting and music controls.
+Unanswered microphone permission requests expire after 30 seconds. Pressing the
+microphone control during startup cancels it and permits a fresh attempt; late
+capture results are stopped without enabling the microphone. Once capture starts,
+the microphone control becomes active immediately while SFU publication finishes
+in the background (proceeding as soon as a reflexive or host ICE candidate is
+gathered, and closing server tracks before tearing down local DTLS on mute).
 Independent movable/pickable heads and their ordinary soft pools remain intact.
 Projected gobo filters are removed from controls, rendering and shared state.
 Imports of complete older presets discard their retired gobo fields.

@@ -19,7 +19,7 @@ class LiveAudioClient {
         return url.href;
     }
 
-    constructor({ serverUrl, eventId, token, role = 'listener', onStream = () => {}, onState = () => {}, onError = () => {} }) {
+    constructor({ serverUrl, eventId, token, role = 'listener', onStream = () => {}, onState = () => {}, onError = () => {}, onPerformer = () => {} }) {
         if (!['publisher', 'listener'].includes(role) || typeof token !== 'string' || !token || token.length > 512) {
             throw new Error('A valid live audio invitation is required.');
         }
@@ -29,6 +29,8 @@ class LiveAudioClient {
         this.onStream = onStream;
         this.onState = onState;
         this.onError = onError;
+        this.onPerformer = onPerformer;
+        this.performerTimer = null;
         this.event = { id: eventId.toLowerCase(), title: 'Live DJ set', live: false, ended: false };
         this.connected = false;
         this.socket = null;
@@ -138,6 +140,15 @@ class LiveAudioClient {
             this.sfu?.message(message);
         } else if (message.type === 'event-status') {
             this._status(message.event);
+        } else if (message.type === 'event-performer' && this.role === 'listener') {
+            clearTimeout(this.performerTimer);
+            this.performerTimer = null;
+            const ttl = Number.isFinite(message.ttlMs) ? Math.min(3000, message.ttlMs) : 0;
+            this.onPerformer(ttl > 0 ? message.performer : null);
+            if (ttl > 0 && message.performer) this.performerTimer = setTimeout(() => {
+                this.performerTimer = null;
+                this.onPerformer(null);
+            }, ttl);
         } else if (message.type === 'live-error') {
             this._failed(new Error(message.error || 'Live audio authorization failed.'));
         }
@@ -167,6 +178,9 @@ class LiveAudioClient {
     _drop() {
         clearTimeout(this.timer);
         clearInterval(this.heartbeat);
+        clearTimeout(this.performerTimer);
+        this.performerTimer = null;
+        this.onPerformer(null);
         this.timer = null;
         this.heartbeat = null;
         this.connected = false;

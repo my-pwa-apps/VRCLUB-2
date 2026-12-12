@@ -227,6 +227,7 @@ css/styles.css             Splash screen and desktop control styling
 js/vendor/                 Pinned Babylon.js runtime and loader libraries
 js/assetCache.js           IndexedDB cache, in-flight dedup, fetch timeouts (loaders depend on it)
 js/audioUtils.js           Pure, tested audio URL security policy
+js/roomAcoustics.js        Deterministic room impulse response, early reflections and voice/foley acoustics
 js/podcasts.js             Historical podcast utility, not loaded or bundled in Quest
 js/musicLibrary.js         Quest user-provided saved sets, shared by the Music panel, VR menu and VJ desk
 js/textureLoader.js        Texture caching and pooling
@@ -247,6 +248,10 @@ js/vjDesk.js               The VJ desk: Auto show/DJ/presets, fixture/spot-rig/s
 js/guestExperience.js      Simplified guest menus, mirror wardrobe entry, VR credits, phone transfer and local still postcards
 js/sessionExperience.js    Room-authoritative water glasses and real-guest booth feedback
 js/lightingPresets.js      Twelve local lighting preset slots, validated backups and desktop/phone naming and transfer
+js/gashouderVenue.js       Separate Gashouder shell, roof, stage, event rig, presets, and placements
+js/gashouderExperience.js  Optional, local Gashouder tabletop effect and its shared decorative props
+js/gashouderGPUCrowd.js    Opt-in interpolated bone-texture batches for background Gashouder dancers
+js/laserSheetShadows.js    Projector-depth shadows for the Gashouder laser sheets and sampled smoke
 js/characterCatalog.js     Generated CC0 MakeHuman adult cast, measured eyes, NPC assignments and compatible player IDs
 js/characterStyles.js      Shared room style, personal lightweight override and live model replacement preserving NPC/session state
 js/avatarRig.js            Procedural player body on the dancer skeleton: planted gait, turning, head, IK arms and legs

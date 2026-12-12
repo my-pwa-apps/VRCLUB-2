@@ -2,6 +2,9 @@
 const VR_MUSIC_ACTIONS = new Set(['seek', 'playPause', 'play', 'pause', 'stop', 'sourceStep', 'folderMode',
     'savedSet', 'setStep', 'musicSetup']);
 
+// Second line of the MUSIC SOUND button: what each mode does to the music stream.
+const VR_SOUND_MODE_VALUES = { realistic: 'REALISTIC \u2022 FULL ROOM', comfortable: 'COMFORTABLE \u2022 LESS DELAY', stream: 'AUDIO STREAM \u2022 NO ROOM' };
+
 class VRClubMenu extends window.VRClubControls {
 
     _drawVRQuickMenuButton(button) {
@@ -67,6 +70,7 @@ class VRClubMenu extends window.VRClubControls {
         if (this.multiplayer?.hasLiveEvent && VR_MUSIC_ACTIONS.has(button.action)) return true;
         if (this.isFollowingHost() && this._isHostOwnedVRButton(button)) return true;
         if (button.action === 'vrMsaa4x') return !this.isVRMsaa4xEnabled() && !this.canUseVRMsaa4x();
+        if (button.action === 'vrRefreshRate') return !this.canUseVRRefreshRate();
         if (button.action === 'renderExperiment') {
             return !this.isRenderExperimentEnabled(button.experiment) && !this.canUseRenderExperiment(button.experiment);
         }
@@ -103,12 +107,15 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'pickCharacter') return !this.isCustomAvatarSelected?.() && this.getLocalCharacter() === button.character;
         if (button.action === 'customAvatar') return !!this.isCustomAvatarSelected?.();
         if (button.action === 'vrMsaa4x') return this.isVRMsaa4xEnabled();
+        if (button.action === 'soundMode') return this.getSoundMode?.() !== 'realistic';
+        if (button.action === 'vrRefreshRate') return VRClubCore.readVRRefreshRate() != null;
         if (button.action === 'renderExperiment') return this.isRenderExperimentEnabled(button.experiment);
         if (button.action === 'people') {
             return VRClubCore.peopleCategories(button.people).every(name => this.isPeopleVisible(name));
         }
         if (button.action === 'autoShow') return !this.vjManualMode;
         if (button.action === 'holdLook') return !!this.showDirector?.isHeld();
+        if (button.action === 'gashouderLookahead') return this.isGashouderLookaheadEnabled();
         if (button.action === 'dj') return (this._djWanted || this._djId || this._initialDJId()) === button.dj;
         if (button.action === 'playPause' || button.action === 'play') return this.getPlaybackInfo().playing;
         if (button.action === 'showSection') {
@@ -129,16 +136,21 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'characterStyle') return true;
         if (this.multiplayer?.canControlLights?.() && !VR_MUSIC_ACTIONS.has(button.action)) return false;
         if (VR_MUSIC_ACTIONS.has(button.action) ||
-            ['autoShow', 'holdLook', 'reset', 'cycle', 'nextSection', 'showDrop', 'showPeak', 'showSection', 'showMood', 'showBlackout'].includes(button.action)) return true;
+            ['autoShow', 'holdLook', 'reset', 'cycle', 'nextSection', 'showDrop', 'showPeak', 'showSection', 'showMood', 'showBlackout', 'gashouderLookahead'].includes(button.action)) return true;
         return !!button.control && !button.action && !['vrComfortMode', 'vrSeatedMode', 'autoQuality', 'photosensitiveSafeMode'].includes(button.control);
     }
 
     _vrQuickMenuButtonValue(button, active) {
         if (button.action === 'creditText') return button.detail;
-        if (button.action === 'voiceClarity') return this.getVoiceClarityMode?.() === 'nearby' ? 'NEARBY: GENTLE LOCAL DUCKING' : 'STANDARD: STRONGER DUCKING';
         if (button.action === 'postcardCapture') return this._postcardCapturing ? 'CAPTURING...' : 'LOCAL STILL; NO NAMES OR CHAT';
         if (button.action === 'postcardSave') return this._postcardUrl ? 'SAVE TO THIS DEVICE' : 'TAKE A PHOTO FIRST';
+        if (button.action === 'soundMode') return VR_SOUND_MODE_VALUES[this.getSoundMode?.()] || VR_SOUND_MODE_VALUES.realistic;
+        if (button.action === 'voiceClarity') return this.getVoiceClarityMode?.() === 'nearby' ? 'NEARBY: GENTLE LOCAL DUCKING' : 'STANDARD: STRONGER DUCKING';
         if (button.action === 'showMood') return this.showDirector?.program === button.value && !this.vjManualMode ? 'PLAYING' : 'RESUME AUTOMATIC SHOW';
+        if (button.action === 'gashouderLookahead') return this.getGashouderLookaheadStatus();
+        if (button.action === 'gashouderGPUCrowd') return !this.gashouderGPUCrowdEnabled ? 'OFF: STANDARD DANCERS'
+            : this._gashouderGPUCrowd?.error ? 'STOPPED: RETRY OFF / ON'
+            : `${this._gashouderGPUCrowd?.actors.size || 0} ON GPU${this._gashouderGPUCrowd?.pending ? ': PREPARING' : ''}`;
         if (['cycleShowProgram', 'cycleSheetSpeed', 'toggleReducedShowSmoke'].includes(button.control) ||
             Object.hasOwn(VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS, button.control)) {
             return this.isFollowingHost() && this._isHostOwnedVRButton(button) ? 'HOST ONLY' : this.aestheticControlValue(button.control);
@@ -160,6 +172,11 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'people') {
             if (button.people === 'dj' && this._roomDJVisible === false) return 'HOST SENT DJ HOME';
             return active ? 'HERE' : 'SENT HOME';
+        }
+        if (button.action === 'gashouderCrowdCount' || button.action === 'gashouderCrowdAuto') {
+            const count = this.getGashouderCrowdSize();
+            const mode = this.gashouderCrowdOverride === null ? 'AUTO' : 'ON THIS DEVICE';
+            return `${mode}: ${count}/${this.getGashouderCrowdLimit()}`;
         }
         if (button.action === 'welcomeSafe') return 'NO STROBES';
         if (button.action === 'welcomeFull') return 'STROBES ON';
@@ -204,6 +221,14 @@ class VRClubMenu extends window.VRClubControls {
         if (button.control === 'autoQuality') return this.autoQuality ? 'ON \u2022 STEPS DOWN IF SLOW' : 'OFF';
         if (button.control === 'vrSeatedMode') return this.vrSeatedMode ? 'ON \u2022 AVATAR STANDS' : 'OFF';
         if (button.action === 'quality') return this.graphicsTier.toUpperCase();
+        if (button.action === 'vrRefreshRate') {
+            if (!this.canUseVRRefreshRate()) return 'NOT AVAILABLE';
+            const saved = VRClubCore.readVRRefreshRate();
+            const now = this.currentVRRefreshRate();
+            const wanted = saved != null && this.vrSupportedRefreshRates().includes(saved) ? saved : null;
+            if (wanted == null) return `AUTO \u2022 ${now} HZ`;
+            return now === wanted ? `${wanted} HZ` : `${wanted} HZ \u2022 USING ${now}`;
+        }
         if (button.action === 'vrMsaa4x') {
             if (!this.canUseVRMsaa4x()) return active ? 'UNAVAILABLE \u2022 TAP TO CLEAR' : 'NOT AVAILABLE';
             return active ? 'ON \u2022 MAY REDUCE FPS' : 'OFF \u2022 MAY REDUCE FPS';
@@ -223,6 +248,12 @@ class VRClubMenu extends window.VRClubControls {
         }
         if (button.action === 'cycle' && button.control === 'changeLaserColor') {
             return ['RED', 'GREEN', 'BLUE'][this.currentColorIndex || 0];
+        }
+        if (button.action === 'cycle' && button.control === 'changeCanopyColor') {
+            return typeof this.laserCanopyColorValue === 'function' ? this.laserCanopyColorValue() : 'FOLLOW LASER COLOUR';
+        }
+        if (button.action === 'cycle' && button.control === 'cycleCanopyPattern') {
+            return typeof this.laserCanopyPatternValue === 'function' ? this.laserCanopyPatternValue() : 'FOLLOW SHOW';
         }
         if (button.action === 'cycle' && button.control === 'matchAllColors') {
             return this.colorLockActive ? 'MATCHED' : 'TAP TO MATCH';
@@ -363,11 +394,11 @@ class VRClubMenu extends window.VRClubControls {
                 common.back, common.close
             ],
             spotGroups: [
-                ...VRClubUI.SPOT_GROUPS.slice(0, 6).map(({ name: label }, group) => ({ label, group, action: 'spotGroup' })),
-                { label: 'INDIVIDUAL SPOTS', action: 'page', target: 'spotHeads' }, common.back, common.close
+                ...(this.spotRigGroups?.() || VRClubUI.SPOT_GROUPS).slice(0, 6).map(({ name: label }, group) => ({ label, group, action: 'spotGroup' })),
+                { label: this.venueId === 'gashouder' ? 'SINGLE GROUPS' : 'INDIVIDUAL SPOTS', action: 'page', target: 'spotHeads' }, common.back, common.close
             ],
             spotHeads: [
-                ...VRClubUI.SPOT_GROUPS.slice(6).map(({ name: label }, index) => ({ label, group: index + 6, action: 'spotGroup' })),
+                ...(this.spotRigGroups?.() || VRClubUI.SPOT_GROUPS).slice(6).map(({ name: label }, index) => ({ label, group: index + 6, action: 'spotGroup' })),
                 common.back, common.close
             ],
             effects: [
@@ -406,14 +437,28 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'MEASURE EYE HEIGHT', action: 'measureHeight' },
                 { label: 'QUALITY', action: 'quality' },
                 { label: 'AUTO QUALITY', control: 'autoQuality' },
-                { label: 'CONVERSATION AUDIO', action: 'voiceClarity' },
+                { label: 'AUDIO', action: 'page', target: 'audio' },
                 { label: 'ADVANCED GRAPHICS', action: 'page', target: 'graphics' },
                 { label: 'CREDITS / LICENCES', action: 'page', target: 'credits' },
-                { label: 'CAMERA', action: 'page', target: 'camera' },
+                ...(!this._gashouderExperience?.active ? [{ label: 'CAMERA', action: 'page', target: 'camera' }] : []),
+                ...(this._gashouderExperience?.active ? [{ label: 'STOP SIMULATED EFFECT', action: 'stopGashouderExperience' }] : []),
+                common.back,
+                common.close
+            ],
+            gashouderExperience: [
+                this._gashouderExperience?.active
+                    ? { label: 'STOP EFFECT', action: 'stopGashouderExperience' }
+                    : { label: 'START 3-MIN EFFECT', action: 'startGashouderExperience' },
+                { label: 'NO THANKS', action: 'close' }
+            ],
+            audio: [
+                { label: 'MUSIC SOUND', action: 'soundMode' },
+                { label: 'CONVERSATION AUDIO', action: 'voiceClarity' },
                 common.back,
                 common.close
             ],
             graphics: [
+                { label: 'REFRESH RATE', action: 'vrRefreshRate' },
                 { label: '4X EDGE SMOOTHING', action: 'vrMsaa4x' },
                 { label: 'HIGH PRECISION SHADERS', action: 'renderExperiment', experiment: 'precision' },
                 { label: 'SMOOTH SHINY SURFACES', action: 'renderExperiment', experiment: 'specular' },
@@ -449,25 +494,52 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'EVERYONE', action: 'people', people: 'all' },
                 { label: 'CROWD DETAIL', action: 'characterStyle' },
                 { label: 'STANDARD FOR ME', action: 'lightweightCharacters' },
+                ...(this.venueId === 'gashouder' ? [
+                    { label: 'DANCER COUNT', action: 'page', target: 'gashouderCrowd' }
+                ] : []),
                 ...(this.characterStyleStatus && this.characterStyleStatus().error
                     ? [{ label: 'RETRY CHARACTERS', action: 'retryCharacters' }] : []),
                 common.back,
                 common.close
             ],
+            gashouderCrowd: [
+                { label: 'MINUS 10', action: 'gashouderCrowdCount', delta: -10 },
+                { label: 'MINUS 1', action: 'gashouderCrowdCount', delta: -1 },
+                { label: 'PLUS 1', action: 'gashouderCrowdCount', delta: 1 },
+                { label: 'PLUS 10', action: 'gashouderCrowdCount', delta: 10 },
+                { label: 'AUTO: QUALITY TIER', action: 'gashouderCrowdAuto' },
+                { label: 'GPU BACKGROUND DANCERS', action: 'gashouderGPUCrowd' },
+                common.back, common.close
+            ],
             travel: [
                 { label: 'ENTRANCE', control: 'arrival', action: 'travel' },
                 { label: 'DANCE FLOOR', control: 'danceFloor', action: 'travel' },
                 { label: 'DJ BOOTH', control: 'djBooth', action: 'travel' },
-                { label: 'BALCONY', control: 'balcony', action: 'travel' },
-                { label: 'STREET', control: 'street', action: 'travel' },
+                { label: this.venueId === 'gashouder' ? 'HALL PERIMETER' : 'BALCONY', control: 'balcony', action: 'travel' },
+                { label: this.venueId === 'gashouder' ? 'MAIN ENTRANCE' : 'STREET', control: 'street', action: 'travel' },
                 common.back,
                 common.close
             ],
             show: [
-                { label: 'AUTO NOCTURNE', action: 'showMood', value: 'nocturne' },
-                { label: 'AUTO AESTHETIC', action: 'showMood', value: 'aesthetic' },
+                ...(window.ShowDirector?.programsForVenue?.(this.venueId)
+                    || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic'])).map(value => {
+                    const labels = window.ShowDirector?.PROGRAM_LABELS
+                        || { gashouder: 'GASHOUDER', nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC' };
+                    return {
+                        label: this.venueId === 'gashouder' ? labels[value] : `AUTO ${labels[value]}`,
+                        action: 'showMood', value
+                    };
+                }),
+                ...(this.venueId === 'gashouder'
+                    ? [
+                        { label: 'AHEAD ANALYSIS', action: 'gashouderLookahead' }
+                    ]
+                    : []),
                 { label: 'DROP NOW', action: 'showPeak' },
                 { label: 'BLACKOUT', action: 'showBlackout' },
+                { label: 'LASER CANOPY', control: 'laserCanopyActive' },
+                { label: 'CANOPY COLOUR', control: 'changeCanopyColor', action: 'cycle' },
+                { label: 'CANOPY PATTERN', control: 'cycleCanopyPattern', action: 'cycle' },
                 { label: 'GO TO VJ BOOTH', control: 'djBooth', action: 'travel' },
                 common.back,
                 common.close
@@ -604,9 +676,9 @@ class VRClubMenu extends window.VRClubControls {
             context.font = 'bold 66px sans-serif';
             context.textAlign = 'left';
             context.textBaseline = 'middle';
-            const titles = { home: 'VR CLUB', onlineSafety: 'BEFORE YOU GO ONLINE', room: 'JOIN ROOM', look: 'RANDOM LOOK', gestures: 'REACT', chat: 'CHAT', crowd: 'WHO IS HERE',
+            const titles = { home: 'VR CLUB', onlineSafety: 'BEFORE YOU GO ONLINE', room: 'JOIN ROOM', look: 'RANDOM LOOK', gestures: 'REACT', chat: 'CHAT', crowd: 'WHO IS HERE', gashouderCrowd: 'DANCER COUNT',
                 sheetSettings: 'FIXTURE BRIGHTNESS / SHEET',
-                me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', graphics: 'ADVANCED GRAPHICS',
+                me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', audio: 'AUDIO', graphics: 'ADVANCED GRAPHICS',
                 camera: 'LOCAL POSTCARD', character: 'YOUR CHARACTER', uploadedSharing: 'SHARE YOUR UPLOADED MODEL',
                 appearanceEditor: 'PERSONAL WARDROBE', appearanceBase: 'BASE CHARACTER', appearanceHair: 'HAIR STYLE',
                 appearanceOutfit: 'OUTFIT STYLE', appearanceSkin: 'SKIN COLOR', appearanceHairColor: 'HAIR COLOR',
@@ -629,20 +701,22 @@ class VRClubMenu extends window.VRClubControls {
             // What each page is for, in plain words: the first thing a new visitor reads.
             const about = {
                 lights: 'FIXTURES, COLOURS AND SPOT MOVEMENT',
-                spotRig: 'SELECTED SPOTS ABOVE; ORDER AFFECTS ALL SIX',
-                spotGroups: 'ENTRANCE TO DJ; LEFT AND RIGHT FACE THE DJ',
-                spotHeads: 'ENTRANCE TO DJ; LEFT AND RIGHT FACE THE DJ',
+                spotRig: this.venueId === 'gashouder' ? 'SELECTED GROUPS ABOVE; ORDER AFFECTS ALL SPOTS' : 'SELECTED SPOTS ABOVE; ORDER AFFECTS ALL SIX',
+                spotGroups: this.venueId === 'gashouder' ? 'SELECT ONE OR MORE OF THE SIX CONTROL GROUPS' : 'ENTRANCE TO DJ; LEFT AND RIGHT FACE THE DJ',
+                spotHeads: this.venueId === 'gashouder' ? 'EACH GROUP CONTROLS FOUR SPOTS' : 'ENTRANCE TO DJ; LEFT AND RIGHT FACE THE DJ',
                 effects: 'LED WALL, STROBES, SMOKE AND BEAMS',
                 smokeSettings: 'CHOOSE THE AMOUNT AND HOW SMOKE IS RELEASED',
                 sheetSettings: 'EACH BRIGHTNESS CHANGES ONLY THAT FIXTURE',
                 show: 'QUICK MOODS; DETAILED CONTROLS AT THE VJ BOOTH',
                 showSections: 'JUMP TO A MOVEMENT AND KEEP IT BY YOUR HOLD RULE',
                 comfort: 'HOW YOU MOVE, WHAT YOU SEE AND FEEL',
+                camera: 'SAVED LOCALLY; NOTHING IS AUTOMATICALLY SHARED',
+                gashouderExperience: 'GENTLE SWAY, RIPPLES AND COLOUR; STOP ANY TIME',
                 me: 'ONE WARDROBE FOR CLUB AND UPLOADED BODIES',
                 body: 'CHOOSE A CLUB CHARACTER OR YOUR OWN MODEL',
-                graphics: 'EXPERIMENTS MAY COST FRAME RATE OR REQUIRE RELOAD',
+                audio: 'MUSIC SOUND: REALISTIC ROOM, LESS DELAY OR THE PLAIN STREAM',
+                graphics: 'REFRESH RATE IS A REQUEST; EXPERIMENTS MAY COST FRAME RATE',
                 credits: 'PAGED ATTRIBUTION AND SOURCE LINKS; STAY IN VR',
-                camera: 'SAVED LOCALLY; NOTHING IS AUTOMATICALLY SHARED',
                 character: 'YOUR BODY, MIRROR AND ONLINE APPEARANCE',
                 appearanceEditor: this.isCustomAvatarSelected?.() ? 'FIT CLOTHING TO YOUR UPLOADED BODY; APPLY TO SAVE' : 'CUSTOMIZE YOUR CLUB CHARACTER',
                 uploadedSharing: 'ROOM GUESTS RECEIVE YOUR MODEL AND MAY KEEP A COPY',
@@ -661,6 +735,7 @@ class VRClubMenu extends window.VRClubControls {
                 appearanceFacialHair: 'COLOUR FOLLOWS YOUR HAIR COLOUR',
                 appearanceHat: 'HEADWEAR COVERS YOUR HAIR TO AVOID CLIPPING',
                 crowd: 'HOST CHOOSES STYLE; LIGHTWEIGHT FOR ME IS PERSONAL',
+                gashouderCrowd: 'OVER 24: REPEATED LOOKS; HIGH MEMORY AND FRAME COST',
                 travel: 'POINT AT A PLACE TO JUMP THERE',
                 music: 'CONTROL THE CURRENT TRACK OR CHANGE SOURCE',
                 musicSources: 'SAVED LINKS AND THIS SESSION\u2019S LOCAL FOLDER',
@@ -917,6 +992,14 @@ class VRClubMenu extends window.VRClubControls {
 
     _activateVRQuickMenuButton(button) {
         if (!button) return;
+        if (button.action === 'startGashouderExperience') {
+            if (this.startGashouderExperience()) this.toggleVRQuickMenu(false);
+            return;
+        }
+        if (button.action === 'stopGashouderExperience') {
+            this.stopGashouderExperience();
+            return;
+        }
         if (button.action === 'phoneOpen') { this.openPhoneCompanion(button.kind); return; }
         if (button.action === 'phonePair') { this.startPhoneCompanionPairing(); return; }
         if (button.action === 'phoneTransfer') { void this.transferPhoneCompanion(button.operation); return; }
@@ -924,6 +1007,11 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'creditPage') {
             this._vrCreditsPage = Math.max(0, (this._vrCreditsPage || 0) + button.delta);
             this._showVRQuickMenuPage('credits');
+            return;
+        }
+        if (button.action === 'soundMode') {
+            this.cycleSoundMode();
+            this._refreshVRQuickMenu();
             return;
         }
         if (button.action === 'voiceClarity') {
@@ -934,9 +1022,20 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'postcardCapture') { void this.capturePostcard(); return; }
         if (button.action === 'postcardSave') { this.savePostcard(); return; }
         if (button.action === 'postcardInvite') { this.copyPostcardInvite(); return; }
+        if (button.action === 'roomInvite') { this.copyRoomInvite(); return; }
         if (button.action === 'showMood' || button.action === 'showBlackout') {
             if (button.action === 'showMood') this.setShowMood(button.value);
             else this.blackOutShow();
+            this._refreshVRQuickMenu();
+            return;
+        }
+        if (button.action === 'gashouderLookahead') {
+            const enabled = !this.isGashouderLookaheadEnabled();
+            if (this.setGashouderLookaheadEnabled(enabled)) {
+                this.showErrorMessage(enabled
+                    ? 'Ahead analysis enabled. It uses a muted second audio stream when the source can seek.'
+                    : 'Ahead analysis disabled.');
+            }
             this._refreshVRQuickMenu();
             return;
         }
@@ -1068,6 +1167,11 @@ class VRClubMenu extends window.VRClubControls {
             this._refreshVRQuickMenu();
             return;
         }
+        if (button.action === 'vrRefreshRate') {
+            this.cycleVRRefreshRate();
+            this._refreshVRQuickMenu();
+            return;
+        }
         if (button.action === 'vrMsaa4x') {
             this.toggleVRMsaa4x();
             this._refreshVRQuickMenu();
@@ -1088,7 +1192,7 @@ class VRClubMenu extends window.VRClubControls {
         if (button.action === 'autoShow') {
             if (!this.guardHostControl('lights')) return;
             this.resumeAutoShow();
-            this.showErrorMessage('NOCTURNE auto show resumed');
+            this.showErrorMessage(`${this.venueId === 'gashouder' ? 'Gashouder' : 'NOCTURNE'} auto show resumed`);
             this._refreshVRQuickMenu();
             return;
         }
@@ -1201,6 +1305,31 @@ class VRClubMenu extends window.VRClubControls {
             this.showErrorMessage(button.people === 'dj' && this._roomDJVisible === false
                 ? 'The host has sent the room DJ home. Your own DJ preference is saved.'
                 : here ? `${who}: back in the club` : `${who}: sent home`);
+            this._refreshVRQuickMenu();
+            return;
+        }
+        if (button.action === 'gashouderCrowdAuto') {
+            if (this.setGashouderCrowdCount(null)) this.showErrorMessage('Dancer count now follows your graphics tier.');
+            this._refreshVRQuickMenu();
+            return;
+        }
+        if (button.action === 'gashouderGPUCrowd') {
+            this.setGashouderGPUCrowd(!this.gashouderGPUCrowdEnabled);
+            this.showErrorMessage(this.getGashouderGPUCrowdStatus());
+            this._refreshVRQuickMenu();
+            return;
+        }
+        if (button.action === 'gashouderCrowdCount') {
+            const count = this.getGashouderCrowdSize();
+            const limit = this.getGashouderCrowdLimit();
+            const next = Math.max(0, Math.min(limit, count + button.delta));
+            if (next === count) {
+                this.showErrorMessage(`This setup allows up to ${limit} dancers.`);
+                return;
+            }
+            if (this.setGashouderCrowdCount(next)) {
+                this.showErrorMessage(`Gashouder dancer count set to ${next}. Extra dancers load gradually and may reduce performance.`);
+            }
             this._refreshVRQuickMenu();
             return;
         }
@@ -1361,6 +1490,7 @@ class VRClubMenu extends window.VRClubControls {
         if (next) this._refreshVRQuickMenu();
         if (!next) this._stopVRMusicTicker();
         this._vrQuickMenuRoot.setEnabled(next);
+        if (!next && this._vrQuickMenuPage === 'gashouderExperience') this._showVRQuickMenuPage('home');
         if (!next) this.avatarEditor?.closeVR();
         else this._syncVRWardrobe(this._vrQuickMenuPage);
         return next;

@@ -248,6 +248,7 @@ class RestroomInteractions {
             gain.gain.setValueAtTime(0, ctx.currentTime);
             const level = (flush ? 0.14 : 0.045) * this.club.getCrowdAmbienceLevel();
             gain.gain.linearRampToValueAtTime(level, ctx.currentTime + 0.1);
+            panner.panningModel = 'HRTF';
             panner.distanceModel = 'inverse'; panner.refDistance = 0.5; panner.maxDistance = 10; panner.rolloffFactor = 2;
             AudioUtils.setPannerPosition(panner, position.x, position.y, position.z);
             source.connect(filter); filter.connect(gain); gain.connect(panner); panner.connect(ctx.destination);

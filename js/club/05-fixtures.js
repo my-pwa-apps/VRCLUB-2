@@ -176,14 +176,23 @@ class VRClubFixtures extends VRClubEnvironment {
 
     // createPAStack REMOVED - 3D models are used instead via ModelLoader
 
-    createLEDWall() {
+    createLEDWall(options = {}) {
         // MASSIVE LED WALL - covers entire back wall from FLOOR TO CEILING
         // Back wall is 25m wide × 10m tall at Z=-27
-        const panelWidth = 1.2;
-        const panelHeight = 1.0; // Slightly smaller for more rows
-        const cols = 21;  // 21 × 1.2 = 25.2m (fills 25m wall completely)
-        const rows = 10;  // 10 × 1.0 = 10m (floor to ceiling)
+        const panelWidth = options.panelWidth ?? 1.2;
+        const panelHeight = options.panelHeight ?? 1.0;
+        const cols = options.cols ?? 21;
+        const rows = options.rows ?? 10;
+        const baseY = options.baseY ?? 0.05;
+        const centerZ = options.centerZ ?? -20;
+        const curveRadius = options.curveRadius ?? 0;
+        const wallName = options.name ?? 'ledPanel_wall';
         const wallWidth = cols * panelWidth;
+        const halfAngle = curveRadius > 0 ? wallWidth / (2 * curveRadius) : 0;
+        const chordWidth = curveRadius > 0 ? 2 * curveRadius * Math.sin(halfAngle) : wallWidth;
+        const zAt = x => curveRadius > 0
+            ? centerZ + curveRadius - Math.sqrt(Math.max(0, curveRadius * curveRadius - x * x))
+            : centerZ;
         
         this.ledPanels = [];
 
@@ -191,8 +200,10 @@ class VRClubFixtures extends VRClubEnvironment {
         // 210 draw calls, half of everything drawn in a frame, and twice that in a headset (once per
         // eye). Each quad remains one physical tile with its original position and seam. Each panel
         // samples its own texel from the shared texture, so its live pattern colour fills the panel.
-        const quadW = (panelWidth - 0.12) / 2;   // Larger physical gap (was -0.05) so VR bloom can't bridge tiles;
-        const quadH = (panelHeight - 0.12) / 2;  // real walls have a ~6-10 mm bezel per 60 cm tile, so a clear ~6 cm dark seam
+        const seamW = options.seam ?? 0.12;
+        const seamH = options.seamY ?? seamW;
+        const quadW = Math.max(0.02, (panelWidth - seamW) / 2);
+        const quadH = Math.max(0.02, (panelHeight - seamH) / 2);
         const count = cols * rows;
         const positions = new Float32Array(count * 12);
         const normals = new Float32Array(count * 12);
@@ -201,26 +212,33 @@ class VRClubFixtures extends VRClubEnvironment {
 
         for (let row = 0; row < rows; row++) {
             for (let col = 0; col < cols; col++) {
-                const x = (col * panelWidth) - (wallWidth / 2) + (panelWidth / 2);
-                const y = (row * panelHeight) + (panelHeight / 2) + 0.05; // Start just above floor
-                const z = -20; // Behind DJ booth
+                const theta = curveRadius > 0 ? (col + 0.5 - cols / 2) * panelWidth / curveRadius : 0;
+                const x = curveRadius > 0 ? curveRadius * Math.sin(theta)
+                    : (col * panelWidth) - (wallWidth / 2) + (panelWidth / 2);
+                const y = (row * panelHeight) + (panelHeight / 2) + baseY;
                 const index = row * cols + col;
                 const v = index * 4;
 
-                // Faces -Z, toward the dance floor.
+                // Faces toward the dance floor; curved walls follow local arc tangent and inward normal.
                 const corners = [[-quadW, -quadH], [quadW, -quadH], [quadW, quadH], [-quadW, quadH]];
                 const uv = [(col + 0.5) / cols, (row + 0.5) / rows];
+                const sinTheta = Math.sin(theta);
+                const cosTheta = Math.cos(theta);
+                const centerTileZ = zAt(x);
                 for (let k = 0; k < 4; k++) {
-                    positions.set([x + corners[k][0], y + corners[k][1], z], (v + k) * 3);
-                    normals.set([0, 0, -1], (v + k) * 3);
+                    const dx = corners[k][0];
+                    const px = curveRadius > 0 ? x + dx * cosTheta : x + dx;
+                    const pz = curveRadius > 0 ? centerTileZ + dx * sinTheta : zAt(px);
+                    positions.set([px, y + corners[k][1], pz], (v + k) * 3);
+                    normals.set(curveRadius > 0 ? [-sinTheta, 0, cosTheta] : [0, 0, -1], (v + k) * 3);
                     uvs.set(uv, (v + k) * 2);
                 }
                 indices.set([v, v + 1, v + 2, v, v + 2, v + 3], index * 6);
 
                 // Remove most backlights - only minimal ambient
-                if (row === 3 && col === 5) {
+                if (!curveRadius && row === 3 && col === 5) {
                     const backLight = new BABYLON.PointLight("ledBack_" + row + "_" + col,
-                        new BABYLON.Vector3(x, y, z - 0.5), this.scene);
+                        new BABYLON.Vector3(x, y, centerZ - 0.5), this.scene);
                     backLight.diffuse = new BABYLON.Color3(0.5, 0, 0);
                     backLight.intensity = 0.5; // Very subtle
                     backLight.range = 3;
@@ -229,7 +247,7 @@ class VRClubFixtures extends VRClubEnvironment {
             }
         }
 
-        const wall = new BABYLON.Mesh('ledPanel_wall', this.scene);
+        const wall = new BABYLON.Mesh(wallName, this.scene);
         const wallData = new BABYLON.VertexData();
         wallData.positions = positions;
         wallData.normals = normals;
@@ -266,17 +284,56 @@ class VRClubFixtures extends VRClubEnvironment {
 
         // The visible wall is tiled geometry with deliberate bezel gaps. A continuous thin backing prevents a
         // camera at the booth from slipping through a seam and falling into the narrow space behind it.
-        const wallCollider = BABYLON.MeshBuilder.CreateBox('ledWallCollider', {
-            // Overlap the side-wall collision volumes so the camera cannot squeeze
-            // around an edge into the space behind the LED wall.
-            width: wallWidth + 0.4,
-            height: rows * panelHeight,
-            depth: 0.3
-        }, this.scene);
-        wallCollider.position.set(0, rows * panelHeight / 2 + 0.05, -20.15);
+        const colliderName = options.colliderName ?? 'ledWallCollider';
+        let wallCollider;
+        if (curveRadius > 0) {
+            const colliderPositions = [];
+            const colliderIndices = [];
+            const segments = cols * 2;
+            for (let i = 0; i <= segments; i++) {
+                const x = curveRadius * Math.sin(-halfAngle + 2 * halfAngle * i / segments);
+                const z = zAt(x) - 0.15;
+                colliderPositions.push(x, baseY, z, x, baseY + rows * panelHeight, z);
+                if (i < segments) {
+                    const v = i * 2;
+                    colliderIndices.push(v, v + 1, v + 3, v, v + 3, v + 2);
+                }
+            }
+            wallCollider = new BABYLON.Mesh(colliderName, this.scene);
+            const colliderData = new BABYLON.VertexData();
+            colliderData.positions = colliderPositions;
+            colliderData.indices = colliderIndices;
+            colliderData.normals = [];
+            BABYLON.VertexData.ComputeNormals(colliderPositions, colliderIndices, colliderData.normals);
+            colliderData.applyToMesh(wallCollider);
+            wallCollider._curveMeta = {
+                width: chordWidth,
+                centerZ,
+                curveRadius,
+                baseY,
+                height: rows * panelHeight
+            };
+        } else {
+            wallCollider = BABYLON.MeshBuilder.CreateBox(colliderName, {
+                width: wallWidth + 0.4,
+                height: rows * panelHeight,
+                depth: 0.3
+            }, this.scene);
+            wallCollider.position.set(0, rows * panelHeight / 2 + baseY, centerZ - 0.15);
+        }
         wallCollider.checkCollisions = true;
         wallCollider.isPickable = false;
-        wallCollider.isVisible = false;
+        if (curveRadius > 0) {
+            const backing = this.materialFactory.createStandardMaterial('arenaBackdropMat', {
+                mutable: true, diffuseColor: [0.025, 0.025, 0.025], specularColor: [0, 0, 0]
+            });
+            backing.backFaceCulling = false;
+            backing.freeze();
+            wallCollider.material = backing;
+            wallCollider.isVisible = true;
+        } else {
+            wallCollider.isVisible = false;
+        }
         wallCollider.freezeWorldMatrix();
         wallCollider.doNotSyncBoundingInfo = true;
         this._ledWallCollider = wallCollider;
@@ -345,41 +402,127 @@ class VRClubFixtures extends VRClubEnvironment {
         this.lastBPMUpdate = 0;
     }
 
+    _paintSmokePuffPixels(pixels, size) {
+        const makeNoiseGrid = (cells, seed) => {
+            const values = new Float32Array(cells * cells);
+            let state = seed >>> 0;
+            for (let i = 0; i < values.length; i++) {
+                state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+                values[i] = state / 4294967296;
+            }
+            return values;
+        };
+        const sample = (grid, cells, u, v) => {
+            const gx = u * (cells - 1);
+            const gy = v * (cells - 1);
+            const x0 = Math.min(cells - 2, Math.floor(gx));
+            const y0 = Math.min(cells - 2, Math.floor(gy));
+            const tx = gx - x0;
+            const ty = gy - y0;
+            const sx = tx * tx * (3 - 2 * tx);
+            const sy = ty * ty * (3 - 2 * ty);
+            const a = grid[y0 * cells + x0];
+            const b = grid[y0 * cells + x0 + 1];
+            const c = grid[(y0 + 1) * cells + x0];
+            const d = grid[(y0 + 1) * cells + x0 + 1];
+            return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+        };
+        const coarse = makeNoiseGrid(5, 0x51f15e);
+        const medium = makeNoiseGrid(9, 0x2ad09b);
+        const detail = makeNoiseGrid(17, 0x73c4a1);
+        const warpX = makeNoiseGrid(7, 0x19a6d3);
+        const warpY = makeNoiseGrid(7, 0x4b82ef);
+        const clamp = value => Math.min(1, Math.max(0, value));
+
+        for (let y = 0; y < size; y++) {
+            const v = (y + 0.5) / size;
+            for (let x = 0; x < size; x++) {
+                const u = (x + 0.5) / size;
+                const low = sample(coarse, 5, u, v);
+                const mid = sample(medium, 9, u, v);
+                const high = sample(detail, 17, u, v);
+                const shapeX = (u - 0.5) * 2 + (sample(warpX, 7, u, v) - 0.5) * 0.3;
+                const shapeY = (v - 0.5) * 2 + (sample(warpY, 7, u, v) - 0.5) * 0.24;
+                const radius = Math.hypot(shapeX * 0.88, shapeY * 0.74);
+                const edge = 0.73 + (low - 0.5) * 0.3 + (mid - 0.5) * 0.12;
+                const coverage = clamp((edge + 0.16 - radius) / 0.32);
+                const softened = coverage * coverage * (3 - 2 * coverage);
+                const density = 0.42 + 0.58 * (low * 0.5 + mid * 0.32 + high * 0.18);
+                const offset = (y * size + x) * 4;
+                pixels[offset] = 255;
+                pixels[offset + 1] = 255;
+                pixels[offset + 2] = 255;
+                pixels[offset + 3] = Math.round(255 * softened * density);
+            }
+        }
+    }
+
     createHyperrealisticSmoke() {
         // === HYPERREALISTIC FOG MACHINE SYSTEM ===
-        // Two fog machines mounted on trusses that blow fog into the room
-        // Based on professional Martin/MDG haze machines used in real clubs
+        // Distributed, low-output fog machines feed the haze volume without multiplying
+        // the particle budget as the venue footprint grows.
         
         log.info('💨 Creating hyperrealistic fog machine system...');
         
-        // Create a soft particle texture using Canvas
-        const smokeCanvas = document.createElement('canvas');
-        smokeCanvas.width = 128;
-        smokeCanvas.height = 128;
-        const ctx = smokeCanvas.getContext('2d');
-        
-        // Create soft radial gradient for smoke puff
-        const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+        // Keep dust glints round; smoke needs a broken-up, irregular silhouette.
+        const dustCanvas = document.createElement('canvas');
+        dustCanvas.width = 128;
+        dustCanvas.height = 128;
+        const dustContext = dustCanvas.getContext('2d');
+        const grad = dustContext.createRadialGradient(64, 64, 0, 64, 64, 64);
         grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
         grad.addColorStop(0.3, 'rgba(255, 255, 255, 0.6)');
         grad.addColorStop(0.6, 'rgba(255, 255, 255, 0.25)');
         grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
         
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, 128, 128);
+        dustContext.fillStyle = grad;
+        dustContext.fillRect(0, 0, 128, 128);
         
-        const particleTexture = new BABYLON.Texture(smokeCanvas.toDataURL(), this.scene);
-        particleTexture.name = "proceduralSmokeTexture";
-        this._fogParticleTexture = particleTexture; // Store for reuse
+        const dustTexture = new BABYLON.Texture(dustCanvas.toDataURL(), this.scene);
+        dustTexture.name = "proceduralDustTexture";
+
+        const smokeCanvas = document.createElement('canvas');
+        smokeCanvas.width = 128;
+        smokeCanvas.height = 128;
+        const smokeContext = smokeCanvas.getContext('2d');
+        const smokeImage = smokeContext.createImageData(128, 128);
+        this._paintSmokePuffPixels(smokeImage.data, 128);
+        smokeContext.putImageData(smokeImage, 0, 0);
+
+        const smokeTexture = new BABYLON.Texture(smokeCanvas.toDataURL(), this.scene);
+        smokeTexture.name = "proceduralSmokeTexture";
+        this._fogParticleTexture = smokeTexture;
         
-        // === FOG MACHINE POSITIONS ===
-        // Mounted on front truss (z=-8) on left and right sides, turned inward toward the dance floor (-Z, z=-12)
-        const fogMachinePositions = [
-            { x: -6, y: 7.8, z: -8, rotY: Math.PI - 0.3 },   // Left fog machine, angled inward toward dance floor
-            { x: 6, y: 7.8, z: -8, rotY: Math.PI + 0.3 }     // Right fog machine, angled inward toward dance floor
-        ];
+        // NOCTURNE uses two truss-mounted emitters; Gashouder hangs eight units around
+        // the circular overhead truss (and stage bridge) and aims each plume downward and inward.
+        const fogMachinePositions = this.gashouderLighting
+            ? (this.gashouderLighting.fogMachinePositions || Array.from({ length: this.gashouderLighting.fogMachineCount || 8 }, (_, i) => {
+                const count = this.gashouderLighting.fogMachineCount || 8;
+                const angle = Math.PI * 2 * (i + 0.5) / count;
+                const radius = window.GASHOUDER_VENUE?.rig.radius || 15.5;
+                const trussY = (this.gashouderLighting.mountY || 10.3) - 0.1;
+                const directionX = -Math.sin(angle);
+                const directionZ = -Math.cos(angle);
+                return {
+                    x: Math.sin(angle) * radius,
+                    y: trussY,
+                    z: Math.cos(angle) * radius,
+                    rotY: Math.atan2(directionX, directionZ),
+                    directionX,
+                    directionZ
+                };
+            }))
+            : [
+                { x: -6, y: 7.8, z: -8, rotY: Math.PI - 0.3 },
+                { x: 6, y: 7.8, z: -8, rotY: Math.PI + 0.3 }
+            ];
         
         this.fogMachines = [];
+        const sharedLedMat = this.materialFactory.createStandardMaterial('fogMachineLEDShared', {
+            mutable: true, // colour written at runtime
+            emissiveColor: [0, 0.3, 0], // Subtle green when ready
+            disableLighting: true
+        });
         
         fogMachinePositions.forEach((pos, i) => {
             // === CREATE FOG MACHINE 3D MODEL ===
@@ -387,6 +530,8 @@ class VRClubFixtures extends VRClubEnvironment {
             const machineParent = new BABYLON.TransformNode(`fogMachine${i}_parent`, this.scene);
             machineParent.position = new BABYLON.Vector3(pos.x, pos.y, pos.z);
             machineParent.rotation.y = pos.rotY;
+            machineParent.computeWorldMatrix(true);
+            machineParent.freezeWorldMatrix();
             
             // Main body (rectangular housing)
             // UPGRADE: Shared material for all fog machine bodies
@@ -405,6 +550,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 }, this.scene);
             body.position = new BABYLON.Vector3(0, 0, 0);
             body.parent = machineParent;
+            body.isPickable = false;
             if (!i) body.material = bodyMat;
             // UPGRADE: Freeze static fog machine hardware
             body.freezeWorldMatrix();
@@ -421,6 +567,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 }, this.scene);
             bracket.position = new BABYLON.Vector3(0, 0.22, 0);
             bracket.parent = machineParent;
+            bracket.isPickable = false;
             if (!i) bracket.material = bracketMat;
             bracket.freezeWorldMatrix();
             bracket.doNotSyncBoundingInfo = true;
@@ -443,31 +590,32 @@ class VRClubFixtures extends VRClubEnvironment {
             nozzle.position = new BABYLON.Vector3(0, -0.25, 0.1);
             nozzle.rotation.x = Math.PI / 2 + 0.3; // Angled slightly downward
             nozzle.parent = machineParent;
+            nozzle.isPickable = false;
             if (!i) nozzle.material = nozzleMat;
             nozzle.freezeWorldMatrix();
             nozzle.doNotSyncBoundingInfo = true;
             
             // Status LED
-            const ledMat = this.materialFactory.createStandardMaterial(`fogMachineLED${i}`, {
-                mutable: true, // colour written at runtime
-                emissiveColor: [0, 0.3, 0], // Subtle green when ready
-                disableLighting: true
-            });
-            const led = BABYLON.MeshBuilder.CreateSphere(`fogMachineLED${i}`, {
-                diameter: 0.03,
-                segments: 8
-            }, this.scene);
+            const led = i
+                ? this.fogMachines[0].led.createInstance(`fogMachineLED${i}`)
+                : BABYLON.MeshBuilder.CreateSphere(`fogMachineLED${i}`, {
+                    diameter: 0.03,
+                    segments: this.isQuestBrowser ? 4 : 8
+                }, this.scene);
             led.position = new BABYLON.Vector3(0.25, 0.1, 0.21);
             led.parent = machineParent;
-            led.material = ledMat;
+            led.isPickable = false;
+            if (!i) led.material = sharedLedMat;
+            led.computeWorldMatrix(true);
             led.freezeWorldMatrix();
             led.doNotSyncBoundingInfo = true;
             
             // === FOG PARTICLE EMITTER ===
             // Directional plume from nozzle on the dance-floor side of the front truss (z = -8.15)
+            const machineBudget = 2 / fogMachinePositions.length;
             const fogEmitter = new BABYLON.ParticleSystem(
-                `fogEmitter${i}`, this.tierSettings.fogParticleCapacity, this.scene);
-            fogEmitter.particleTexture = particleTexture;
+                `fogEmitter${i}`, Math.ceil(this.tierSettings.fogParticleCapacity * machineBudget), this.scene);
+            fogEmitter.particleTexture = smokeTexture;
             
             // World position of the angled nozzle mouth (turned toward -Z dance floor)
             const nozzleWorldPos = new BABYLON.Vector3(
@@ -487,26 +635,38 @@ class VRClubFixtures extends VRClubEnvironment {
             fogEmitter.colorDead = new BABYLON.Color4(0.02, 0.025, 0.035, 0.0);
             
             // Compact at nozzle, billowing as the jet disperses across the floor
-            fogEmitter.minSize = 0.65;
-            fogEmitter.maxSize = 2.4;
+            fogEmitter.minSize = this.gashouderLighting ? 0.65 : 0.45;
+            fogEmitter.maxSize = this.gashouderLighting ? 2.4 : 1.4;
             fogEmitter.minScaleX = 1.0;
             fogEmitter.maxScaleX = 1.6;
             fogEmitter.minScaleY = 1.0;
             fogEmitter.maxScaleY = 1.6;
             
-            // Lifetime (with updateSpeed = 0.008, 4..7.5 units is ~8..15 real seconds)
-            fogEmitter.minLifeTime = 4.0;
-            fogEmitter.maxLifeTime = 7.5;
+            // NOCTURNE's shorter plumes disperse before forming a curtain across the booth.
+            // With updateSpeed = 0.008, one lifetime unit is about two real seconds.
+            fogEmitter.minLifeTime = this.gashouderLighting ? 4.0 : 2.0;
+            fogEmitter.maxLifeTime = this.gashouderLighting ? 7.5 : 4.0;
             
             // Emission rate (VJ controlled). Leave manualEmitCount at default (-1) so Babylon uses emitRate;
             // setting manualEmitCount = 0 puts Babylon's ParticleSystem into manual mode with 0 particles!
-            fogEmitter.emitRate = 55;
+            fogEmitter.emitRate = 55 * machineBudget;
             fogEmitter.blendMode = BABYLON.ParticleSystem.BLENDMODE_STANDARD;
             
-            // Direction - angled downward and inward into the dance floor (toward z = -12)
-            const centerDir = i === 0 ? 0.4 : -0.4; // Left machine aims right (+X), right aims left (-X)
-            fogEmitter.direction1 = new BABYLON.Vector3(centerDir - 0.18, -0.75, -0.70);
-            fogEmitter.direction2 = new BABYLON.Vector3(centerDir + 0.18, -0.45, -0.40);
+            // Direction - angled downward and inward into the dance floor
+            if (Number.isFinite(pos.directionX) && Number.isFinite(pos.directionZ)) {
+                const tangentX = -pos.directionZ;
+                const tangentZ = pos.directionX;
+                const downMin = pos.y > 4 ? -0.82 : 0.3;
+                const downMax = pos.y > 4 ? -0.45 : 0.55;
+                fogEmitter.direction1 = new BABYLON.Vector3(
+                    pos.directionX * 0.65 - tangentX * 0.18, downMin, pos.directionZ * 0.65 - tangentZ * 0.18);
+                fogEmitter.direction2 = new BABYLON.Vector3(
+                    pos.directionX * 0.90 + tangentX * 0.18, downMax, pos.directionZ * 0.90 + tangentZ * 0.18);
+            } else {
+                const centerDir = i === 0 ? 0.4 : -0.4;
+                fogEmitter.direction1 = new BABYLON.Vector3(centerDir - 0.18, -0.75, -0.70);
+                fogEmitter.direction2 = new BABYLON.Vector3(centerDir + 0.18, -0.45, -0.40);
+            }
             
             // Velocity — strong jet from the nozzle into the room
             fogEmitter.minEmitPower = 2.6;
@@ -522,8 +682,8 @@ class VRClubFixtures extends VRClubEnvironment {
             // Size growth over lifetime (nozzle jet -> billowing cloud)
             fogEmitter.addSizeGradient(0.0, 0.25);
             fogEmitter.addSizeGradient(0.3, 0.95);
-            fogEmitter.addSizeGradient(0.7, 1.75);
-            fogEmitter.addSizeGradient(1.0, 2.45);
+            fogEmitter.addSizeGradient(0.7, this.gashouderLighting ? 1.75 : 1.2);
+            fogEmitter.addSizeGradient(1.0, this.gashouderLighting ? 2.45 : 1.5);
             
             // 6-key alpha/colour envelope: unlit dark fog density profile; colour and brightness come solely from club lights
             fogEmitter.addColorGradient(0.00, new BABYLON.Color4(0.035, 0.04, 0.055, 0.00));
@@ -545,7 +705,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 bracket: bracket,
                 nozzle: nozzle,
                 led: led,
-                ledMat: ledMat,
+                ledMat: sharedLedMat,
                 emitter: fogEmitter,
                 position: pos,
                 burstTimer: 0,
@@ -556,12 +716,19 @@ class VRClubFixtures extends VRClubEnvironment {
         // === AMBIENT HAZE (residual fog in air) ===
         // Light dispersed particles from accumulated fog - makes beams visible
         this.haze = new BABYLON.ParticleSystem("haze", this.tierSettings.hazeCapacity, this.scene);
-        this.haze.particleTexture = particleTexture;
+        this.haze.particleTexture = smokeTexture;
         
         // Emitter covers dance floor area
-        this.haze.emitter = new BABYLON.Vector3(0, 4, -12);
-        this.haze.minEmitBox = new BABYLON.Vector3(-10, -3, -8);
-        this.haze.maxEmitBox = new BABYLON.Vector3(10, 3, 8);
+        const hazeCenter = this.gashouderLighting
+            ? new BABYLON.Vector3(0, 6, 0)
+            : new BABYLON.Vector3(0, 4, -12);
+        this.haze.emitter = hazeCenter;
+        this.haze.minEmitBox = this.gashouderLighting
+            ? new BABYLON.Vector3(-18, -5.5, -18)
+            : new BABYLON.Vector3(-10, -3, -8);
+        this.haze.maxEmitBox = this.gashouderLighting
+            ? new BABYLON.Vector3(18, 6.5, 18)
+            : new BABYLON.Vector3(10, 3, 8);
         
         // Visible ambient haze - makes light beams stand out. color1/color2 carry the
         // peak alpha (vrSettings.hazeAlpha, asserted by tests and rewritten on a VR/desktop
@@ -585,8 +752,8 @@ class VRClubFixtures extends VRClubEnvironment {
         
         // Smoke, not glow sprites. STANDARD keeps the asserted alphas from
         // adding a white sheet over the floor; size stays inside the beam volume.
-        this.haze.minSize = 0.8;
-        this.haze.maxSize = 2.2;
+        this.haze.minSize = this.gashouderLighting ? 1.1 : 0.8;
+        this.haze.maxSize = this.gashouderLighting ? 3.4 : 2.2;
         this.haze.minLifeTime = 8.0;
         this.haze.maxLifeTime = 15.0;
         
@@ -615,10 +782,16 @@ class VRClubFixtures extends VRClubEnvironment {
         const moteCapacity = this.graphicsTier === 'ultra' ? 1400
             : this.graphicsTier === 'high' ? 900 : 400;
         this.dustMotes = new BABYLON.ParticleSystem("dustMotes", moteCapacity, this.scene);
-        this.dustMotes.particleTexture = particleTexture;
-        this.dustMotes.emitter = new BABYLON.Vector3(0, 4, -12);
-        this.dustMotes.minEmitBox = new BABYLON.Vector3(-11, -3.5, -8);
-        this.dustMotes.maxEmitBox = new BABYLON.Vector3(11, 3.5, 8);
+        this.dustMotes.particleTexture = dustTexture;
+        this.dustMotes.emitter = this.gashouderLighting
+            ? new BABYLON.Vector3(0, 6, 0)
+            : new BABYLON.Vector3(0, 4, -12);
+        this.dustMotes.minEmitBox = this.gashouderLighting
+            ? new BABYLON.Vector3(-19, -5, -19)
+            : new BABYLON.Vector3(-11, -3.5, -8);
+        this.dustMotes.maxEmitBox = this.gashouderLighting
+            ? new BABYLON.Vector3(19, 6, 19)
+            : new BABYLON.Vector3(11, 3.5, 8);
         this.dustMotes.color1 = new BABYLON.Color4(1, 0.98, 0.92, 0.5);
         this.dustMotes.color2 = new BABYLON.Color4(0.9, 0.94, 1.0, 0.38);
         this.dustMotes.colorDead = new BABYLON.Color4(0, 0, 0, 0);
@@ -653,7 +826,7 @@ class VRClubFixtures extends VRClubEnvironment {
         this.lastFogBurst = 0;
         this.fogBurstInterval = 4; // Seconds between auto bursts (real hazers cycle frequently)
         
-        log.info('💨 Hyperrealistic fog machine system created (2 machines on truss)');
+        log.info(`💨 Haze system created (${fogMachinePositions.length} fog machines)`);
     }
 
     createBoothLighting() {
@@ -688,13 +861,14 @@ class VRClubFixtures extends VRClubEnvironment {
     // Bar area removed - will be replaced with 3D models later
 
     createTrussMountedLights() {
-        // Moving head lights on truss - ONLY for spotlights (6 fixtures to match 6 spotlights)
+        // Moving-head fixtures share positions with the animated spotlight rig.
         const lightFixtureMat = this.materialFactory.getPreset('lightFixture');
         
         // Where the side cross beams (x = ±sideTrussX) cross the three main trusses (z -8, -12, -16).
         // Must match spotPositions in createLights().
         const sideX = CLUB_POSITIONS.sideTrussX;
-        const lightPositions = [
+        const mountY = this.gashouderLighting?.mountY ?? 7.8;
+        const lightPositions = this.gashouderLighting?.fixturePositions || [
             { x: -sideX, z: -8 },   // Left, front truss
             { x: -sideX, z: -12 },  // Left, middle truss
             { x: -sideX, z: -16 },  // Left, rear truss
@@ -718,12 +892,15 @@ class VRClubFixtures extends VRClubEnvironment {
         const staticBaseParts = [];
 
         lightPositions.forEach((pos, i) => {
+            const posMountY = Number.isFinite(pos.y) ? pos.y : mountY;
             // === REALISTIC MOVING HEAD FIXTURE WITH TRUSS MOUNTING ===
             // Hierarchy: Root -> Clamp (on truss) -> Drop Pipe -> Base (Static) -> Yoke (Pan) -> Head (Tilt)
             
             // Root Transform Node (for positioning the whole unit)
             const root = new BABYLON.TransformNode("lightRoot" + i, this.scene);
-            root.position = new BABYLON.Vector3(pos.x, 7.8, pos.z);
+            root.position = new BABYLON.Vector3(pos.x, posMountY, pos.z);
+            root.computeWorldMatrix(true);
+            root.freezeWorldMatrix();
             
             // C-Clamp body (wraps around truss tube at Y=8)
             const clamp = BABYLON.MeshBuilder.CreateTorus("clamp" + i, {
@@ -732,7 +909,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 tessellation: 16,
                 arc: 0.85  // Open C-shape
             }, this.scene);
-            clamp.position.set(pos.x, 8.0, pos.z);
+            clamp.position.set(pos.x, posMountY + 0.2, pos.z);
             clamp.rotation.x = Math.PI / 2;  // Horizontal orientation
             clamp.rotation.z = Math.PI;  // Open side facing outward
             clampParts.push(clamp);
@@ -743,7 +920,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 height: 0.08,
                 tessellation: 8
             }, this.scene);
-            clampBolt.position.set(pos.x + 0.06, 8.0, pos.z);
+            clampBolt.position.set(pos.x + 0.06, posMountY + 0.2, pos.z);
             clampBolt.rotation.z = Math.PI / 2;
             clampParts.push(clampBolt);
             
@@ -753,7 +930,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 height: 0.2,  // 0.2m drop from truss to fixture
                 tessellation: 12
             }, this.scene);
-            dropPipe.position.set(pos.x, 7.9, pos.z);
+            dropPipe.position.set(pos.x, posMountY + 0.1, pos.z);
             staticBaseParts.push(dropPipe);
             
             // Safety cable (realistic safety loop)
@@ -762,7 +939,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 thickness: 0.005,
                 tessellation: 16
             }, this.scene);
-            safetyCable.position.set(pos.x, 7.95, pos.z);
+            safetyCable.position.set(pos.x, posMountY + 0.15, pos.z);
             safetyCable.rotation.x = Math.PI / 2;
             clampParts.push(safetyCable);
 
@@ -772,7 +949,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 height: 0.1,
                 depth: 0.4
             }, this.scene);
-            base.position.set(pos.x, 7.8, pos.z);
+            base.position.set(pos.x, posMountY, pos.z);
             staticBaseParts.push(base);
             
             // 2. YOKE (Pan mechanism - Rotates around Y)
@@ -786,6 +963,7 @@ class VRClubFixtures extends VRClubEnvironment {
                 yokeMesh = this.trussLights[0].yokeMesh.createInstance("yokeMesh" + i);
                 yokeMesh.parent = yoke;
                 yokeMesh.position.set(0, 0, 0);
+                yokeMesh.isPickable = false;
             } else {
                 const yokeCrossbar = BABYLON.MeshBuilder.CreateBox("yokeCross" + i, {
                     width: 0.5,
@@ -830,10 +1008,11 @@ class VRClubFixtures extends VRClubEnvironment {
                     diameterTop: 0.3,
                     diameterBottom: 0.38,
                     height: 0.5,
-                    tessellation: 20
+                    tessellation: this.isQuestBrowser ? 12 : 20
                 }, this.scene);
             fixture.parent = head;
             fixture.position.y = 0;
+            fixture.isPickable = false;
             if (!i) fixture.material = lightFixtureMat;
             
             // Recessed front rim keeps the aperture readable without a separate bulb or billboard flare.
@@ -842,32 +1021,48 @@ class VRClubFixtures extends VRClubEnvironment {
                 : BABYLON.MeshBuilder.CreateTorus("bezel" + i, {
                     diameter: 0.37,
                     thickness: 0.025,
-                    tessellation: 20
+                    tessellation: this.isQuestBrowser ? 12 : 20
                 }, this.scene);
             bezel.parent = head;
             bezel.position.y = -0.255;
+            bezel.isPickable = false;
             if (!i) bezel.material = bezelMat;
             
-            // Light lens
-            const lens = BABYLON.MeshBuilder.CreateCylinder("lens" + i, {
-                diameter: 0.34,
-                height: 0.02,
-                tessellation: 20
-            }, this.scene);
-            lens.parent = head;
-            lens.position.y = -0.26;
-            
-            const lensMat = this.materialFactory.createStandardMaterial("lensMat" + i, {
-                mutable: true,
-                emissiveColor: [0, 0, 0],
-                disableLighting: true
-            });
-            lensMat.backFaceCulling = false;
-            lens.material = lensMat;
-            lens.renderingGroupId = 2;
+            // Light lens (batched in Gashouder where 24 heads run simultaneously)
+            let lens, lensMat;
+            if (this.gashouderLighting) {
+                lensMat = {
+                    emissiveColor: new BABYLON.Color3(0, 0, 0),
+                    isFrozen: false,
+                    unfreeze() {},
+                    freeze() {}
+                };
+                lens = new BABYLON.TransformNode("lens" + i, this.scene);
+                lens.parent = head;
+                lens.position.y = -0.26;
+                lens.material = lensMat;
+            } else {
+                lens = BABYLON.MeshBuilder.CreateCylinder("lens" + i, {
+                    diameter: 0.34,
+                    height: 0.02,
+                    tessellation: 20
+                }, this.scene);
+                lens.parent = head;
+                lens.position.y = -0.26;
+                lens.isPickable = false;
 
-            if (this.glowLayer) {
-                this.glowLayer.addIncludedOnlyMesh(lens);
+                lensMat = this.materialFactory.createStandardMaterial("lensMat" + i, {
+                    mutable: true,
+                    emissiveColor: [0, 0, 0],
+                    disableLighting: true
+                });
+                lensMat.backFaceCulling = false;
+                lens.material = lensMat;
+                lens.renderingGroupId = 2;
+
+                if (this.glowLayer) {
+                    this.glowLayer.addIncludedOnlyMesh(lens);
+                }
             }
             
             this.trussLights.push({ 
@@ -903,7 +1098,8 @@ class VRClubFixtures extends VRClubEnvironment {
     
     createStrobeLights() {
         const sideX = CLUB_POSITIONS.sideTrussX;
-        const strobePositions = [
+        const mountY = this.gashouderLighting?.mountY ?? 8.0;
+        const strobePositions = this.gashouderLighting?.strobePositions || [
             { x: -sideX, z: -9.2 },
             { x: sideX, z: -9.2 },
             { x: -sideX, z: -14.8 },
@@ -941,14 +1137,16 @@ class VRClubFixtures extends VRClubEnvironment {
         const strobeMountParts = [];
         
         strobePositions.forEach((pos, i) => {
+            const posMountY = Number.isFinite(pos.y) ? pos.y : mountY;
+            const clampY = posMountY + (this.gashouderLighting ? 0.15 : 0);
             // === STROBE MOUNTING HARDWARE ===
             // Bracket that connects strobe to truss
             const bracket = BABYLON.MeshBuilder.CreateBox("strobeBracket" + i, {
                 width: 0.1,
-                height: 0.4,  // Drops from truss (Y=8) to strobe (Y=7.6)
+                height: clampY - (posMountY - 0.4),
                 depth: 0.1
             }, this.scene);
-            bracket.position = new BABYLON.Vector3(pos.x, 7.8, pos.z);
+            bracket.position = new BABYLON.Vector3(pos.x, (clampY + posMountY - 0.4) / 2, pos.z);
             strobeMountParts.push(bracket);
             
             // Clamp at top (grips truss)
@@ -958,8 +1156,9 @@ class VRClubFixtures extends VRClubEnvironment {
                 tessellation: 12,
                 arc: 0.85
             }, this.scene);
-            clamp.position = new BABYLON.Vector3(pos.x, 8, pos.z);
+            clamp.position = new BABYLON.Vector3(pos.x, clampY, pos.z);
             clamp.rotation.x = Math.PI / 2;
+            if (this.gashouderLighting && pos.aimZ === 0) clamp.rotation.y = Math.atan2(pos.x, pos.z);
             strobeMountParts.push(clamp);
             
             const strobe = i ? this.strobes[0].mesh.createInstance('strobe' + i) : BABYLON.MeshBuilder.CreateBox("strobe" + i, {
@@ -967,10 +1166,12 @@ class VRClubFixtures extends VRClubEnvironment {
                 height: 0.36,
                 depth: 0.22
             }, this.scene);
-            strobe.position = new BABYLON.Vector3(pos.x, 7.6, pos.z);
+            const strobeY = posMountY - 0.4;
+            const aimZ = Number.isFinite(pos.aimZ) ? pos.aimZ : (this.venueId === 'gashouder' ? -4 : -12);
+            strobe.position = new BABYLON.Vector3(pos.x, strobeY, pos.z);
             strobe.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
-                Math.atan2(-pos.x, -12 - pos.z),
-                Math.atan2(7.6 - 1.7, Math.hypot(pos.x, -12 - pos.z)), 0);
+                Math.atan2(-pos.x, aimZ - pos.z),
+                Math.atan2(strobeY - 1.7, Math.hypot(pos.x, aimZ - pos.z)), 0);
             strobe.isPickable = false;
             if (!i) strobe.material = casingMat;
 
@@ -1100,11 +1301,25 @@ class VRClubFixtures extends VRClubEnvironment {
         // ALL LASERS ARE MULTI-BEAM TYPE (5 rotating beams each)
         // The side units hang from the side cross beams at z -14, between the moving heads.
         const sideX = CLUB_POSITIONS.sideTrussX;
-        const laserPositions = [
+        const gashouderMount = Boolean(this.gashouderLighting);
+        const laserPositions = this.gashouderLighting?.laserPositions || [
             { x: -sideX, z: -14, trussY: 7.55, type: 'multi' },  // left cross beam
             { x: 0, z: -8, trussY: 7.55, type: 'multi' },        // centre, under the front truss
             { x: sideX, z: -14, trussY: 7.55, type: 'multi' }    // right cross beam
         ];
+        const clampMat = this.materialFactory.createPBRMaterial("laserClampMat", {
+            mutable: true, // colour written at runtime
+            baseColor: [0.3, 0.3, 0.3],
+            metallic: 1.0,
+            roughness: 0.4
+        }, true);
+        const housingMat = this.materialFactory.createPBRMaterial("projectorHousingMat", {
+            baseColor: [0.05, 0.05, 0.05],
+            metallic: 0.8,
+            roughness: 0.3
+        }, true);
+        const emitterMat = this.materialFactory.getPreset('laserEmitter');
+        emitterMat.backFaceCulling = false;
         
         laserPositions.forEach((pos, i) => {
 
@@ -1117,15 +1332,15 @@ class VRClubFixtures extends VRClubEnvironment {
             // The side cross beams are turned a quarter turn about y, so their local x runs along world -z
             // (local z runs along world x). Offsetting along local z, as this used to, slid the side units
             // 2 m sideways off their beams (x -10 and +6) instead of 2 m along them.
-            if (pos.x < -3 && this.sideTrusses && this.sideTrusses.left) {
+            if (!this.gashouderLighting && pos.x < -3 && this.sideTrusses && this.sideTrusses.left) {
                 parentTruss = this.sideTrusses.left;
                 localX = -(pos.z - (-12));
                 localZ = 0;
-            } else if (pos.x > 3 && this.sideTrusses && this.sideTrusses.right) {
+            } else if (!this.gashouderLighting && pos.x > 3 && this.sideTrusses && this.sideTrusses.right) {
                 parentTruss = this.sideTrusses.right;
                 localX = -(pos.z - (-12));
                 localZ = 0;
-            } else if (Math.abs(pos.x) <= 3 && this.horizontalTrusses && this.horizontalTrusses.length > 1) {
+            } else if (!this.gashouderLighting && Math.abs(pos.x) <= 3 && this.horizontalTrusses && this.horizontalTrusses.length > 1) {
                 // CENTER laser mounts to truss2 (Z=-12, index 1)
                 // Laser is at z=-14, truss2 is at z=-12
                 parentTruss = this.horizontalTrusses[1]; // truss2 at Z=-12
@@ -1133,72 +1348,72 @@ class VRClubFixtures extends VRClubEnvironment {
                 localZ = pos.z - (-12); // Relative to truss z position (-14 - (-12) = -2)
             }
             
-            // Mounting clamp connecting to truss
-            const clamp = BABYLON.MeshBuilder.CreateBox("laserClamp" + i, {
-                width: 0.3,
-                height: 0.15,
-                depth: 0.3
-            }, this.scene);
+            // Mounting clamp connecting to truss (instanced across units)
+            const clamp = i
+                ? this.lasers[0].clamp.createInstance("laserClamp" + i)
+                : BABYLON.MeshBuilder.CreateBox("laserClamp" + i, {
+                    width: gashouderMount ? 0.15 : 0.3,
+                    height: gashouderMount ? 0.2 : 0.15,
+                    depth: gashouderMount ? 0.15 : 0.3
+                }, this.scene);
             
             if (parentTruss) {
                 clamp.position = new BABYLON.Vector3(localX, -0.2, localZ);
                 clamp.parent = parentTruss;
             } else {
-                clamp.position = new BABYLON.Vector3(pos.x, pos.trussY + 0.25, pos.z);
+                clamp.position = new BABYLON.Vector3(
+                    pos.x,
+                    pos.trussY + (gashouderMount ? -0.25 : 0.25),
+                    pos.z
+                );
             }
-            const clampMat = this.materialFactory.createPBRMaterial("laserClampMat", {
-                mutable: true, // colour written at runtime
-                baseColor: [0.3, 0.3, 0.3],
-                metallic: 1.0,
-                roughness: 0.4
-            }, true); // UPGRADE: shared across all laser clamps
-            clamp.material = clampMat;
+            clamp.isPickable = false;
+            if (!i) clamp.material = clampMat;
             
-            // Laser housing UNDER truss (hanging from clamp)
-            const housing = BABYLON.MeshBuilder.CreateBox("laserHousing" + i, {
-                width: 0.25,
-                height: 0.2,
-                depth: 0.35
-            }, this.scene);
+            // Laser housing UNDER truss (hanging from clamp, instanced across units)
+            const housing = i
+                ? this.lasers[0].housing.createInstance("laserHousing" + i)
+                : BABYLON.MeshBuilder.CreateBox("laserHousing" + i, {
+                    width: 0.25,
+                    height: 0.2,
+                    depth: 0.35
+                }, this.scene);
             
             if (parentTruss) {
                 housing.position = new BABYLON.Vector3(localX, -0.45, localZ);
                 housing.parent = parentTruss;
             } else {
-                housing.position = new BABYLON.Vector3(pos.x, pos.trussY, pos.z);
+                housing.position = new BABYLON.Vector3(
+                    pos.x,
+                    pos.trussY - (gashouderMount ? 0.45 : 0),
+                    pos.z
+                );
             }
             housing.isPickable = false;
-            
-            const housingMat = this.materialFactory.createPBRMaterial("projectorHousingMat", {
-                baseColor: [0.05, 0.05, 0.05],
-                metallic: 0.8,
-                roughness: 0.3
-            }, true); // shared across all laser housings; a projector's body does not glow
-            housing.material = housingMat;
-            housing.isPickable = false;
+            if (!i) housing.material = housingMat;
             
             // Exit aperture on the underside: these units hang inverted under the truss and fan their
             // beams downward, so the beams must leave the bottom face, not the housing's centre.
-            const emitter = BABYLON.MeshBuilder.CreateCylinder("laserEmitter" + i, {
-                diameter: 0.07,
-                height: 0.012,
-                tessellation: 16
-            }, this.scene);
+            const emitter = i
+                ? this.lasers[0].emitter.createInstance("laserEmitter" + i)
+                : BABYLON.MeshBuilder.CreateCylinder("laserEmitter" + i, {
+                    diameter: 0.07,
+                    height: 0.012,
+                    tessellation: 16
+                }, this.scene);
             
             if (parentTruss) {
                 emitter.position = new BABYLON.Vector3(localX, -0.556, localZ + 0.06);
                 emitter.parent = parentTruss;
             } else {
-                emitter.position = new BABYLON.Vector3(pos.x, pos.trussY - 0.106, pos.z + 0.06);
+                emitter.position = new BABYLON.Vector3(
+                    pos.x,
+                    pos.trussY - (gashouderMount ? 0.556 : 0.106),
+                    pos.z + 0.06
+                );
             }
             emitter.isPickable = false;
-            
-            // Shared across all laser emitters. createStandardMaterial has no cache path,
-            // so this must go through the memoised preset - passing a third `shared`
-            // argument silently produced one fresh material (and GPU program) per emitter.
-            const emitterMat = this.materialFactory.getPreset('laserEmitter');
-            emitterMat.backFaceCulling = false;
-            emitter.material = emitterMat;
+            if (!i) emitter.material = emitterMat;
             emitter.renderingGroupId = 2; // Render on top for visibility
             if (this.glowLayer) this.glowLayer.addIncludedOnlyMesh(emitter);
             
@@ -1211,6 +1426,14 @@ class VRClubFixtures extends VRClubEnvironment {
             for (let j = 0; j < beamCount; j++) beams.push({ beamIndex: j, length: 0 });
             
             const actualWorldPos = emitter.computeWorldMatrix(true).getTranslation();
+            clamp.computeWorldMatrix(true);
+            clamp.freezeWorldMatrix();
+            clamp.doNotSyncBoundingInfo = true;
+            housing.computeWorldMatrix(true);
+            housing.freezeWorldMatrix();
+            housing.doNotSyncBoundingInfo = true;
+            emitter.freezeWorldMatrix();
+            emitter.doNotSyncBoundingInfo = true;
             
             this.lasers.push({
                 beams: beams,
@@ -1231,16 +1454,19 @@ class VRClubFixtures extends VRClubEnvironment {
             });
             
             // UPGRADE: Freeze static laser hardware (clamp, housing, emitter don't animate)
+            clamp.computeWorldMatrix(true);
             clamp.freezeWorldMatrix();
             clamp.doNotSyncBoundingInfo = true;
+            housing.computeWorldMatrix(true);
             housing.freezeWorldMatrix();
             housing.doNotSyncBoundingInfo = true;
+            emitter.computeWorldMatrix(true);
             emitter.freezeWorldMatrix();
             emitter.doNotSyncBoundingInfo = true;
         });
 
         const totalBeams = this.lasers.reduce((sum, laser) => sum + laser.beams.length, 0);
-        this.laserBeamBatch = this._createLaserBeamBatch(totalBeams);
+        this.laserBeamBatch = this._createLaserBeamBatch(totalBeams, this.gashouderLighting ? 3 : 1);
         let slot = 0;
         for (const laser of this.lasers) {
             for (const beam of laser.beams) {
@@ -1248,6 +1474,12 @@ class VRClubFixtures extends VRClubEnvironment {
                 beam.mesh = this.laserBeamBatch.mesh;
                 beam.material = this.laserBeamBatch.material;
             }
+        }
+        if (typeof this._createLaserCoreAndFlares === 'function') {
+            this._createLaserCoreAndFlares(totalBeams);
+        }
+        if (typeof this._ensureLaserCanopyStageHardware === 'function') {
+            this._ensureLaserCanopyStageHardware();
         }
         
         // Initialize lighting mode control
@@ -1299,7 +1531,7 @@ class VRClubFixtures extends VRClubEnvironment {
      * brightness divided by the widening so a distant beam does not turn into a bright bar
      * (updateLasers()). Brightness lives in vertex alpha, which the glow layer reads too.
      */
-    _createLaserBeamBatch(count) {
+    _createLaserBeamBatch(count, segments = 1) {
         const profile = (name, w, h, alphaAt) => {
             const tex = new BABYLON.DynamicTexture(name, { width: w, height: h }, this.scene, false);
             const ctx = tex.getContext();
@@ -1325,12 +1557,13 @@ class VRClubFixtures extends VRClubEnvironment {
         });
         const build = (name, texture) => {
             const mesh = new BABYLON.Mesh(name, this.scene);
-            const positions = new Float32Array(count * 12);
-            const colors = new Float32Array(count * 16);
-            const normals = new Float32Array(count * 12);
-            const uvs = new Float32Array(count * 8);
-            const indices = new Uint16Array(count * 6);
-            for (let i = 0; i < count; i++) {
+            const quadCount = count * segments;
+            const positions = new Float32Array(quadCount * 12);
+            const colors = new Float32Array(quadCount * 16);
+            const normals = new Float32Array(quadCount * 12);
+            const uvs = new Float32Array(quadCount * 8);
+            const indices = new Uint16Array(quadCount * 6);
+            for (let i = 0; i < quadCount; i++) {
                 uvs.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8);
                 for (let k = 0; k < 4; k++) {
                     normals[(i * 4 + k) * 3 + 1] = 1;
@@ -1369,18 +1602,22 @@ class VRClubFixtures extends VRClubEnvironment {
             // that hides them. Blooming a whole beam there therefore makes it visible through walls.
             // The ribbon already carries its own scatter halo and remains correctly depth-tested.
             if (this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(mesh);
-            return { mesh, material: mat, positions, colors };
+            return { mesh, material: mat, positions, colors, cpuGeometry: data };
         };
 
         const beams = build('laser_beams', beamTex);
-        return {
+        const batch = {
             count,
+            segments,
             mesh: beams.mesh,
             material: beams.material,
             positions: beams.positions,
             colors: beams.colors,
+            cpuGeometry: beams.cpuGeometry,
             hit: { t: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0 }
         };
+        if (this.gashouderLighting && this._configureLaserBeamGPU) this._configureLaserBeamGPU(batch);
+        return batch;
     }
 
 }

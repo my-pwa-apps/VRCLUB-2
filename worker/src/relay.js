@@ -98,7 +98,7 @@ import { handleRoomDirectory, publishRoom, privateRoomName, ROOM_DIRECTORY_REFRE
 import { RoomMedia, mediaTransport } from './sfu.js';
 import { DEV_ROOM, DEV_OWNER_HEADER, devRoomAccess } from './devRoomAccess.js';
 import { DevAttendees } from './devAttendees.js';
-import { LIVE_EVENT_ID, liveEventsEnabled, liveEventCall, liveEventStub, consumeLiveRate } from './liveEvents.js';
+import { LIVE_EVENT_ID, LIVE_EVENT_LIMITS, liveEventsEnabled, liveEventCall, liveEventStub, consumeLiveRate } from './liveEvents.js';
 import { RoomAvatarAssets } from './avatarAssets.js';
 import { createRestroomState, applyRestroomAction } from './restroomState.js';
 import { applyWaterAction, waterSnapshot } from './sessionProps.js';
@@ -123,6 +123,7 @@ export const CLOSE_LOCKED = 4012;
 export const CLOSE_IDLE = 4013;
 export const IDLE_CLOSE_MS = 30000;
 export const SWEEP_INTERVAL_MS = 10000;
+const LIVE_HEARTBEAT_MS = Math.floor(LIVE_EVENT_LIMITS.membershipMs / 3);
 
 export const ALLOWED_EMOJI = Object.freeze(['🎉', '🔥', '❤️', '😂', '👋', '🙌', '💃', '🕺']);
 export const ALLOWED_GESTURES = Object.freeze(['wave', 'nod', 'dance', 'stop']);
@@ -321,6 +322,7 @@ export function sanitizeState(state) {
     if (state.hands && typeof state.hands === 'object') {
         result.hands = { left: sanitizeHand(state.hands.left), right: sanitizeHand(state.hands.right) };
     }
+    if (state.performing === true) result.performing = true;
     return result;
 }
 
@@ -458,6 +460,7 @@ export class ClubRoom {
         this._liveEvent = null;
         this._liveReady = state.storage?.get('liveEvent').then(value => { this._liveEvent = value || null; }) || Promise.resolve();
         this._liveQueue = Promise.resolve();
+        this._lastLiveHeartbeatAt = 0;
         this._lastEventCreated = 0;
     }
 
@@ -752,6 +755,7 @@ export class ClubRoom {
                 if (!state) return;
                 session.lastState = state;
                 session.lastStateAt = Date.now();
+                this._livePerformer(session);
                 for (const [targetWs, target] of this.sessions) {
                     if (target !== session && !target.poseBatch && this._visible(session, target)) {
                         this._send(targetWs, { type: 'state', id: session.id, state });
@@ -1076,13 +1080,15 @@ export class ClubRoom {
 
     /** After `session`'s block list changed: tell both sides whoever became invisible has left, and whoever reappeared has joined. */
     _applyBlockChanges(session, before) {
+        const changed = before.size !== session.blocked.size ||
+            [...before].some(pid => !session.blocked.has(pid));
         const host = this.sessions.get(this._findSocketById(this.hostId));
         const vj = this.sessions.get(this._findSocketById(this.vjId));
         if (vj && (!host || !this._visible(host, vj))) this._clearVJ();
         const moderator = this.sessions.get(this._findSocketById(this.moderatorId));
         if (moderator && (!host || !this._visible(host, moderator))) this._changeModerator(null);
-        if (this._liveEvent) this._liveHeartbeat();
-        if (this.media) { this.media.refresh(); this.media.reconcile(); }
+        if (changed && this._liveEvent) this._liveHeartbeat(true);
+        if (changed && this.media) { this.media.refresh(); this.media.reconcile(); }
         const sessionWs = this._findSocketById(session.id);
         for (const [ws, other] of this.sessions) {
             if (other === session) continue;
@@ -1103,7 +1109,7 @@ export class ClubRoom {
                 if (sessionWs) this._send(sessionWs, { type: 'leave', id: other.id });
             }
         }
-        this._broadcastWater();
+        if (changed) this._broadcastWater();
     }
 
     _changeModerator(id) {
@@ -1169,7 +1175,7 @@ export class ClubRoom {
      * keep talking: after IDLE_CLOSE_MS of silence it is closed, so the next guest becomes host promptly.
      */
     _sweep(now = Date.now()) {
-        if (this._liveEvent) this._liveHeartbeat();
+        if (this._liveEvent) this._liveHeartbeat(false, now);
         for (const [ws, session] of [...this.sessions]) {
             if (!session.pinger || now - session.lastSeen <= IDLE_CLOSE_MS) continue;
             try { ws.close(CLOSE_IDLE, 'no heartbeat'); } catch { /* already closed */ }
@@ -1261,10 +1267,49 @@ export class ClubRoom {
             .map(s => ({ id: s.id, pid: s.pid, blocked: [...s.blocked] }));
     }
 
-    _liveHeartbeat() {
+    _livePerformer(session) {
+        if (!this._liveEvent || !session.liveEvent?.canManage || session.simulated) return;
+        const active = session.lastState?.performing === true;
+        if (!active && !session._performerActive) return;
+        const now = Date.now();
+        if (active && now - (session._performerSentAt || 0) < 100) return;
+        session._performerSentAt = now;
+        session._performerActive = active;
+        session._pendingPerformer = {
+            event: this._liveEvent.id,
+            body: { member: session.id, pid: session.pid, room: this._roomName, at: now,
+                performer: active ? {
+                    id: session.id, pid: session.pid, name: session.name, avatar: session.avatar,
+                    appearance: session.appearance, state: session.lastState
+                } : null }
+        };
+        if (session._performerSending) return;
+        session._performerSending = true;
+        this.state.waitUntil((async () => {
+            try {
+                while (session._pendingPerformer && this.sessions.has(this._findSocketById(session.id))) {
+                    const pending = session._pendingPerformer;
+                    session._pendingPerformer = null;
+                    try {
+                        await liveEventCall(this.env, pending.event, 'performer', pending.body);
+                    } catch (error) {
+                        console.error('[Live event] Performer presence update failed', { name: error.name });
+                    }
+                }
+            } finally {
+                session._performerSending = false;
+                session._pendingPerformer = null;
+            }
+        })());
+    }
+
+    _liveHeartbeat(force = false, now = Date.now()) {
+        if (!this._liveEvent || (!force && now - this._lastLiveHeartbeatAt < LIVE_HEARTBEAT_MS)) return false;
         const id = this._liveEvent.id;
         const members = this._liveMembers();
+        this._lastLiveHeartbeatAt = now;
         this._liveTask(() => liveEventCall(this.env, id, 'heartbeat', { room: this._roomName, members }));
+        return true;
     }
 
     _livePolicy(policy) {
@@ -1421,6 +1466,22 @@ export default {
             const forwarded = new Request(request);
             forwarded.headers.delete('Cookie');
             const response = await env.CLUB_ROOM.get(env.CLUB_ROOM.idFromName(room)).fetch(forwarded);
+            const headers = new Headers(response.headers);
+            for (const [name, value] of Object.entries(cors)) headers.set(name, value);
+            return new Response(response.body, { status: response.status, headers });
+        }
+        const eventAvatar = /^\/live\/([^/]+)\/avatar$/.exec(url.pathname);
+        if (eventAvatar) {
+            const cors = { 'access-control-allow-origin': origin, 'vary': 'Origin', 'cache-control': 'no-store' };
+            if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors,
+                'access-control-allow-methods': 'GET, PUT, POST, DELETE',
+                'access-control-allow-headers': 'Authorization, Content-Type, X-Avatar-Appearance' } });
+            if (!liveEventsEnabled(env) || !LIVE_EVENT_ID.test(eventAvatar[1])) {
+                return Response.json({ message: 'Invalid live event.' }, { status: 400, headers: cors });
+            }
+            const forwarded = new Request(request);
+            forwarded.headers.delete('Cookie');
+            const response = await liveEventStub(env, eventAvatar[1]).fetch(forwarded);
             const headers = new Headers(response.headers);
             for (const [name, value] of Object.entries(cors)) headers.set(name, value);
             return new Response(response.body, { status: response.status, headers });

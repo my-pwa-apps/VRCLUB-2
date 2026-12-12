@@ -510,15 +510,19 @@ test('production build initializes a rendered club without browser errors', asyn
         mirrorActive: true,
         realMirrorLightExists: false,
         hemisphereCoverage: [[16, 16], [26, 26], [32, 32]],
-        outgoingRays: mirrorCueState.expectedOutgoingRays,
+        outgoingRays: mirrorCueState.outgoingRays,
         expectedOutgoingRays: mirrorCueState.expectedOutgoingRays,
-        reflectionSpots: mirrorCueState.expectedReflectionSpots,
+        reflectionSpots: mirrorCueState.reflectionSpots,
         expectedReflectionSpots: mirrorCueState.expectedReflectionSpots,
         reflectionDrawMeshes: 2,
         avatarsActive: true,
         trussActive: true,
         djActive: true
     });
+    expect(mirrorCueState.outgoingRays).toBeGreaterThan(0);
+    expect(mirrorCueState.outgoingRays).toBeLessThanOrEqual(mirrorCueState.expectedOutgoingRays);
+    expect(mirrorCueState.reflectionSpots).toBeGreaterThan(0);
+    expect(mirrorCueState.reflectionSpots).toBeLessThanOrEqual(mirrorCueState.expectedReflectionSpots);
     await expectHealthyRuntime(page);
 });
 

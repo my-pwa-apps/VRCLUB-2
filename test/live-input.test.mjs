@@ -274,8 +274,35 @@ test('Live input Perform as DJ mode hides the NPC DJ, drives the player avatar w
     assert.equal(sent[0].floorY, 0.5, 'network presence places the DJ on the 0.5 m booth riser');
     assert.ok(sent[0].z < -18.5, 'network presence places the DJ behind the Pioneer console');
     assert.ok(sent[0].hands && sent[0].hands.left && sent[0].hands.right, 'network presence broadcasts live DJPerformer hands to guests');
+    assert.equal(sent[0].performing, false, 'a private input test is not event-wide presence');
+    club.multiplayer = { hasLiveEvent: true, update() {} };
+    club.liveInput = { live: true };
+    club.updateNetworkPresence({ time: 1.1, dt: 1 / 60 });
+    assert.equal(sent.at(-1).performing, true, 'only a live local performer opts into event-wide presence');
+    club.liveInput.live = false;
+    club.updateNetworkPresence({ time: 1.2, dt: 1 / 60 });
+    assert.equal(sent.at(-1).performing, false, 'stopping publication publishes the presence change without waiting for a pose heartbeat');
     club.setPerformingAsDJ(false);
     assert.equal(npcRoot.enabled, true, 'resident NPC DJ returns when Perform as DJ is turned off');
+});
+
+test('performing hides both local bodies without changing their original render layers', () => {
+    const ctx = vm.createContext({ window: {}, console, BABYLON: {}, VRClubUI: class {} });
+    vm.runInContext(readClubSource(new URL('../js/club/11-audio-crowd.js', import.meta.url)), ctx);
+    const club = Object.create(ctx.window.VRClubAudioCrowd.prototype);
+    const rig = { layerMask: 0x1234 }, character = { layerMask: 0x5678 }, late = { layerMask: 0xabcd };
+    club._localRig = { meshes: [rig] };
+    club._mirrorDouble = { meshes: [character] };
+    club.performingAsDJ = true;
+    club._syncPerformingSelfVisibility();
+    assert.equal(rig.layerMask, 0);
+    assert.equal(character.layerMask, 0);
+    club._mirrorDouble.meshes.push(late);
+    club._syncPerformingSelfVisibility();
+    assert.equal(late.layerMask, 0, 'a body loaded during a performance is hidden too');
+    club.performingAsDJ = false;
+    club._syncPerformingSelfVisibility();
+    assert.deepEqual([rig.layerMask, character.layerMask, late.layerMask], [0x1234, 0x5678, 0xabcd]);
 });
 
 test('AvatarRig resolves Ready Player Me / Tribe XR / Mixamo full-body and half-body skeletons', () => {

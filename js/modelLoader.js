@@ -72,6 +72,7 @@ class ModelLoader {
             dj_console: {
                 name: 'Pioneer DJ Console',
                 url: './js/models/djgear/source/pioneer_DJ_console.glb',
+                pickable: false,
                 rotation: new BABYLON.Vector3(0, Math.PI, 0), // Rotated 180° to face the DJ
                 // No sign flip: _fitAndPlace() now preserves the glTF loader's handedness
                 // conversion, which is what the former scale.x = -1 "unmirror" replaced.
@@ -95,6 +96,7 @@ class ModelLoader {
             pa_speaker_left: {
                 name: 'PA Speaker (Left)',
                 url: './js/models/paspeakers/source/stage_speaker___black.glb',
+                pickable: false,
                 // Face the floor with a 30° down-tilt/inward toe, keeping the horn on top.
                 rotation: new BABYLON.Vector3(-Math.PI / 6, Math.PI + Math.PI / 6, 0),
                 scale: new BABYLON.Vector3(1, 1, 1), // Sign only — no mirroring needed
@@ -120,6 +122,7 @@ class ModelLoader {
             pa_speaker_right: {
                 name: 'PA Speaker (Right)',
                 url: './js/models/paspeakers/source/stage_speaker___black.glb',
+                pickable: false,
                 rotation: new BABYLON.Vector3(-Math.PI / 6, Math.PI - Math.PI / 6, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: {
@@ -141,6 +144,7 @@ class ModelLoader {
             bass_bin_left: {
                 name: 'Bass Bin (Left)',
                 url: './js/models/bassbin/source/bass_bin_3.glb',
+                pickable: false,
                 hangFrom: 'pa_speaker_left',
                 hangGap: 0.42,
                 rotation: new BABYLON.Vector3(0, 0, 0),
@@ -154,6 +158,7 @@ class ModelLoader {
             bass_bin_right: {
                 name: 'Bass Bin (Right)',
                 url: './js/models/bassbin/source/bass_bin_3.glb',
+                pickable: false,
                 hangFrom: 'pa_speaker_right',
                 hangGap: 0.42,
                 rotation: new BABYLON.Vector3(0, 0, 0),
@@ -577,6 +582,7 @@ class ModelLoader {
                 // Ensure mesh is visible and pickable
                 mesh.isVisible = true;
                 mesh.visibility = 1.0;
+                mesh.isPickable = config.pickable !== false;
                 mesh.renderingGroupId = 0; // Default rendering group
                 
                 // Apply external textures for PA speakers (PBR materials with proper textures)
@@ -760,12 +766,13 @@ class ModelLoader {
             }
             
             // Add lights for PA speakers for better visibility
-            if ((modelKey === 'pa_speaker_left' || modelKey === 'pa_speaker_right') && rootMesh) {
-                // Position light near the speaker (slightly in front for hung speakers)
+            if (modelKey.startsWith('pa_speaker') && rootMesh) {
+                const isRearDelay = modelKey.includes('rear');
+                // Position light in front of the speaker baffle (-Z for rear speakers facing into the hall, +Z for front speakers)
                 const speakerLight = this._createAccentLight('speakerLight_' + modelKey, new BABYLON.Vector3(
                     focusPoint.x,
                     focusPoint.y + (config.hangFromTruss ? 0 : 2),
-                    focusPoint.z + (config.hangFromTruss ? 1.5 : 0) // In front when flown
+                    focusPoint.z + (config.hangFromTruss ? (isRearDelay ? -1.5 : 1.5) : 0)
                 ), { intensity: 0.8, range: 8, group: 'speakers' });
                 speakerLight.renderPriority = 1;
                 speakerLight.includedOnlyMeshes = result.meshes.slice();

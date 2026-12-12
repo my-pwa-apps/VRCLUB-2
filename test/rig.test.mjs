@@ -357,7 +357,7 @@ test('a non-mannequin skeleton is refused instead of half-posed', async () => {
     const desk = { cx: 0, near: -18.89, far: -18.35, top: 1.54, halfWidth: 0.51 };
     const dj = new Performer({ x: 0, z: desk.near - 0.18, groundY: 0.5, eyeHeight: 1.7, desk, rng: () => 0.5 });
     const music = { hasAudio: true, beatPhase: 0, bar: 0, energy: 0.7, drop: false, bpm: 126 };
-    for (let i = 0; i < 60; i++) custom.rig.update(DT, dj.update(DT, music, null));
+    for (let i = 0; i < 60; i++) custom.rig.update(DT, dj.update(DT, music));
     assert.ok(Number.isFinite(pos(custom.rig, 'hand_l').x) && Number.isFinite(pos(custom.rig, 'hand_r').x));
     custom.scene.dispose();
 });
@@ -932,7 +932,7 @@ test('the DJ puts the palm, not the back of the hand, on the headphone cup, and 
         const Performer = vm.runInContext('DJPerformer', sandbox());
         const dj = new Performer({ x: 0, z: desk.near - 0.18, groundY: 0.5, eyeHeight: height * 0.93, desk, rng: () => 0.5 });
         const music = { hasAudio: true, beatPhase: 0, bar: 0, energy: 0.6, drop: false, bpm: 124 };
-        const step = frames => { for (let i = 0; i < frames; i++) rig.update(DT, dj.update(DT, music, null)); };
+        const step = frames => { for (let i = 0; i < frames; i++) rig.update(DT, dj.update(DT, music)); };
         const at = name => pos(rig, name);
         const raw = side => {
             const hand = at(`hand_${side}`);
@@ -980,7 +980,7 @@ test('the performing DJ reaches the controller, leans in, keeps the feet on the 
             let ms = 0;
             for (let i = 0; i < frames; i++) {
                 const t0 = performance.now();
-                rig.update(DT, dj.update(DT, music, null));
+                rig.update(DT, dj.update(DT, music));
                 ms += performance.now() - t0;
             }
             return ms / frames;

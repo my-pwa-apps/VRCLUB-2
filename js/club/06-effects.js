@@ -58,7 +58,7 @@ class VRClubEffects extends VRClubFixtures {
         this.lightFactory.getPreset('ambient', 'ambient');
         
         // Skip inline spotlight creation if using modular system
-        if (this.useModularSystems && this.systems.spotlight) {
+        if (this.useModularSystems && this.systems.spotlight && this.venueId !== 'gashouder') {
             log.info('⏭️ Skipping inline spotlight creation (using modular SpotlightSystem)');
             
             // Initialize color tracking (still needed for VJ controls)
@@ -93,11 +93,11 @@ class VRClubEffects extends VRClubFixtures {
         // === LEGACY INLINE SPOTLIGHT CREATION (when modular systems disabled) ===
         // Spotlights mounted on truss (moving heads)
         this.spotlights = [];
-        // 6 spotlights: 3 on left side, 3 on right side - POSITIONED ON ACTUAL TRUSSES
-        // Main trusses at Z=-8, -12, -16; spotlights at X=±sideTrussX (where they cross the side beams).
-        // Must match lightPositions in createTrussMountedLights().
+        // NOCTURNE's six heads use the three main trusses; venue-specific rigs provide
+        // their own positions and counts through gashouderLighting.
         const sideX = CLUB_POSITIONS.sideTrussX;
-        const spotPositions = [
+        const mountY = this.gashouderLighting?.mountY ?? 7.8;
+        const spotPositions = this.gashouderLighting?.fixturePositions || [
             { x: -sideX, z: -8 },   // Left on truss1 (front)
             { x: -sideX, z: -12 },  // Left on truss2 (middle)
             { x: -sideX, z: -16 },  // Left on truss3 (back)
@@ -154,10 +154,13 @@ class VRClubEffects extends VRClubFixtures {
             const fixtureData = this.trussLights ? this.trussLights[i] : null;
             const head = fixtureData ? fixtureData.head : null;
             const yoke = fixtureData ? fixtureData.yoke : null;
+            const posMountY = Number.isFinite(pos.y) ? pos.y : mountY;
+            const spotRange = this.gashouderLighting ? 46 : 25;
+            const beamFloorDiameter = this.gashouderLighting ? 2.6 : 2.0;
 
             // Spotlight from truss position - MATCH FIXTURE POSITION (y: 7.3)
             const spot = new BABYLON.SpotLight("spot" + i,
-                new BABYLON.Vector3(pos.x, 7.3, pos.z),  // Match fixture lens position
+                new BABYLON.Vector3(pos.x, posMountY - 0.5, pos.z),
                 new BABYLON.Vector3(0, -1, 0),           // Initial direction
                 Math.PI / 6,                              // Narrower cone for focused beams
                 5,                                        // Sharper falloff
@@ -168,7 +171,7 @@ class VRClubEffects extends VRClubFixtures {
             spot.diffuse = this.currentSpotColor.scale(0.40);
             spot.specular = this.currentSpotColor; // Specular for floor reflections
             spot.intensity = 30;
-            spot.range = 25;
+            spot.range = spotRange;
 
             // No shadow generator. With maxSimultaneousLights = 3 (4 on Quest), every lit
             // material takes ambient + spot0 + spot1 from `scene.lights` order, so the
@@ -181,77 +184,6 @@ class VRClubEffects extends VRClubFixtures {
             // the scene. The animation loop drives intensity to 0 when a spot is off.
             spot.intensity = 0;
             
-            // SPOTLIGHT BEAM - Cone that extends FROM fixture DOWN to floor/wall
-            // When cylinder points DOWN, its +Y local axis points toward surface
-            // So: diameterTop (at +Y local) should be WIDE (at surface hit)
-            //     diameterBottom (at -Y local) should be NARROW (at fixture)
-            // Higher tessellation creates smoother cone edges for hyperrealistic look
-            const beam = BABYLON.MeshBuilder.CreateCylinder("spotBeam" + i, {
-                diameterTop: 2.0,      // Wide end at surface - 2.0m diameter
-                diameterBottom: 0.25,  // Fits the 0.34 m lens even at maximum tilt stretch
-                height: 1,             // Will be scaled to actual beam length
-                tessellation: 12,      // Higher tessellation for smoother cone (was 8)
-                cap: BABYLON.Mesh.NO_CAP
-            }, this.scene);
-            
-            // HYPERREALISTIC: Beam positioned in WORLD SPACE (not parented to head)
-            // This ensures beam visually connects from fixture lens to floor pool
-            // Position will be set dynamically in animation loop
-            beam.position = new BABYLON.Vector3(pos.x, 4, pos.z); // Initial position (will be updated)
-            beam.rotationQuaternion = BABYLON.Quaternion.Identity(); // Use quaternion for proper world-space rotation
-            
-            beam.isPickable = false;
-            
-            // HYPERREALISTIC VOLUMETRIC BEAM - Animated smoke/dust particles in light cone
-            // Real light beams show visible particles drifting through the beam
-            const beamMat = new BABYLON.StandardMaterial("spotBeamMat" + i, this.scene);
-            beamMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            beamMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            beamMat.emissiveColor = this.currentSpotColor.clone(); // Will be updated in animation loop
-            
-            if (this._beamGradientTexture) {
-                beamMat.opacityTexture = this._beamGradientTexture;
-            }
-            
-            beamMat.alpha = 0.18; // Base alpha (will be dynamically adjusted in render loop)
-            beamMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
-            beamMat.backFaceCulling = false; // Visible from all angles
-            beamMat.disableLighting = true; // Self-illuminated
-            beamMat.useAlphaFromDiffuseTexture = false;
-            beamMat.emissiveFresnelParameters = new BABYLON.FresnelParameters();
-            beamMat.emissiveFresnelParameters.leftColor = BABYLON.Color3.Black();
-            beamMat.emissiveFresnelParameters.rightColor = BABYLON.Color3.White();
-            beamMat.emissiveFresnelParameters.bias = 0;
-            beamMat.emissiveFresnelParameters.power = 2;
-            
-            // CRITICAL: Beam must respect depth buffer to NOT render through NPCs
-            // ALPHA_COMBINE properly discards fragments behind opaque geometry
-            beamMat.disableDepthWrite = true; // Don't write to depth (transparent object)
-            beamMat.separateCullingPass = false;
-            beamMat.needDepthPrePass = false;
-            beamMat.zOffset = 0; // Preserve physically correct stereo depth and occlusion
-            
-            // HYPERREALISTIC: Clip plane to hide beam below floor level (y < 0)
-            // This allows beam to extend past floor for tilted angles while hiding the portion below
-            // Babylon.js clips fragments where dot(normal, pos) + d < 0
-            // To clip y < 0 (keep y >= 0): normal = (0, -1, 0), d = 0 → clips where -y < 0 (y > 0)? NO
-            // Actually: normal = (0, 1, 0), d = 0 clips where y + 0 < 0, i.e. y < 0 ✓
-            // But StandardMaterial uses clipPlane differently - it clips where result > 0
-            // So we need normal (0, -1, 0), d = 0 to clip where -y + 0 > 0, i.e. y < 0 ✓
-            beamMat.clipPlane4 = new BABYLON.Plane(0, -1, 0, 0.01); // Clip below floor level
-            
-            beam.material = beamMat;
-            beam.visibility = 1.0;
-            beam.renderingGroupId = 1; // Render after opaque objects
-            
-            // PERFORMANCE: Removed beamGlow (outer glow cylinder) - caused doubled beam effect
-            const beamGlow = null;
-            const beamGlowMat = null;
-
-            
-            // HYPERREALISTIC LIGHT POOL - Physics-accurate spotlight floor projection
-            // Based on real optics: inverse-square falloff, Lambert's cosine law, Fresnel scattering
-            
             // Create physics-accurate radial gradient texture (reuse across all pools)
             if (!this._poolGradientTexture) {
                 const gradientSize = 512; // High resolution for smooth physics-based falloff
@@ -260,19 +192,11 @@ class VRClubEffects extends VRClubFixtures {
                 gradientCanvas.height = gradientSize;
                 const ctx = gradientCanvas.getContext('2d');
                 
-                // PHYSICS-ACCURATE GRADIENT using inverse-square law with Gaussian hot spot
-                // Real spotlight beam profiles have:
-                // 1. Bright central hot spot (Gaussian distribution)
-                // 2. Field angle region (inverse-square falloff)
-                // 3. Soft penumbra edge (Fresnel scattering)
                 const gradient = ctx.createRadialGradient(
                     gradientSize/2, gradientSize/2, 0,
                     gradientSize/2, gradientSize/2, gradientSize/2
                 );
                 
-                // Physics model: I(r) = I₀ * exp(-r²/σ²) for hot spot + 1/r² falloff
-                // Hot spot (beam angle) typically 10-15% of total, field (flood angle) 50-60%
-                // σ = 0.15 for tight hot spot, with inverse-square beyond
                 const hotSpotSize = 0.12; // 12% of radius is hot spot
                 const fieldSize = 0.55;   // 55% is field angle
                 
@@ -292,128 +216,147 @@ class VRClubEffects extends VRClubFixtures {
                 this._poolGradientTexture.hasAlpha = true;
                 this._poolGradientTexture.update();
             }
-            
-            // Main light pool with soft gradient
-            const lightPool = BABYLON.MeshBuilder.CreateDisc("lightPool" + i, {
-                radius: 1.0, // Larger base radius for better visibility
+
+            const batchedSpots = Boolean(this.gashouderLighting);
+            let beam, beamMat, lightPool, poolMat, lightPoolGlow, poolGlowMat;
+            if (batchedSpots) {
+                beamMat = {
+                    emissiveColor: this.currentSpotColor.clone(),
+                    alpha: 0.18,
+                    clipPlane4: new BABYLON.Plane(0, -1, 0, 0.01)
+                };
+                beam = new BABYLON.TransformNode("spotBeam" + i, this.scene);
+                beam.position = new BABYLON.Vector3(pos.x, 4, pos.z);
+                beam.rotationQuaternion = BABYLON.Quaternion.Identity();
+                beam.material = beamMat;
+                beam.visibility = 1.0;
+                beam.renderingGroupId = 1;
+
+            } else {
+                // SPOTLIGHT BEAM - Cone that extends FROM fixture DOWN to floor/wall
+                beam = BABYLON.MeshBuilder.CreateCylinder("spotBeam" + i, {
+                    diameterTop: beamFloorDiameter,
+                    diameterBottom: 0.25,
+                    height: 1,
+                    tessellation: 12,
+                    cap: BABYLON.Mesh.NO_CAP
+                }, this.scene);
+                beam.position = new BABYLON.Vector3(pos.x, 4, pos.z);
+                beam.rotationQuaternion = BABYLON.Quaternion.Identity();
+                beam.isPickable = false;
+
+                beamMat = new BABYLON.StandardMaterial("spotBeamMat" + i, this.scene);
+                beamMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+                beamMat.specularColor = new BABYLON.Color3(0, 0, 0);
+                beamMat.emissiveColor = this.currentSpotColor.clone();
+                if (this._beamGradientTexture) beamMat.opacityTexture = this._beamGradientTexture;
+                beamMat.alpha = 0.18;
+                beamMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+                beamMat.backFaceCulling = false;
+                beamMat.disableLighting = true;
+                beamMat.useAlphaFromDiffuseTexture = false;
+                beamMat.emissiveFresnelParameters = new BABYLON.FresnelParameters();
+                beamMat.emissiveFresnelParameters.leftColor = BABYLON.Color3.Black();
+                beamMat.emissiveFresnelParameters.rightColor = BABYLON.Color3.White();
+                beamMat.emissiveFresnelParameters.bias = 0;
+                beamMat.emissiveFresnelParameters.power = 2;
+                beamMat.disableDepthWrite = true;
+                beamMat.fogEnabled = false;
+                beamMat.separateCullingPass = false;
+                beamMat.needDepthPrePass = false;
+                beamMat.zOffset = 0;
+                beamMat.clipPlane4 = new BABYLON.Plane(0, -1, 0, 0.01);
+                beam.material = beamMat;
+                beam.visibility = 1.0;
+                beam.renderingGroupId = 1;
+            }
+
+            lightPool = BABYLON.MeshBuilder.CreateDisc("lightPool" + i, {
+                radius: 1.0,
                 tessellation: 32
             }, this.scene);
             lightPool.rotation.x = Math.PI / 2;
-            // HYPERREALISTIC: Position pool at floor level (y=0.01, just above to prevent z-fighting)
-            // The pool should look like it's ON the floor, not floating
             lightPool.position = new BABYLON.Vector3(pos.x, 0.01, pos.z - 5);
             lightPool.isPickable = false;
-            
-            // Material with radial gradient for soft edges
-            const poolMat = new BABYLON.StandardMaterial("poolMat" + i, this.scene);
+
+            poolMat = new BABYLON.StandardMaterial("poolMat" + i, this.scene);
             poolMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
             poolMat.specularColor = new BABYLON.Color3(0, 0, 0);
             poolMat.emissiveColor = this.currentSpotColor.clone();
-            poolMat.opacityTexture = this._poolGradientTexture; // Use gradient for soft edges
-            poolMat.alpha = 0.9; // High alpha for visible pool
-            poolMat.alphaMode = BABYLON.Engine.ALPHA_ADD; // Additive blending for light effect
+            poolMat.opacityTexture = this._poolGradientTexture;
+            poolMat.alpha = 0.9;
+            poolMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
             poolMat.disableLighting = true;
             poolMat.backFaceCulling = false;
-            // Transparent mesh settings
             poolMat.disableDepthWrite = true;
+            poolMat.fogEnabled = false;
             poolMat.depthFunction = BABYLON.Constants.LEQUAL;
             lightPool.material = poolMat;
-            // Use default rendering group (0) so pool renders with floor
             lightPool.renderingGroupId = 0;
-            
-            // HYPERREALISTIC SOFT OUTER GLOW - Very soft ambient light spread
-            // Creates the "light spill" effect around the main pool
-            const lightPoolGlow = BABYLON.MeshBuilder.CreateDisc("lightPoolGlow" + i, {
-                radius: 1.5, // Larger glow radius
+
+            lightPoolGlow = BABYLON.MeshBuilder.CreateDisc("lightPoolGlow" + i, {
+                radius: 1.5,
                 tessellation: 32
             }, this.scene);
             lightPoolGlow.rotation.x = Math.PI / 2;
-            lightPoolGlow.position = new BABYLON.Vector3(pos.x, 0.005, pos.z - 5); // Just below main pool
+            lightPoolGlow.position = new BABYLON.Vector3(pos.x, 0.005, pos.z - 5);
             lightPoolGlow.isPickable = false;
-            lightPoolGlow.renderingGroupId = 0; // Same group as floor
-            
-            // Very soft glow with same gradient texture
-            const poolGlowMat = new BABYLON.StandardMaterial("poolGlowMat" + i, this.scene);
+
+            poolGlowMat = new BABYLON.StandardMaterial("poolGlowMat" + i, this.scene);
             poolGlowMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
             poolGlowMat.emissiveColor = this.currentSpotColor.scale(0.5);
-            poolGlowMat.opacityTexture = this._poolGradientTexture; // Same soft gradient
-            poolGlowMat.alpha = 0.25; // Very subtle ambient glow
+            poolGlowMat.opacityTexture = this._poolGradientTexture;
+            poolGlowMat.alpha = 0.25;
             poolGlowMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
             poolGlowMat.disableLighting = true;
             poolGlowMat.backFaceCulling = false;
+            poolGlowMat.disableDepthWrite = true;
+            poolGlowMat.fogEnabled = false;
             lightPoolGlow.material = poolGlowMat;
             lightPoolGlow.renderingGroupId = 1;
-            
-            // Core layer removed for performance - using main pool + glow ring only
+
+            const beamGlow = null;
+            const beamGlowMat = null;
             const lightPoolCore = null;
             const poolCoreMat = null;
 
             // Crossed ribbons form one fan in the same local space as the ordinary cone.
-            const prism = new BABYLON.Mesh("spotPrism" + i, this.scene);
-            const positions = [], uvs = [], indices = [], colors = [], rayCenters = [];
-            for (let ray = 0; ray < 13; ray++) {
-                const ring = ray === 0 ? 0 : (ray <= 4 ? 0.38 : 0.8);
-                const count = ray <= 4 ? 4 : 8;
-                const angle = ray === 0 ? 0 : ((ray <= 4 ? ray - 1 : ray - 5) * Math.PI * 2 / count);
-                const x = ring * Math.cos(angle), z = ring * Math.sin(angle);
-                rayCenters.push([x, z]);
-                for (let plane = 0; plane < 2; plane++) {
-                    const wx = plane === 0 ? 0.045 : 0;
-                    const wz = plane === 1 ? 0.045 : 0;
-                    const base = positions.length / 3;
-                    positions.push(x * 0.14 - wx * 0.33, -0.5, z * 0.14 - wz * 0.33,
-                        x * 0.14 + wx * 0.33, -0.5, z * 0.14 + wz * 0.33,
-                        x + wx, 0.5, z + wz, x - wx, 0.5, z - wz);
-                    uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-                    for (let vertex = 0; vertex < 4; vertex++) colors.push(1, 1, 1, 1);
-                    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-                }
+            let prism, prismMat;
+            if (batchedSpots) {
+                prismMat = {
+                    emissiveColor: this.currentSpotColor.clone(),
+                    alpha: 0,
+                    clipPlane4: beamMat.clipPlane4
+                };
+                prism = new BABYLON.TransformNode("spotPrism" + i, this.scene);
+                prism.position = new BABYLON.Vector3(pos.x, 4, pos.z);
+                prism.rotationQuaternion = BABYLON.Quaternion.Identity();
+                prism.material = prismMat;
+                prism.isVisible = false;
+                prism.visibility = 0;
+                prism.renderingGroupId = beam.renderingGroupId;
+            } else {
+                prism = new BABYLON.Mesh("spotPrism" + i, this.scene);
+                VRClubEffects._buildSpotPrismVertexData().applyToMesh(prism);
+                prism.hasVertexAlpha = true;
+                prismMat = new BABYLON.StandardMaterial("spotPrismMat" + i, this.scene);
+                prismMat.diffuseColor = BABYLON.Color3.Black();
+                prismMat.specularColor = BABYLON.Color3.Black();
+                prismMat.emissiveColor = this.currentSpotColor.clone();
+                prismMat.opacityTexture = this._beamGradientTexture;
+                prismMat.alpha = 0;
+                prismMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+                prismMat.backFaceCulling = false;
+                prismMat.disableLighting = true;
+                prismMat.disableDepthWrite = true;
+                prismMat.fogEnabled = false;
+                prismMat.clipPlane4 = beamMat.clipPlane4;
+                prism.material = prismMat;
+                prism.rotationQuaternion = BABYLON.Quaternion.Identity();
+                prism.isPickable = false;
+                prism.isVisible = false;
+                prism.renderingGroupId = beam.renderingGroupId;
             }
-            // Feather each shaft into its neighbours without another mesh or material.
-            for (const [x, z] of rayCenters) {
-                for (let plane = 0; plane < 2; plane++) {
-                    const base = positions.length / 3;
-                    for (let column = 0; column < 5; column++) {
-                        const across = (column - 2) / 2;
-                        const dx = plane === 0 ? across * 0.45 : 0;
-                        const dz = plane === 1 ? across * 0.45 : 0;
-                        const alpha = 0.6 * (1 - Math.abs(across));
-                        positions.push(x * 0.14 + dx * 0.035, -0.5, z * 0.14 + dz * 0.035,
-                            x + dx, 0.5, z + dz);
-                        uvs.push(column / 4, 0, column / 4, 1);
-                        colors.push(1, 1, 1, alpha, 1, 1, 1, alpha);
-                    }
-                    for (let column = 0; column < 4; column++) {
-                        const v = base + column * 2;
-                        indices.push(v, v + 2, v + 3, v, v + 3, v + 1);
-                    }
-                }
-            }
-            const prismData = new BABYLON.VertexData();
-            prismData.positions = positions;
-            prismData.uvs = uvs;
-            prismData.indices = indices;
-            prismData.colors = colors;
-            prismData.normals = [];
-            BABYLON.VertexData.ComputeNormals(positions, indices, prismData.normals);
-            prismData.applyToMesh(prism);
-            prism.hasVertexAlpha = true;
-            const prismMat = new BABYLON.StandardMaterial("spotPrismMat" + i, this.scene);
-            prismMat.diffuseColor = BABYLON.Color3.Black();
-            prismMat.specularColor = BABYLON.Color3.Black();
-            prismMat.emissiveColor = this.currentSpotColor.clone();
-            prismMat.opacityTexture = this._beamGradientTexture;
-            prismMat.alpha = 0;
-            prismMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
-            prismMat.backFaceCulling = false;
-            prismMat.disableLighting = true;
-            prismMat.disableDepthWrite = true;
-            prismMat.clipPlane4 = beamMat.clipPlane4;
-            prism.material = prismMat;
-            prism.rotationQuaternion = BABYLON.Quaternion.Identity();
-            prism.isPickable = false;
-            prism.isVisible = false;
-            prism.renderingGroupId = beam.renderingGroupId;
             
             // === HYPERREALISTIC POOL LIGHT ===
             // DISABLED: Pool lights (PointLights) caused shader uniform buffer overflow
@@ -436,17 +379,21 @@ class VRClubEffects extends VRClubFixtures {
                 poolLight: poolLight, // NEW: Actual light for surface illumination
                 lightPoolCore: lightPoolCore,
                 poolCoreMat: poolCoreMat,
-                prism: prism,
-                prismMat: prismMat,
                 lightPoolGlow: lightPoolGlow,
                 poolGlowMat: poolGlowMat,
+                prism: prism,
+                prismMat: prismMat,
                 fixture: fixtureData ? fixtureData.fixture : null,
                 head: head,
                 yoke: yoke,
                 lens: fixtureData ? fixtureData.lens : null,
                 bezel: fixtureData ? fixtureData.bezel : null,
                 lensMat: fixtureData ? fixtureData.lensMat : null,
-                basePos: new BABYLON.Vector3(pos.x, 7.3, pos.z), // Match fixture position
+                basePos: new BABYLON.Vector3(pos.x, posMountY - 0.5, pos.z),
+                beamFloorDiameter,
+                rigRole: pos.role || 'ring',
+                rigAngle: Number.isFinite(pos.angle) ? pos.angle : Math.atan2(pos.x, pos.z),
+                rigGroup: Number.isInteger(pos.group) ? pos.group : (i % 6),
                 phase: i * (Math.PI * 2 / spotPositions.length),
                 speed: 0.8,
                 color: this.currentSpotColor,
@@ -455,6 +402,9 @@ class VRClubEffects extends VRClubFixtures {
         });
         
         this.spotColorList = spotColors;
+        if (this.gashouderLighting && this.spotlights.length > 0) {
+            this._createSpotRenderBatch(this.spotlights.length, this.spotlights[0].beamFloorDiameter || 2.6);
+        }
         
         // LED wall backlight
         const ledLight = new BABYLON.PointLight("ledLight", new BABYLON.Vector3(0, 4, -25), this.scene);
@@ -465,19 +415,1260 @@ class VRClubEffects extends VRClubFixtures {
         
     }
 
+    static _buildSpotPrismVertexData() {
+        const positions = [], uvs = [], indices = [], colors = [], rayCenters = [];
+        for (let ray = 0; ray < 13; ray++) {
+            const ring = ray === 0 ? 0 : (ray <= 4 ? 0.38 : 0.8);
+            const count = ray <= 4 ? 4 : 8;
+            const angle = ray === 0 ? 0 : ((ray <= 4 ? ray - 1 : ray - 5) * Math.PI * 2 / count);
+            const x = ring * Math.cos(angle), z = ring * Math.sin(angle);
+            rayCenters.push([x, z]);
+            for (let plane = 0; plane < 2; plane++) {
+                const wx = plane === 0 ? 0.045 : 0;
+                const wz = plane === 1 ? 0.045 : 0;
+                const base = positions.length / 3;
+                positions.push(x * 0.14 - wx * 0.33, -0.5, z * 0.14 - wz * 0.33,
+                    x * 0.14 + wx * 0.33, -0.5, z * 0.14 + wz * 0.33,
+                    x + wx, 0.5, z + wz, x - wx, 0.5, z - wz);
+                uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+                for (let vertex = 0; vertex < 4; vertex++) colors.push(1, 1, 1, 1);
+                indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+            }
+        }
+        // Feather each shaft into its neighbours without another mesh or material.
+        for (const [x, z] of rayCenters) {
+            for (let plane = 0; plane < 2; plane++) {
+                const base = positions.length / 3;
+                for (let column = 0; column < 5; column++) {
+                    const across = (column - 2) / 2;
+                    const dx = plane === 0 ? across * 0.45 : 0;
+                    const dz = plane === 1 ? across * 0.45 : 0;
+                    const alpha = 0.6 * (1 - Math.abs(across));
+                    positions.push(x * 0.14 + dx * 0.035, -0.5, z * 0.14 + dz * 0.035,
+                        x + dx, 0.5, z + dz);
+                    uvs.push(column / 4, 0, column / 4, 1);
+                    colors.push(1, 1, 1, alpha, 1, 1, 1, alpha);
+                }
+                for (let column = 0; column < 4; column++) {
+                    const v = base + column * 2;
+                    indices.push(v, v + 2, v + 3, v, v + 3, v + 1);
+                }
+            }
+        }
+        const prismData = new BABYLON.VertexData();
+        prismData.positions = positions;
+        prismData.uvs = uvs;
+        prismData.indices = indices;
+        prismData.colors = colors;
+        prismData.normals = [];
+        BABYLON.VertexData.ComputeNormals(positions, indices, prismData.normals);
+        return prismData;
+    }
+
+    _configureLaserBeamGPU(batch) {
+        const engine = this.scene.getEngine();
+        if (!(engine.webGLVersion >= 2) || !engine.getCaps().instancedArrays || !BABYLON.MaterialPluginBase) return;
+        try {
+            const count = batch.count, segments = batch.segments;
+            const data = new BABYLON.VertexData();
+            data.positions = []; data.normals = []; data.uvs = []; data.colors = []; data.indices = [];
+            for (let segment = 0; segment < segments; segment++) {
+                const v = segment * 4, t0 = segment / segments, t1 = (segment + 1) / segments;
+                data.positions.push(-1, t0, 0, 1, t0, 0, 1, t1, 0, -1, t1, 0);
+                data.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+                data.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+                data.colors.push(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+                data.indices.push(v, v + 1, v + 2, v, v + 2, v + 3);
+            }
+            data.applyToMesh(batch.mesh);
+            const matrices = new Float32Array(count * 16);
+            for (let i = 0; i < count; i++) matrices[i * 16] = matrices[i * 16 + 5] = matrices[i * 16 + 10] = matrices[i * 16 + 15] = 1;
+            const gpu = batch.gpu = {
+                origins: new Float32Array(count * 4), directions: new Float32Array(count * 4),
+                base: 0, pixelAngle: 0, error: null
+            };
+            batch.mesh.thinInstanceSetBuffer('matrix', matrices, 16, true);
+            batch.mesh.thinInstanceSetBuffer('gashouderLaserOrigin', gpu.origins, 4, false);
+            batch.mesh.thinInstanceSetBuffer('gashouderLaserDirection', gpu.directions, 4, false);
+            batch.mesh.thinInstanceCount = count;
+            new class extends BABYLON.MaterialPluginBase {
+                constructor() {
+                    super(batch.material, 'GashouderLaserRibbon', 215, undefined, true, true);
+                    this.doNotSerialize = true;
+                }
+                getAttributes(attributes) {
+                    attributes.push('gashouderLaserOrigin', 'gashouderLaserDirection');
+                }
+                getUniforms() {
+                    return { externalUniforms: ['gashouderLaserView', 'gashouderLaserLevel'] };
+                }
+                bindForSubMesh(_buffer, scene, _engine, subMesh) {
+                    const camera = scene._forcedViewPosition || scene._mirroredCameraPosition ||
+                        scene.activeCamera?.globalPosition || scene.activeCamera?.position;
+                    subMesh.effect.setFloat4('gashouderLaserView', camera?.x || 0, camera?.y || 0, camera?.z || 0, gpu.pixelAngle);
+                    subMesh.effect.setFloat2('gashouderLaserLevel', gpu.base, camera ? 1 : 0);
+                }
+                getCustomCode(shaderType) {
+                    if (shaderType !== 'vertex') return null;
+                    return {
+                        CUSTOM_VERTEX_DEFINITIONS: `
+                            attribute vec4 gashouderLaserOrigin;
+                            attribute vec4 gashouderLaserDirection;
+                            uniform vec4 gashouderLaserView;
+                            uniform vec2 gashouderLaserLevel;
+                            float gashouderLaserAlpha;
+                        `,
+                        CUSTOM_VERTEX_UPDATE_POSITION: `
+                            vec3 laserDir = gashouderLaserDirection.xyz;
+                            float laserLength = gashouderLaserOrigin.w * position.y;
+                            vec3 laserPoint = gashouderLaserOrigin.xyz + laserDir * laserLength;
+                            float laserCore = (0.004 + 0.0015 * laserLength) * 8.0;
+                            float laserWidth = laserCore;
+                            float laserAlpha = gashouderLaserLevel.x *
+                                exp(-clamp(gashouderLaserDirection.w, 0.0, 3.0) * 0.28 - 0.011 * laserLength);
+                            vec3 laserSide = vec3(laserDir.z, 0.0, -laserDir.x);
+                            if (gashouderLaserLevel.y > 0.5) {
+                                vec3 ray = laserPoint - gashouderLaserView.xyz;
+                                float distanceToEye = max(0.05, length(ray));
+                                laserWidth = max(laserCore, distanceToEye * gashouderLaserView.w * 7.0);
+                                laserAlpha *= sqrt(max(0.12, laserCore / laserWidth));
+                                float cosine = -dot(laserDir, ray) / distanceToEye;
+                                float denominator = 1.2025 - 0.9 * cosine;
+                                float phase = (1.2025 * sqrt(1.2025)) / (denominator * sqrt(denominator));
+                                laserAlpha *= clamp(0.45 + 0.55 * phase, 0.6, 2.4);
+                                laserSide = cross(laserDir, ray);
+                            }
+                            float sideLength = length(laserSide);
+                            laserSide = sideLength < 0.000001 ? vec3(1.0, 0.0, 0.0) : laserSide / sideLength;
+                            positionUpdated = laserPoint + laserSide * (position.x * laserWidth * 0.5);
+                            gashouderLaserAlpha = min(1.0, laserAlpha);
+                        `,
+                        CUSTOM_VERTEX_MAIN_END: 'vColor = vec4(1.0, 1.0, 1.0, gashouderLaserAlpha);'
+                    };
+                }
+            }();
+            batch.material.onError = (_effect, errors) => { gpu.error = new Error(errors); };
+        } catch (error) {
+            this._restoreLaserBeamCPU(batch, error);
+        }
+    }
+
+    _restoreLaserBeamCPU(batch, error) {
+        const old = batch.material;
+        const mat = this.materialFactory.createStandardMaterial('laser_beamsMat', {
+            mutable: true, diffuseColor: [0, 0, 0], specularColor: [0, 0, 0],
+            emissiveColor: old.emissiveColor, opacityTexture: old.opacityTexture, disableLighting: true
+        });
+        mat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        mat.backFaceCulling = false;
+        mat.disableDepthWrite = true;
+        mat.fogEnabled = false;
+        for (const kind of ['matrix', 'gashouderLaserOrigin', 'gashouderLaserDirection']) batch.mesh.thinInstanceSetBuffer(kind, null);
+        batch.mesh.thinInstanceCount = 0;
+        batch.cpuGeometry.applyToMesh(batch.mesh, true);
+        batch.mesh.material = batch.material = mat;
+        batch.gpu = null;
+        if (!batch.isCanopy) {
+            for (const laser of this.lasers || []) for (const beam of laser.beams) {
+                beam.mesh = batch.mesh;
+                beam.material = mat;
+            }
+        }
+        old.dispose(false, false);
+        this._laserGeometryReady = false;
+        console.warn('Gashouder GPU laser ribbons unavailable; standard ribbons restored.', error);
+        if (this.showErrorMessage) this.showErrorMessage('GPU lasers unavailable. Standard laser lighting restored.');
+    }
+
+    _ensureLaserFlareTexture() {
+        if (this._laserFlareTex) return this._laserFlareTex;
+        const flareTex = new BABYLON.DynamicTexture('laserApertureFlareTex', { width: 128, height: 128 }, this.scene, false);
+        const fctx = flareTex.getContext();
+        const img = fctx.createImageData(128, 128);
+        for (let y = 0; y < 128; y++) {
+            const dy = (y + 0.5) / 64 - 1;
+            for (let x = 0; x < 128; x++) {
+                const dx = (x + 0.5) / 64 - 1;
+                const r = Math.hypot(dx, dy);
+                // Smoothly taper to exact 0 at r = 1 so billboard quad edges never clip or show a boundary
+                const edgeFade = r >= 1 ? 0 : (1 - r * r) * (1 - r * r);
+                const radial = Math.exp(-r * r * 20) + 0.28 * Math.exp(-r * r * 6.2);
+                const hSpike = Math.exp(-Math.abs(dy) * 28) * Math.exp(-Math.abs(dx) * 3.4) * 0.68;
+                const vSpike = Math.exp(-Math.abs(dx) * 30) * Math.exp(-Math.abs(dy) * 4.0) * 0.50;
+                const dSpike = (Math.exp(-Math.abs(dx - dy) * 26) + Math.exp(-Math.abs(dx + dy) * 26)) *
+                    Math.exp(-r * 4.8) * 0.24;
+                const a = Math.min(1, (radial + hSpike + vSpike + dSpike) * edgeFade);
+                const o = (y * 128 + x) * 4;
+                // Pure neutral white-luminance starburst so material emissiveColor tints any diode wavelength cleanly
+                const hot = Math.min(1, 0.72 + 0.28 * Math.exp(-r * r * 24));
+                const v = Math.round(255 * hot);
+                img.data[o] = v;
+                img.data[o + 1] = v;
+                img.data[o + 2] = v;
+                img.data[o + 3] = Math.round(255 * a);
+            }
+        }
+        fctx.putImageData(img, 0, 0);
+        flareTex.update();
+        flareTex.hasAlpha = true;
+        this._laserFlareTex = flareTex;
+        return flareTex;
+    }
+
+    _createLaserCoreAndFlares(totalBeams) {
+        if (this.laserCoreBatch || !this.lasers?.length) return;
+        const gashouder = Boolean(this.gashouderLighting);
+        const coreBatch = this._createLaserBeamBatch(totalBeams, gashouder ? 3 : 1);
+        coreBatch.mesh.name = 'laser_beams_core';
+        coreBatch.material.name = 'laser_beams_coreMat';
+        this.laserCoreBatch = coreBatch;
+        this._laserCoreColorBuf = new BABYLON.Color3(1, 1, 1);
+
+        const flareTex = this._ensureLaserFlareTexture();
+        const flareMat = this.materialFactory.createStandardMaterial('laserApertureFlareMat', {
+            mutable: true,
+            diffuseColor: [0, 0, 0],
+            specularColor: [0, 0, 0],
+            emissiveColor: [0, 0, 0],
+            emissiveTexture: flareTex,
+            opacityTexture: flareTex,
+            disableLighting: true
+        });
+        flareMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        flareMat.backFaceCulling = false;
+        flareMat.disableDepthWrite = true;
+        flareMat.fogEnabled = false;
+
+        const flareSource = BABYLON.MeshBuilder.CreatePlane('laserApertureFlare0', {
+            size: gashouder ? 1.1 : 0.8
+        }, this.scene);
+        flareSource.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
+        flareSource.isPickable = false;
+        flareSource.renderingGroupId = 1;
+        flareSource.material = flareMat;
+        if (this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(flareSource);
+
+        const flares = [];
+        for (let i = 0; i < this.lasers.length; i++) {
+            const flare = i === 0 ? flareSource : flareSource.createInstance(`laserApertureFlare${i}`);
+            flare.position.copyFrom(this.lasers[i].originPos);
+            flare.position.y -= 0.02;
+            flare.isPickable = false;
+            flare.renderingGroupId = 1;
+            flare.setEnabled(false);
+            if (i > 0 && this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(flare);
+            flares.push(flare);
+        }
+        this._laserFlares = flares;
+        this._laserFlareMat = flareMat;
+        this._laserFlareColorBuf = new BABYLON.Color3(0, 0, 0);
+    }
+
+    _laserCanopyMounts() {
+        const gashouder = Boolean(this.gashouderLighting);
+        if (gashouder) {
+            const stage = this.venueConfig?.stage || window.GASHOUDER_VENUE?.stage
+                || { height: 1.8, z: -19.5, depth: 9 };
+            const deckY = stage.height + 0.025;
+            const totemZ = stage.z - stage.depth / 2 + 0.65;
+            const xs = [-7.8, -3.9, 0, 3.9, 7.8];
+            const heights = [2.05, 2.2, 2.38, 2.2, 2.05];
+            return xs.map((x, i) => ({
+                x,
+                deckY,
+                z: totemZ,
+                totemH: heights[i],
+                housingY: deckY + heights[i] + 0.14,
+                apertureY: deckY + heights[i] + 0.14,
+                apertureZ: totemZ + 0.21
+            }));
+        }
+        const deckY = 0.52;
+        const totemZ = -19.65;
+        const xs = [-2.75, -1.9, 0, 1.9, 2.75];
+        const heights = [2.1, 2.24, 2.42, 2.24, 2.1];
+        return xs.map((x, i) => ({
+            x,
+            deckY,
+            z: totemZ,
+            totemH: heights[i],
+            housingY: deckY + heights[i] + 0.14,
+            apertureY: deckY + heights[i] + 0.14,
+            apertureZ: totemZ + 0.21
+        }));
+    }
+
+    _gashouderLaserSheetMounts() {
+        const mounts = this._laserCanopyMounts();
+        return [mounts[0], mounts[mounts.length - 1]].map(m => {
+            const x = m.x + Math.sign(m.x) * 0.56;
+            return {
+                x,
+                y: m.deckY + m.totemH + 0.20,
+                z: m.z + 0.40,
+                yaw: Math.atan2(-x, -(m.z + 0.40))
+            };
+        });
+    }
+
+    _ensureLaserCanopyStageHardware() {
+        if (this._laserCanopyStageHardware || !this.scene) return null;
+        if ((this.venueId === 'gashouder' || this.gashouderLighting) && !this.scene.getMeshByName('gashouderMainStage') &&
+            this.gashouderPreset === 'architectural') return null;
+        const mounts = this._laserCanopyMounts();
+        const metalParts = [];
+        const trussParts = [];
+        const housingParts = [];
+        const emitterMat = this.materialFactory.createStandardMaterial('stageCanopyLaserLensMat', {
+            mutable: true,
+            diffuseColor: [0.02, 0.03, 0.02],
+            specularColor: [0.2, 0.25, 0.2],
+            emissiveColor: [0, 0, 0],
+            disableLighting: true
+        });
+        const emitters = [];
+
+        mounts.forEach((m, i) => {
+            // Heavy steel base plate bolted onto the stage deck
+            const basePlate = BABYLON.MeshBuilder.CreateBox(`stageLaserBase_${i}`, {
+                width: 0.52, height: 0.028, depth: 0.52
+            }, this.scene);
+            basePlate.position.set(m.x, m.deckY + 0.014, m.z);
+            metalParts.push(basePlate);
+
+            // Vertical dual-upright box-truss totem column (4 corner chords + top cap plate)
+            const colHalf = 0.11;
+            for (const cx of [-colHalf, colHalf]) {
+                for (const cz of [-colHalf, colHalf]) {
+                    const chord = BABYLON.MeshBuilder.CreateCylinder(`stageLaserChord_${i}_${cx}_${cz}`, {
+                        diameter: 0.036, height: m.totemH, tessellation: 8
+                    }, this.scene);
+                    chord.position.set(m.x + cx, m.deckY + 0.028 + m.totemH / 2, m.z + cz);
+                    trussParts.push(chord);
+                }
+            }
+            const rungCount = Math.max(3, Math.round(m.totemH / 0.48));
+            for (let r = 1; r <= rungCount; r++) {
+                const ry = m.deckY + 0.028 + (m.totemH * r) / (rungCount + 0.4);
+                for (const cz of [-colHalf, colHalf]) {
+                    const hRung = BABYLON.MeshBuilder.CreateBox(`stageLaserRungX_${i}_${r}_${cz}`, {
+                        width: colHalf * 2, height: 0.022, depth: 0.022
+                    }, this.scene);
+                    hRung.position.set(m.x, ry, m.z + cz);
+                    trussParts.push(hRung);
+                }
+                for (const cx of [-colHalf, colHalf]) {
+                    const dRung = BABYLON.MeshBuilder.CreateBox(`stageLaserRungZ_${i}_${r}_${cx}`, {
+                        width: 0.022, height: 0.022, depth: colHalf * 2
+                    }, this.scene);
+                    dRung.position.set(m.x + cx, ry, m.z);
+                    trussParts.push(dRung);
+                }
+            }
+
+            const topPlate = BABYLON.MeshBuilder.CreateBox(`stageLaserTopPlate_${i}`, {
+                width: 0.34, height: 0.024, depth: 0.34
+            }, this.scene);
+            topPlate.position.set(m.x, m.deckY + 0.028 + m.totemH + 0.012, m.z);
+            metalParts.push(topPlate);
+
+            if (this.venueId === 'gashouder' && (i === 0 || i === mounts.length - 1)) {
+                const side = Math.sign(m.x);
+                const bracket = BABYLON.MeshBuilder.CreateBox(`stageSheetBracket_${i}`, {
+                    width: 1, height: 0.028, depth: 0.20
+                }, this.scene);
+                bracket.position.set(m.x + side * 0.4, m.deckY + m.totemH + 0.014, m.z + 0.10);
+                metalParts.push(bracket);
+                const rail = BABYLON.MeshBuilder.CreateBox(`stageSheetRail_${i}`, {
+                    width: 0.16, height: 0.028, depth: 0.55
+                }, this.scene);
+                rail.position.set(m.x + side * 0.56, m.deckY + m.totemH + 0.014, m.z + 0.275);
+                metalParts.push(rail);
+                const pad = BABYLON.MeshBuilder.CreateBox(`stageSheetPad_${i}`, {
+                    width: 0.28, height: 0.07, depth: 0.25
+                }, this.scene);
+                pad.position.set(m.x + side * 0.56, m.deckY + m.totemH + 0.063, m.z + 0.40);
+                metalParts.push(pad);
+            }
+
+            // U-yoke bracket straddling the laser projector housing
+            for (const sx of [-0.19, 0.19]) {
+                const arm = BABYLON.MeshBuilder.CreateBox(`stageLaserYoke_${i}_${sx}`, {
+                    width: 0.026, height: 0.20, depth: 0.06
+                }, this.scene);
+                arm.position.set(m.x + sx, m.housingY - 0.02, m.z);
+                metalParts.push(arm);
+            }
+
+            // Matte-black show-laser projector body + front optical aperture bezel aimed out over the crowd (+Z)
+            const body = BABYLON.MeshBuilder.CreateBox(`stageLaserBody_${i}`, {
+                width: 0.34, height: 0.20, depth: 0.38
+            }, this.scene);
+            body.position.set(m.x, m.housingY, m.z);
+            housingParts.push(body);
+
+            const hood = BABYLON.MeshBuilder.CreateBox(`stageLaserHood_${i}`, {
+                width: 0.22, height: 0.11, depth: 0.05
+            }, this.scene);
+            hood.position.set(m.x, m.housingY, m.z + 0.205);
+            housingParts.push(hood);
+
+            // Recessed galvo scanner glass window on the front (+Z) face
+            const lens = i === 0
+                ? BABYLON.MeshBuilder.CreatePlane('stageLaserWindow0', { width: 0.16, height: 0.068 }, this.scene)
+                : emitters[0].createInstance(`stageLaserWindow${i}`);
+            lens.position.set(m.x, m.apertureY, m.apertureZ + 0.022);
+            lens.rotation.y = Math.PI; // Plane front normal faces +Z toward the dance floor
+            lens.isPickable = false;
+            if (i === 0) {
+                lens.material = emitterMat;
+                lens.backFaceCulling = false;
+            }
+            lens.computeWorldMatrix(true);
+            lens.freezeWorldMatrix();
+            lens.doNotSyncBoundingInfo = true;
+            emitters.push(lens);
+        });
+
+        const trussMat = this.materialFactory.getPreset('steelGirder');
+        const housingMat = this.materialFactory.createPBRMaterial('stageCanopyHousingMat', {
+            baseColor: [0.045, 0.048, 0.055],
+            metallic: 0.78,
+            roughness: 0.34
+        }, true);
+        if (this.venueId !== 'gashouder') metalParts.push(...trussParts);
+        const totemsMesh = BABYLON.Mesh.MergeMeshes(metalParts, true, true, undefined, false, false);
+        if (totemsMesh) {
+            totemsMesh.name = 'stageLaserTotems';
+            totemsMesh.material = trussMat;
+            totemsMesh.isPickable = false;
+            totemsMesh.checkCollisions = false;
+            totemsMesh.freezeWorldMatrix();
+            totemsMesh.doNotSyncBoundingInfo = true;
+        }
+        const fallbackTrusses = this.venueId === 'gashouder'
+            ? BABYLON.Mesh.MergeMeshes(trussParts, true, true, undefined, false, false)
+            : null;
+        if (fallbackTrusses) {
+            fallbackTrusses.name = 'stageLaserFallbackTrusses';
+            fallbackTrusses.material = trussMat;
+            fallbackTrusses.isPickable = false;
+            fallbackTrusses.checkCollisions = false;
+            fallbackTrusses.freezeWorldMatrix();
+        }
+        const housingsMesh = BABYLON.Mesh.MergeMeshes(housingParts, true, true, undefined, false, false);
+        if (housingsMesh) {
+            housingsMesh.name = 'stageLaserHousings';
+            housingsMesh.material = housingMat;
+            housingsMesh.isPickable = false;
+            housingsMesh.checkCollisions = false;
+            housingsMesh.freezeWorldMatrix();
+            housingsMesh.doNotSyncBoundingInfo = true;
+        }
+
+        this._laserCanopyStageHardware = {
+            mounts,
+            totemsMesh,
+            fallbackTrusses,
+            housingsMesh,
+            emitters,
+            emitterMat,
+            lensColorBuf: new BABYLON.Color3(0, 0, 0)
+        };
+        if (this.venueId === 'gashouder' && this.modelLoader?.loadAssetContainer) {
+            const loading = this._loadLaserCanopyTrusses(this._laserCanopyStageHardware);
+            this.modelLoadPromise = Promise.all([this.modelLoadPromise, loading]);
+        }
+        return this._laserCanopyStageHardware;
+    }
+
+    async _loadLaserCanopyTrusses(hw) {
+        let container;
+        const instances = [];
+        try {
+            container = await this.modelLoader.loadAssetContainer('./js/models/stage-truss/stage-truss.glb');
+            if (this._disposed || this._laserCanopyStageHardware !== hw) {
+                container.dispose();
+                return;
+            }
+            const meshes = container.meshes.filter(mesh => mesh.getTotalVertices?.() > 0);
+            if (meshes.length !== 1) throw new Error('The stage truss must contain one visible mesh.');
+            const source = meshes[0];
+            const bounds = source.getBoundingInfo().boundingBox;
+            const length = bounds.maximum.x - bounds.minimum.x;
+            if (!(length > 0)) throw new Error('The stage truss has invalid bounds.');
+            container.addAllToScene();
+            source.parent = null;
+            source.rotationQuaternion = null;
+            source.rotation.set(0, 0, Math.PI / 2);
+            source.isPickable = false;
+            source.checkCollisions = false;
+            if (source.material) {
+                source.material.maxSimultaneousLights = this.maxLights;
+                source.material.alpha = 1;
+                source.material.transparencyMode = 0;
+                source.material.needAlphaBlending = () => false;
+                source.material.disableDepthWrite = false;
+            }
+            for (let i = 0; i < hw.mounts.length; i++) {
+                const m = hw.mounts[i];
+                const mesh = i === 0 ? source : source.createInstance(`stageLaserTruss${i}`);
+                mesh.name = `stageLaserTruss${i}`;
+                mesh.rotation.set(0, 0, Math.PI / 2);
+                mesh.scaling.set(m.totemH / length, 1, 1);
+                mesh.position.set(m.x + (bounds.minimum.y + bounds.maximum.y) / 2,
+                    m.deckY + 0.028 - bounds.minimum.x * m.totemH / length, m.z);
+                mesh.isPickable = false;
+                mesh.checkCollisions = false;
+                mesh.computeWorldMatrix(true);
+                mesh.freezeWorldMatrix();
+                instances.push(mesh);
+            }
+            this._restoreLightBudgets?.();
+            this._applyAnisotropicFiltering?.();
+            hw.trussContainer = container;
+            hw.trussInstances = instances;
+            hw.fallbackTrusses?.setEnabled(false);
+        } catch (error) {
+            for (const mesh of instances.slice(1)) mesh.dispose();
+            container?.dispose();
+            if (!this._disposed && this._laserCanopyStageHardware === hw) {
+                log.warn('Stage laser truss model unavailable:', error);
+                this.showToast?.('Stage truss model could not load; using the original stands.');
+            }
+        }
+    }
+
+    _configureCanopyBeamGPU(batch, smokeTex, isCore = false) {
+        const engine = this.scene.getEngine();
+        if (!(engine.webGLVersion >= 2) || !engine.getCaps().instancedArrays || !BABYLON.MaterialPluginBase) return;
+        try {
+            const count = batch.count, segments = batch.segments;
+            const data = new BABYLON.VertexData();
+            data.positions = []; data.normals = []; data.uvs = []; data.colors = []; data.indices = [];
+            for (let segment = 0; segment < segments; segment++) {
+                const v = segment * 4, t0 = segment / segments, t1 = (segment + 1) / segments;
+                data.positions.push(-1, t0, 0, 1, t0, 0, 1, t1, 0, -1, t1, 0);
+                data.normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+                data.uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
+                data.colors.push(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+                data.indices.push(v, v + 1, v + 2, v, v + 2, v + 3);
+            }
+            data.applyToMesh(batch.mesh);
+            const matrices = new Float32Array(count * 16);
+            for (let i = 0; i < count; i++) matrices[i * 16] = matrices[i * 16 + 5] = matrices[i * 16 + 10] = matrices[i * 16 + 15] = 1;
+            const gpu = batch.gpu = {
+                origins: new Float32Array(count * 4),
+                directions: new Float32Array(count * 4),
+                base: 0,
+                pixelAngle: 0,
+                smokeClock: 0,
+                smokeContrast: 0,
+                smokeFloor: 1,
+                apertureBloom: 0,
+                error: null
+            };
+            batch.mesh.thinInstanceSetBuffer('matrix', matrices, 16, true);
+            batch.mesh.thinInstanceSetBuffer('gashouderLaserOrigin', gpu.origins, 4, false);
+            batch.mesh.thinInstanceSetBuffer('gashouderLaserDirection', gpu.directions, 4, false);
+            batch.mesh.thinInstanceCount = count;
+            const plumeBoost = isCore ? '0.55' : '1.15';
+            const knotGain = isCore ? '1.35' : '2.35';
+            const useTex = Boolean(smokeTex);
+            new class extends BABYLON.MaterialPluginBase {
+                constructor() {
+                    super(batch.material, isCore ? 'GashouderCanopyCoreRibbon' : 'GashouderCanopyRibbon', 215, undefined, true, true);
+                    this.doNotSerialize = true;
+                }
+                getAttributes(attributes) {
+                    attributes.push('gashouderLaserOrigin', 'gashouderLaserDirection');
+                }
+                getSamplers(samplers) {
+                    if (useTex) samplers.push('canopySmokeSampler');
+                }
+                getUniforms() {
+                    return { externalUniforms: ['gashouderLaserView', 'gashouderLaserLevel', 'gashouderCanopySmoke'] };
+                }
+                bindForSubMesh(_buffer, scene, _engine, subMesh) {
+                    const camera = scene._forcedViewPosition || scene._mirroredCameraPosition ||
+                        scene.activeCamera?.globalPosition || scene.activeCamera?.position;
+                    subMesh.effect.setFloat4('gashouderLaserView', camera?.x || 0, camera?.y || 0, camera?.z || 0, gpu.pixelAngle);
+                    subMesh.effect.setFloat2('gashouderLaserLevel', gpu.base, camera ? 1 : 0);
+                    subMesh.effect.setFloat4('gashouderCanopySmoke',
+                        gpu.smokeClock, gpu.smokeContrast, gpu.smokeFloor, gpu.apertureBloom);
+                    if (useTex) subMesh.effect.setTexture('canopySmokeSampler', smokeTex);
+                }
+                getCustomCode(shaderType) {
+                    if (shaderType === 'vertex') {
+                        return {
+                            CUSTOM_VERTEX_DEFINITIONS: `
+                                attribute vec4 gashouderLaserOrigin;
+                                attribute vec4 gashouderLaserDirection;
+                                uniform vec4 gashouderLaserView;
+                                uniform vec2 gashouderLaserLevel;
+                                varying vec3 vCanopyWorldPos;
+                                varying float vCanopyAlong;
+                                float gashouderLaserAlpha;
+                            `,
+                            CUSTOM_VERTEX_UPDATE_POSITION: `
+                                vec3 laserDir = gashouderLaserDirection.xyz;
+                                float laserLength = gashouderLaserOrigin.w * position.y;
+                                vec3 laserPoint = gashouderLaserOrigin.xyz + laserDir * laserLength;
+                                float laserCore = (0.004 + 0.0015 * laserLength) * 8.0;
+                                float laserWidth = laserCore;
+                                float plumeMed = clamp(gashouderLaserDirection.w, 0.0, 2.5);
+                                float mediumScatter = (1.0 + plumeMed * ${plumeBoost}) *
+                                    exp(-plumeMed * 0.16 * position.y - 0.0095 * laserLength);
+                                float laserAlpha = gashouderLaserLevel.x * mediumScatter;
+                                vec3 laserSide = vec3(laserDir.z, 0.0, -laserDir.x);
+                                if (gashouderLaserLevel.y > 0.5) {
+                                    vec3 ray = laserPoint - gashouderLaserView.xyz;
+                                    float distanceToEye = max(0.05, length(ray));
+                                    laserWidth = max(laserCore, distanceToEye * gashouderLaserView.w * 7.0);
+                                    laserAlpha *= sqrt(max(0.12, laserCore / laserWidth));
+                                    float cosine = -dot(laserDir, ray) / distanceToEye;
+                                    // Anisotropic Mie aerosol forward scatter (g = 0.60)
+                                    float denominator = 1.36 - 1.20 * cosine;
+                                    float phase = (1.36 * sqrt(1.36)) / (denominator * sqrt(denominator));
+                                    laserAlpha *= clamp(0.36 + 0.64 * phase, 0.50, 2.95);
+                                    laserSide = cross(laserDir, ray);
+                                }
+                                float sideLength = length(laserSide);
+                                laserSide = sideLength < 0.000001 ? vec3(1.0, 0.0, 0.0) : laserSide / sideLength;
+                                positionUpdated = laserPoint + laserSide * (position.x * laserWidth * 0.5);
+                                vCanopyWorldPos = laserPoint;
+                                vCanopyAlong = laserLength;
+                                gashouderLaserAlpha = min(1.0, laserAlpha);
+                            `,
+                            CUSTOM_VERTEX_MAIN_END: 'vColor = vec4(1.0, 1.0, 1.0, gashouderLaserAlpha);'
+                        };
+                    }
+                    if (shaderType === 'fragment') {
+                        return {
+                            CUSTOM_FRAGMENT_DEFINITIONS: `
+                                uniform vec4 gashouderCanopySmoke;
+                                ${useTex ? 'uniform sampler2D canopySmokeSampler;' : ''}
+                                varying vec3 vCanopyWorldPos;
+                                varying float vCanopyAlong;
+                            `,
+                            CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR: useTex ? `
+                                float st = gashouderCanopySmoke.x;
+                                // Two counter-advected 3D world-space slices of 4-octave fractal club smoke (13m billows + 3.8m curling wisps)
+                                vec2 uvMacro = vCanopyWorldPos.xz * vec2(0.072, 0.064)
+                                             + vec2(vCanopyWorldPos.y * 0.035 + st * 0.024, -st * 0.042);
+                                vec2 uvWisp = vec2(vCanopyWorldPos.x * 0.23 - vCanopyWorldPos.y * 0.19,
+                                                   vCanopyWorldPos.z * 0.21 + vCanopyWorldPos.y * 0.15)
+                                            + vec2(-st * 0.048, -st * 0.076);
+                                float nMacro = texture2D(canopySmokeSampler, uvMacro).r;
+                                float nWisp = texture2D(canopySmokeSampler, uvWisp).r;
+                                float cloud = clamp(nMacro * 0.60 + nWisp * 0.56, 0.0, 1.35);
+                                float wisp = smoothstep(0.14, 0.88, cloud);
+                                float knot = wisp * (0.28 + ${knotGain} * wisp * (0.38 + 0.62 * nWisp));
+                                float aperturePlume = 1.0 + gashouderCanopySmoke.w * exp(-vCanopyAlong * 0.30) * (0.45 + 0.95 * wisp);
+                                float smokeScatter = mix(1.0, gashouderCanopySmoke.z + knot, gashouderCanopySmoke.y) * aperturePlume;
+                                color.rgb *= smokeScatter;
+                            ` : `
+                                float st = gashouderCanopySmoke.x;
+                                vec3 sp = vCanopyWorldPos * vec3(0.42, 0.52, 0.38) + vec3(st * 0.22, -st * 0.34, -st * 0.44);
+                                sp += 0.62 * sin(sp.yzx * 1.55 + vec3(-st * 0.27, st * 0.21, st * 0.33));
+                                float f1 = 0.5 + 0.5 * sin(sp.x * 1.7 + sin(sp.z * 1.4 + sp.y * 1.6));
+                                vec3 sp2 = sp * 2.6 + vec3(-st * 0.38, -st * 0.52, st * 0.31);
+                                float f2 = 0.5 + 0.5 * sin(sp2.z * 1.7 + cos(sp2.x * 1.9 - sp2.y * 1.5));
+                                float wisp = smoothstep(0.20, 0.85, f1 * 0.56 + f2 * 0.44);
+                                float knot = wisp * (0.28 + ${knotGain} * wisp);
+                                float aperturePlume = 1.0 + gashouderCanopySmoke.w * exp(-vCanopyAlong * 0.30) * (0.45 + 0.90 * wisp);
+                                color.rgb *= mix(1.0, gashouderCanopySmoke.z + knot, gashouderCanopySmoke.y) * aperturePlume;
+                            `
+                        };
+                    }
+                    return null;
+                }
+            }();
+            batch.material.onError = (_effect, errors) => { gpu.error = new Error(errors); };
+        } catch (error) {
+            this._restoreLaserBeamCPU(batch, error);
+        }
+    }
+
+    _createCanopyBeamBatch(name, count, segments, profileTex, smokeTex, isCore = false) {
+        const mesh = new BABYLON.Mesh(name, this.scene);
+        const quadCount = count * segments;
+        const positions = new Float32Array(quadCount * 12);
+        const colors = new Float32Array(quadCount * 16);
+        const normals = new Float32Array(quadCount * 12);
+        const uvs = new Float32Array(quadCount * 8);
+        const indices = new Uint16Array(quadCount * 6);
+        for (let i = 0; i < quadCount; i++) {
+            uvs.set([0, 0, 1, 0, 1, 1, 0, 1], i * 8);
+            for (let k = 0; k < 4; k++) {
+                normals[(i * 4 + k) * 3 + 1] = 1;
+                colors.set([1, 1, 1, 0], (i * 4 + k) * 4);
+            }
+            const v = i * 4;
+            indices.set([v, v + 1, v + 2, v, v + 2, v + 3], i * 6);
+        }
+        const data = new BABYLON.VertexData();
+        data.positions = positions;
+        data.normals = normals;
+        data.uvs = uvs;
+        data.colors = colors;
+        data.indices = indices;
+        data.applyToMesh(mesh, true);
+        mesh.hasVertexAlpha = true;
+        mesh.isPickable = false;
+        mesh.alwaysSelectAsActiveMesh = true;
+        mesh.renderingGroupId = 2;
+        mesh.setEnabled(false);
+
+        const mat = new BABYLON.StandardMaterial(`${name}Mat`, this.scene);
+        mat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        mat.specularColor = new BABYLON.Color3(0, 0, 0);
+        mat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+        mat.opacityTexture = profileTex;
+        mat.disableLighting = true;
+        mat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        mat.backFaceCulling = false;
+        mat.disableDepthWrite = true;
+        mat.fogEnabled = false;
+        mesh.material = mat;
+        if (this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(mesh);
+
+        const batch = {
+            count,
+            segments,
+            isCanopy: true,
+            isCore,
+            mesh,
+            material: mat,
+            positions,
+            colors,
+            cpuGeometry: data,
+            hit: { t: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0 }
+        };
+        if (this._configureCanopyBeamGPU) this._configureCanopyBeamGPU(batch, smokeTex, isCore);
+        return batch;
+    }
+
+    _createCanopyVeilMesh(name, bankCount, beamsPerBank, rings, noiseTex) {
+        const mesh = new BABYLON.Mesh(name, this.scene);
+        const vertsPerBank = beamsPerBank * rings;
+        const totalVerts = bankCount * vertsPerBank;
+        const quadsPerBank = (beamsPerBank - 1) * (rings - 1);
+        const positions = new Float32Array(totalVerts * 3);
+        const normals = new Float32Array(totalVerts * 3);
+        const uvs = new Float32Array(totalVerts * 2);
+        const colors = new Float32Array(totalVerts * 4);
+        const indices = new Uint16Array(bankCount * quadsPerBank * 6);
+        const ringFracs = [0.0, 0.045, 0.12, 0.24, 0.42, 0.68, 1.0];
+
+        let idxOut = 0;
+        for (let b = 0; b < bankCount; b++) {
+            const vBase = b * vertsPerBank;
+            for (let r = 0; r < rings; r++) {
+                const rf = ringFracs[r] ?? (r / (rings - 1));
+                for (let k = 0; k < beamsPerBank; k++) {
+                    const u = beamsPerBank > 1 ? k / (beamsPerBank - 1) : 0.5;
+                    const vi = vBase + r * beamsPerBank + k;
+                    normals[vi * 3 + 1] = 1;
+                    // Offset UV phase slightly per bank so neighbouring fans don't mirror identical smoke wisps
+                    uvs[vi * 2] = u + b * 0.37;
+                    uvs[vi * 2 + 1] = rf;
+                    colors[vi * 4] = 1;
+                    colors[vi * 4 + 1] = 1;
+                    colors[vi * 4 + 2] = 1;
+                    colors[vi * 4 + 3] = 0;
+                }
+            }
+            for (let r = 0; r < rings - 1; r++) {
+                for (let k = 0; k < beamsPerBank - 1; k++) {
+                    const a = vBase + r * beamsPerBank + k;
+                    const b1 = a + 1;
+                    const c = a + beamsPerBank;
+                    const d = c + 1;
+                    indices[idxOut++] = a;
+                    indices[idxOut++] = c;
+                    indices[idxOut++] = d;
+                    indices[idxOut++] = a;
+                    indices[idxOut++] = d;
+                    indices[idxOut++] = b1;
+                }
+            }
+        }
+
+        const vd = new BABYLON.VertexData();
+        vd.positions = positions;
+        vd.normals = normals;
+        vd.uvs = uvs;
+        vd.colors = colors;
+        vd.indices = indices;
+        vd.applyToMesh(mesh, true);
+        mesh.hasVertexAlpha = true;
+        mesh.isPickable = false;
+        mesh.alwaysSelectAsActiveMesh = true;
+        mesh.renderingGroupId = 1;
+        mesh.setEnabled(false);
+
+        const mat = new BABYLON.StandardMaterial(`${name}Mat`, this.scene);
+        mat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        mat.specularColor = new BABYLON.Color3(0, 0, 0);
+        mat.emissiveColor = new BABYLON.Color3(0, 1, 0);
+        mat.opacityTexture = noiseTex;
+        mat.disableLighting = true;
+        mat.alpha = 0;
+        mat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        mat.backFaceCulling = false;
+        mat.disableDepthWrite = true;
+        mat.fogEnabled = false;
+        // Grazing-angle volumetric Fresnel: visible smoky veil from the floor, blazing along folded wave ridges & tunnel tangents
+        mat.emissiveFresnelParameters = new BABYLON.FresnelParameters();
+        mat.emissiveFresnelParameters.leftColor = new BABYLON.Color3(1, 1, 1);
+        mat.emissiveFresnelParameters.rightColor = new BABYLON.Color3(0.52, 0.52, 0.52);
+        mat.emissiveFresnelParameters.bias = 0;
+        mat.emissiveFresnelParameters.power = 1.2;
+        mesh.material = mat;
+        if (this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(mesh);
+
+        return { mesh, material: mat, positions, normals, colors, rings, ringFracs, vertsPerBank };
+    }
+
+    _createLaserCanopy() {
+        if (this._laserCanopy) return this._laserCanopy;
+        const gashouder = Boolean(this.gashouderLighting);
+        const hardware = this._ensureLaserCanopyStageHardware();
+        const mounts = hardware ? hardware.mounts : this._laserCanopyMounts();
+        const beamsPerBank = 11;
+        const priBankCount = Math.ceil(mounts.length / 2);
+        const altBankCount = mounts.length - priBankCount;
+        const innerTotal = priBankCount * beamsPerBank;
+        const outerTotal = altBankCount * beamsPerBank;
+
+        // Shared transverse Gaussian + forward-scatter profile across all three canopy ribbon batches
+        let profileTex;
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+            const raw = new Uint8Array(64 * 4 * 4);
+            for (let y = 0; y < 4; y++) {
+                for (let x = 0; x < 64; x++) {
+                    const s = 2 * ((x + 0.5) / 64) - 1;
+                    const a = Math.min(1, Math.exp(-(s / 0.11) * (s / 0.11)) + 0.24 * Math.exp(-(s / 0.48) * (s / 0.48)));
+                    const o = (y * 64 + x) * 4;
+                    raw[o] = raw[o + 1] = raw[o + 2] = 255;
+                    raw[o + 3] = Math.round(255 * a);
+                }
+            }
+            profileTex = new BABYLON.RawTexture(raw, 64, 4, BABYLON.Constants.TEXTUREFORMAT_RGBA, this.scene, false, false);
+            profileTex.name = 'laserCanopyBeamProfile';
+        } else {
+            profileTex = new BABYLON.DynamicTexture('laserCanopyBeamProfile', { width: 64, height: 4 }, this.scene, false);
+            const pCtx = profileTex.getContext();
+            const pImg = pCtx.createImageData(64, 4);
+            for (let y = 0; y < 4; y++) {
+                for (let x = 0; x < 64; x++) {
+                    const s = 2 * ((x + 0.5) / 64) - 1;
+                    const a = Math.min(1, Math.exp(-(s / 0.11) * (s / 0.11)) + 0.24 * Math.exp(-(s / 0.48) * (s / 0.48)));
+                    const o = (y * 64 + x) * 4;
+                    pImg.data[o] = pImg.data[o + 1] = pImg.data[o + 2] = 255;
+                    pImg.data[o + 3] = Math.round(255 * a);
+                }
+            }
+            pCtx.putImageData(pImg, 0, 0);
+            profileTex.update();
+        }
+        profileTex.hasAlpha = true;
+        profileTex.wrapU = BABYLON.Texture.CLAMP_ADDRESSMODE;
+        profileTex.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
+
+        // Shared 4-octave periodic fractal smoke field sampled by both the 55 beams (3D world-space) and the ruled fan veil
+        const noiseSize = this.tierSettings?.laserSheetNoiseSize || 128;
+        const veilNoiseTex = typeof this._createLaserSheetNoiseTexture === 'function'
+            ? this._createLaserSheetNoiseTexture('laserCanopyVeilNoise', noiseSize, 3, 6, 73)
+            : null;
+
+        const segs = gashouder ? 4 : 5;
+        // Primary banks (outer wings + centre: 0, 2, 4 -> 33 beams)
+        const batch = this._createCanopyBeamBatch('laserCanopy_beams', innerTotal, segs, profileTex, veilNoiseTex, false);
+        batch.material.name = 'laserCanopyMat';
+
+        // Secondary harmony banks (flanking pairs: 1, 3 -> 22 beams)
+        const altBatch = this._createCanopyBeamBatch('laserCanopyAlt_beams', outerTotal, segs, profileTex, veilNoiseTex, false);
+        altBatch.material.name = 'laserCanopyAltMat';
+
+        // Coherent white-hot inner core shared across all 55 beams
+        const coreBatch = this._createCanopyBeamBatch('laserCanopy_core', innerTotal + outerTotal, segs, profileTex, veilNoiseTex, true);
+        coreBatch.material.name = 'laserCanopyCoreMat';
+
+        const veil = veilNoiseTex ? this._createCanopyVeilMesh('laserCanopy_veil', priBankCount, beamsPerBank, 7, veilNoiseTex) : null;
+        const altVeil = veilNoiseTex && altBankCount > 0
+            ? this._createCanopyVeilMesh('laserCanopyAlt_veil', altBankCount, beamsPerBank, 7, veilNoiseTex)
+            : null;
+
+        const flareTex = this._ensureLaserFlareTexture();
+        const makeFlareMat = name => {
+            const mat = this.materialFactory.createStandardMaterial(name, {
+                mutable: true,
+                diffuseColor: [0, 0, 0],
+                specularColor: [0, 0, 0],
+                emissiveColor: [0.55, 1.0, 0.68],
+                emissiveTexture: flareTex,
+                opacityTexture: flareTex,
+                disableLighting: true
+            });
+            mat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+            mat.backFaceCulling = false;
+            mat.disableDepthWrite = true;
+            mat.fogEnabled = false;
+            return mat;
+        };
+        const flareMat = makeFlareMat('laserCanopyFlareMat');
+        const altFlareMat = makeFlareMat('laserCanopyAltFlareMat');
+
+        const makeFlareSource = (name, mat) => {
+            const src = BABYLON.MeshBuilder.CreatePlane(name, { size: gashouder ? 1.12 : 0.84 }, this.scene);
+            src.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
+            src.isPickable = false;
+            src.renderingGroupId = 1;
+            src.material = mat;
+            if (this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(src);
+            return src;
+        };
+        const flareSource = makeFlareSource('laserCanopyFlare', flareMat);
+        const altFlareSource = makeFlareSource('laserCanopyAltFlare', altFlareMat);
+
+        const banks = [];
+        const flares = [];
+        let priSlot = 0;
+        let altSlot = 0;
+        let coreSlot = 0;
+        let priFlareCount = 0;
+        let altFlareCount = 0;
+        let priBankIdx = 0;
+        let altBankIdx = 0;
+        for (let b = 0; b < mounts.length; b++) {
+            const m = mounts[b];
+            const isAlt = (b & 1) === 1;
+            const originPos = new BABYLON.Vector3(m.x, m.apertureY, m.apertureZ + 0.03);
+            const flare = isAlt
+                ? (altFlareCount++ === 0 ? altFlareSource : altFlareSource.createInstance(`laserCanopyAltFlare_${b}`))
+                : (priFlareCount++ === 0 ? flareSource : flareSource.createInstance(`laserCanopyFlare_${b}`));
+            flare.position.copyFrom(originPos);
+            flare.isPickable = false;
+            flare.renderingGroupId = 1;
+            flare.setEnabled(false);
+            if (flare.isAnInstance && this.glowLayer && this.glowLayer.addExcludedMesh) this.glowLayer.addExcludedMesh(flare);
+            flares.push(flare);
+            const beams = [];
+            for (let k = 0; k < beamsPerBank; k++) {
+                beams.push({
+                    slot: isAlt ? altSlot++ : priSlot++,
+                    coreSlot: coreSlot++,
+                    isAlt,
+                    beamIndex: k,
+                    bankIndex: b,
+                    mediumDensity: 0.25,
+                    length: 32,
+                    _yaw: null,
+                    _pitch: null,
+                    _gain: 1,
+                    _airDirX: 0,
+                    _airDirY: 0.02,
+                    _airDirZ: 1
+                });
+            }
+            banks.push({
+                index: b,
+                isAlt,
+                veilBankIndex: isAlt ? altBankIdx++ : priBankIdx++,
+                normX: mounts.length > 1 ? (b / (mounts.length - 1)) * 2 - 1 : 0,
+                originPos,
+                beams,
+                phase: b * 1.15
+            });
+        }
+
+        this._laserCanopy = {
+            banks,
+            beamsPerBank,
+            profileTex,
+            veilNoiseTex,
+            veil,
+            altVeil,
+            batch,
+            altBatch,
+            coreBatch,
+            flares,
+            flareMat,
+            altFlareMat,
+            haloColor: new BABYLON.Color3(0.10, 1.0, 0.34),
+            altHaloColor: new BABYLON.Color3(0.08, 0.85, 1.0),
+            coreColor: new BABYLON.Color3(0.76, 1.0, 0.84),
+            flareColor: new BABYLON.Color3(0.55, 1.0, 0.68),
+            altFlareColor: new BABYLON.Color3(0.45, 0.90, 1.0),
+            clock: 0,
+            smokeClock: 0,
+            activePattern: 0
+        };
+        return this._laserCanopy;
+    }
+
+    _disposeLaserCanopy() {
+        if (this.laserCoreBatch) {
+            const cTex = this.laserCoreBatch.material?.opacityTexture;
+            this.laserCoreBatch.mesh?.dispose?.();
+            this.laserCoreBatch.material?.dispose?.(false, false);
+            cTex?.dispose?.();
+            this.laserCoreBatch = null;
+        }
+        if (this._laserFlares) {
+            for (let i = this._laserFlares.length - 1; i >= 0; i--) this._laserFlares[i]?.dispose?.();
+            this._laserFlares = null;
+        }
+        this._laserFlareMat?.dispose?.(false, false);
+        this._laserFlareMat = null;
+
+        const hw = this._laserCanopyStageHardware;
+        if (hw) {
+            this._laserCanopyStageHardware = null;
+            for (let i = hw.emitters.length - 1; i >= 0; i--) hw.emitters[i]?.dispose?.();
+            hw.emitterMat?.dispose?.(false, false);
+            hw.totemsMesh?.dispose?.();
+            hw.fallbackTrusses?.dispose?.();
+            for (const mesh of hw.trussInstances?.slice(1) || []) mesh.dispose();
+            hw.trussContainer?.dispose();
+            hw.housingsMesh?.dispose?.();
+        }
+
+        const canopy = this._laserCanopy;
+        if (canopy) {
+            this._laserCanopy = null;
+            for (let i = canopy.flares.length - 1; i >= 0; i--) canopy.flares[i]?.dispose?.();
+            canopy.flareMat?.dispose?.(false, false);
+            canopy.altFlareMat?.dispose?.(false, false);
+            for (const v of [canopy.veil, canopy.altVeil]) {
+                if (!v) continue;
+                v.mesh?.dispose?.();
+                v.material?.dispose?.(false, false);
+            }
+            canopy.veilNoiseTex?.dispose?.();
+            for (const b of [canopy.batch, canopy.altBatch, canopy.coreBatch]) {
+                if (!b) continue;
+                b.mesh?.dispose?.();
+                b.material?.dispose?.(false, false);
+            }
+            canopy.profileTex?.dispose?.();
+        }
+        this._laserFlareTex?.dispose?.();
+        this._laserFlareTex = null;
+    }
+
+    static _attachSpotBeamClipPlugin(mat) {
+        return new class extends BABYLON.MaterialPluginBase {
+            constructor() {
+                super(mat, 'GashouderSpotBeamClip', 205, undefined, true, true);
+                this.doNotSerialize = true;
+            }
+            getAttributes(attributes) {
+                attributes.push('gashouderSpotClip');
+            }
+            getCustomCode(shaderType) {
+                if (shaderType === 'vertex') {
+                    return {
+                        CUSTOM_VERTEX_DEFINITIONS: `
+                            attribute vec4 gashouderSpotClip;
+                            varying vec4 vGashouderSpotClip;
+                        `,
+                        CUSTOM_VERTEX_MAIN_END: `
+                            vGashouderSpotClip = gashouderSpotClip;
+                        `
+                    };
+                }
+                if (shaderType === 'fragment') {
+                    return {
+                        CUSTOM_FRAGMENT_DEFINITIONS: `
+                            varying vec4 vGashouderSpotClip;
+                        `,
+                        CUSTOM_FRAGMENT_MAIN_BEGIN: `
+                            if (dot(vPositionW, vGashouderSpotClip.xyz) + vGashouderSpotClip.w > 0.0) discard;
+                        `
+                    };
+                }
+                return null;
+            }
+        }();
+    }
+
+    _attachLaserSheetSurface(material) {
+        if (!this.gashouderLighting || !material || material._laserSheetSurface) return;
+        const isPBR = material instanceof BABYLON.PBRBaseMaterial;
+        if (!isPBR && !(material instanceof BABYLON.StandardMaterial)) {
+            throw new Error(`Laser-sheet illumination does not support material ${material.name}.`);
+        }
+        const club = this;
+        const origins = ['sheetSurfaceOrigin0', 'sheetSurfaceOrigin1'];
+        const forwards = ['sheetSurfaceForward0', 'sheetSurfaceForward1'];
+        const normals = ['sheetSurfaceNormal0', 'sheetSurfaceNormal1'];
+        const rights = ['sheetSurfaceRight0', 'sheetSurfaceRight1'];
+        material._laserSheetSurface = new class extends BABYLON.MaterialPluginBase {
+            constructor() {
+                super(material, 'GashouderSheetSurface', 220, undefined, true, true);
+                this.doNotSerialize = true;
+            }
+            getUniforms() {
+                return { externalUniforms: [
+                    'sheetSurfaceOrigin0', 'sheetSurfaceForward0', 'sheetSurfaceNormal0', 'sheetSurfaceRight0',
+                    'sheetSurfaceOrigin1', 'sheetSurfaceForward1', 'sheetSurfaceNormal1', 'sheetSurfaceRight1',
+                    'sheetSurfaceColor'
+                ] };
+            }
+            bindForSubMesh(_buffer, _scene, _engine, subMesh) {
+                const effect = subMesh.effect;
+                const sheets = club._gatherAirSheets();
+                const count = club._airSheetCount || 0;
+                const master = Math.max(0, Math.min(1, club.masterIntensity ?? 1));
+                const brightness = Math.max(0, Math.min(club.photosensitiveSafeMode ? 1 : 3,
+                    Number.isFinite(club.laserSheetBrightness) ? club.laserSheetBrightness : 1));
+                for (let i = 0; i < 2; i++) {
+                    const s = i < count ? sheets[i] : null;
+                    effect.setFloat4(origins[i], s?.ox || 0, s?.oy || 0, s?.oz || 0, s ? 1 : 0);
+                    effect.setFloat4(forwards[i], s?.fx || 0, s?.fy || 0, s?.fz || 0, club._laserSheetLength || 64);
+                    effect.setFloat4(normals[i], s?.nx || 0, s?.ny || 0, s?.nz || 0, 0);
+                    effect.setFloat4(rights[i], s?.rx || 0, s?.ry || 0, s?.rz || 0, 0);
+                }
+                const color = count && master && brightness ? club._laserColor() : null;
+                effect.setFloat4('sheetSurfaceColor', color?.r || 0, color?.g || 0, color?.b || 0,
+                    master * brightness);
+            }
+            getCustomCode(shaderType) {
+                if (shaderType !== 'fragment') return null;
+                const lighting = `
+                    vec3 sheetSurfaceLight = sheetSurfaceColor.rgb * sheetSurfaceColor.a *
+                        (sheetSurfaceAt(sheetSurfaceOrigin0, sheetSurfaceForward0, sheetSurfaceNormal0, sheetSurfaceRight0) +
+                         sheetSurfaceAt(sheetSurfaceOrigin1, sheetSurfaceForward1, sheetSurfaceNormal1, sheetSurfaceRight1));
+                `;
+                return {
+                    CUSTOM_FRAGMENT_DEFINITIONS: `
+                        uniform vec4 sheetSurfaceOrigin0, sheetSurfaceForward0, sheetSurfaceNormal0, sheetSurfaceRight0;
+                        uniform vec4 sheetSurfaceOrigin1, sheetSurfaceForward1, sheetSurfaceNormal1, sheetSurfaceRight1;
+                        uniform vec4 sheetSurfaceColor;
+                        float sheetSurfaceAt(vec4 origin, vec4 forward, vec4 plane, vec4 right) {
+                            vec3 delta = vPositionW - origin.xyz;
+                            float along = dot(delta, forward.xyz);
+                            float across = abs(dot(delta, right.xyz));
+                            float distanceToPlane = abs(dot(delta, plane.xyz));
+                            if (origin.w < 0.5 || along < 0.3 || along > forward.w ||
+                                across > along * (11.0 / 24.0)) return 0.0;
+                            float band = 1.0 - smoothstep(0.012, 0.065, distanceToPlane);
+                            float attenuation = min(1.0, pow(3.5 / max(along, 1.5), 0.42)) * exp(-0.0085 * along);
+                            return band * attenuation;
+                        }
+                    `,
+                    ...(isPBR
+                        ? { CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: `${lighting} finalEmissive += sheetSurfaceLight * max(surfaceAlbedo, vec3(0.04)) * 2.0;` }
+                        : { CUSTOM_FRAGMENT_BEFORE_FOG: `${lighting} color.rgb += sheetSurfaceLight * baseColor.rgb * 2.0;` })
+                };
+            }
+        }();
+        this._laserSheetShadows?.attachCaster(material);
+    }
+
+    _createSpotRenderBatch(count, beamFloorDiameter) {
+        const scene = this.scene;
+        const makeBatch = (mesh, mat, groupId, withAlpha = true, extraClip = false) => {
+            mesh.material = mat;
+            mesh.isPickable = false;
+            mesh.alwaysSelectAsActiveMesh = true;
+            mesh.renderingGroupId = groupId;
+            mesh.useVertexColors = true;
+            mesh.hasVertexAlpha = withAlpha;
+            const matrices = new Float32Array(count * 16);
+            const colors = new Float32Array(count * 4);
+            mesh.thinInstanceSetBuffer('matrix', matrices, 16, false);
+            mesh.thinInstanceSetBuffer('color', colors, 4, false);
+            let clips = null;
+            if (extraClip) {
+                clips = new Float32Array(count * 4);
+                mesh.thinInstanceSetBuffer('gashouderSpotClip', clips, 4, false);
+            }
+            mesh.thinInstanceCount = 0;
+            mesh.setEnabled(false);
+            return { mesh, material: mat, matrices, colors, clips };
+        };
+
+        const lensMat = this.materialFactory.createStandardMaterial('spotlightLensBatchMat', {
+            mutable: true,
+            diffuseColor: [0, 0, 0],
+            specularColor: [0, 0, 0],
+            emissiveColor: [1, 1, 1],
+            disableLighting: true
+        });
+        lensMat.backFaceCulling = false;
+        const lensMesh = BABYLON.MeshBuilder.CreateCylinder('spotlightLensBatch', {
+            diameter: 0.34, height: 0.02, tessellation: 20
+        }, scene);
+        if (this.glowLayer) this.glowLayer.addIncludedOnlyMesh(lensMesh);
+
+        const beamMat = new BABYLON.StandardMaterial('spotBeamBatchMat', scene);
+        beamMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        beamMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        beamMat.emissiveColor = new BABYLON.Color3(1, 1, 1);
+        if (this._beamGradientTexture) beamMat.opacityTexture = this._beamGradientTexture;
+        beamMat.alpha = 1.0;
+        beamMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        beamMat.backFaceCulling = false;
+        beamMat.disableLighting = true;
+        beamMat.useAlphaFromDiffuseTexture = false;
+        beamMat.emissiveFresnelParameters = new BABYLON.FresnelParameters();
+        beamMat.emissiveFresnelParameters.leftColor = BABYLON.Color3.Black();
+        beamMat.emissiveFresnelParameters.rightColor = BABYLON.Color3.White();
+        beamMat.emissiveFresnelParameters.bias = 0;
+        beamMat.emissiveFresnelParameters.power = 2;
+        beamMat.disableDepthWrite = true;
+        beamMat.separateCullingPass = false;
+        beamMat.needDepthPrePass = false;
+        beamMat.zOffset = 0;
+        beamMat.fogEnabled = false;
+        VRClubEffects._attachSpotBeamClipPlugin(beamMat);
+        const beamMesh = BABYLON.MeshBuilder.CreateCylinder('spotBeamBatch', {
+            diameterTop: beamFloorDiameter, diameterBottom: 0.25, height: 1, tessellation: 12, cap: BABYLON.Mesh.NO_CAP
+        }, scene);
+
+        const prismMat = new BABYLON.StandardMaterial('spotPrismBatchMat', scene);
+        prismMat.diffuseColor = BABYLON.Color3.Black();
+        prismMat.specularColor = BABYLON.Color3.Black();
+        prismMat.emissiveColor = new BABYLON.Color3(1, 1, 1);
+        if (this._beamGradientTexture) prismMat.opacityTexture = this._beamGradientTexture;
+        prismMat.alpha = 1.0;
+        prismMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        prismMat.backFaceCulling = false;
+        prismMat.disableLighting = true;
+        prismMat.useAlphaFromDiffuseTexture = false;
+        prismMat.disableDepthWrite = true;
+        prismMat.separateCullingPass = false;
+        prismMat.needDepthPrePass = false;
+        prismMat.zOffset = 0;
+        VRClubEffects._attachSpotBeamClipPlugin(prismMat);
+        const prismMesh = new BABYLON.Mesh('spotPrismBatch', scene);
+        VRClubEffects._buildSpotPrismVertexData().applyToMesh(prismMesh);
+
+        this._spotRenderBatch = {
+            lens: makeBatch(lensMesh, lensMat, 2, false, false),
+            beam: makeBatch(beamMesh, beamMat, 1, true, true),
+            prism: makeBatch(prismMesh, prismMat, 1, true, true)
+        };
+    }
+
 
     createLaserSheet() {
         // === LASER SHEET EFFECT ===
-        // Two projectors hang from the rear truss, one each side. By default BOTH emit
+        // Two projectors, one each side. By default BOTH emit
         // a fan together (see configureLaserSheetVariant()); a look may select one.
         // Hyperrealistic implementation: Triangle fan geometry with smoke texture
         
         // 1. Create the projector housings. The left mesh keeps its historical name.
-        const createMount = (housingName, apertureName, x) => {
+        const createMount = (housingName, apertureName, position) => {
             const housing = BABYLON.MeshBuilder.CreateBox(housingName, {
                 width: 0.5, height: 0.2, depth: 0.4
             }, this.scene);
-            housing.position.set(x, 7.55, -16);
+            housing.position.set(position.x, position.y, position.z);
+            housing.rotation.y = position.yaw || 0;
             housing.material = this.materialFactory.getPreset('cdjBody'); // Dark metal
 
             // Aperture (glowing slit), dark while this projector is idle
@@ -493,9 +1684,13 @@ class VRClubEffects extends VRClubFixtures {
             aperture.material = apertureMat;
             return { housing, aperture };
         };
+        const mountPositions = this.gashouderLighting
+            ? this._gashouderLaserSheetMounts()
+            : [{ x: -6, y: 7.55, z: -16 }, { x: 6, y: 7.55, z: -16 }];
+        if (this.gashouderLighting) this.gashouderLighting.laserSheetPositions = mountPositions;
         this._laserSheetMounts = {
-            ceilingLeft: createMount('laserSheetSource', 'laserSheetAperture', -6),
-            ceilingRight: createMount('laserSheetSourceRight', 'laserSheetApertureRight', 6)
+            ceilingLeft: createMount('laserSheetSource', 'laserSheetAperture', mountPositions[0]),
+            ceilingRight: createMount('laserSheetSourceRight', 'laserSheetApertureRight', mountPositions[1])
         };
         this._laserApertureOff = new BABYLON.Color3(0, 0, 0);
         this.laserSheetSource = this._laserSheetMounts.ceilingLeft.housing;
@@ -510,17 +1705,20 @@ class VRClubEffects extends VRClubFixtures {
         // Fan dimensions. Longer than the room on purpose: a swept beam runs on until it meets a surface,
         // and the opaque shell's depth test ends the fan exactly on the floor, walls or ceiling. A fan that
         // stopped short drew a hard straight edge across mid-air. Same opening angle as before (22 m at 24 m).
-        const length = 40;
+        const gashouderSheet = Boolean(this.gashouderLighting);
+        const length = gashouderSheet ? 64 : 40;
         const widthEnd = 22 * length / 24;
         this._laserSheetLength = length;
         this._laserSheetWidthEnd = widthEnd;
         
-        const RINGS = 20, COLS = 24;
+        const RINGS = gashouderSheet ? 28 : 20, COLS = 24;
         const positions = [], normals = [], uvs = [], colors = [], indices = [];
         for (let i = 0; i <= RINGS; i++) {
             const t = i / RINGS;
             const r = t * length;
-            const falloff = Math.min(1, Math.pow(2 / Math.max(r, 1e-3), 0.7)) * Math.exp(-0.02 * r);
+            const falloff = gashouderSheet
+                ? Math.min(1, Math.pow(3.5 / Math.max(r, 1e-3), 0.52)) * Math.exp(-0.0085 * r)
+                : Math.min(1, Math.pow(2 / Math.max(r, 1e-3), 0.7)) * Math.exp(-0.02 * r);
             for (let j = 0; j <= COLS; j++) {
                 const u = j / COLS;
                 const edge = (0.7 + 0.9 * Math.pow(Math.abs(2 * u - 1), 8)) / 1.6;
@@ -597,13 +1795,31 @@ class VRClubEffects extends VRClubFixtures {
         hazeSheet.material = hazeMat;
         this.laserSheetHaze = hazeSheet;
 
-        // The second truss projector's fan. Same geometry and, deliberately, the same
-        // materials: colour, alpha and smoke flow stay in lockstep with the first fan and
-        // the pair costs two more draw calls, not two more noise textures.
-        const sheetB = sheet.clone("laserSheetRight");
+        if (gashouderSheet && window.LaserSheetShadows) {
+            try {
+                if (this.engine.webGLVersion !== 2 || this.engine.getCaps().maxTextureSize < window.LaserSheetShadows.SIZE) {
+                    throw new Error('Projector shadows need WebGL 2 and a 512-pixel render target.');
+                }
+                this._laserSheetShadows = new window.LaserSheetShadows(this);
+                this._laserSheetShadows.attachFan(sheetMat);
+                this._laserSheetShadows.attachFan(hazeMat);
+            } catch (error) {
+                this._laserSheetShadows?.dispose();
+                this._laserSheetShadows = null;
+                console.error('Laser-sheet shadows unavailable:', error);
+                this.showErrorMessage?.('Laser-sheet shadows are unavailable on this device.');
+            }
+        }
+
+        // The second truss projector's fan. Hardware instances share the source
+        // geometry and materials, so colour, alpha and smoke flow stay in lockstep
+        // and both projectors cost the two source draws, not two more noise textures.
+        // Visibility stays independent through isVisible; the source is never hidden
+        // while this follower is meant to draw.
+        const sheetB = sheet.createInstance("laserSheetRight");
         sheetB.parent = this._laserSheetMounts.ceilingRight.housing;
         sheetB.position.set(0, 0, 0.25);
-        const hazeB = hazeSheet.clone("laserSheetHazeRight");
+        const hazeB = hazeSheet.createInstance("laserSheetHazeRight");
         hazeB.parent = this._laserSheetMounts.ceilingRight.housing;
         hazeB.position.set(0, 0.012, 0.25);
         hazeB.scaling.set(0.985, 1, 0.985);
@@ -712,19 +1928,22 @@ class VRClubEffects extends VRClubFixtures {
         const origin = this.laserSheetOrigin;
         const both = origin !== 'ceilingLeft' && origin !== 'ceilingRight';
         const leadSide = origin === 'ceilingRight' ? 'ceilingRight' : 'ceilingLeft';
-        // Geometry tuned against the two planes' CROSSING, which is what the eye follows.
+        // NOCTURNE geometry is tuned against the two planes' CROSSING, which is what the eye follows.
         // Each plane only turns ~2 deg/s, but where two near-parallel planes meet the
         // crossing line runs far faster (measured median 1.6 m/s, 7.5 m/s peak, 3-5 m over
         // the floor with the old 0.10 rad inward aim and 0.9 rad trail). A wider inward aim
         // and a smaller phase trail make the crossing a slow drift (~0.4 m/s, under 1 m/s)
         // that stays just above head height (2.0-3.6 m at mid-room). test/sheet.test.mjs
-        // measures it on the real Babylon maths; retune against that, not by eye.
-        const restYaw = mountSide => (mountSide === 'ceilingRight' ? -0.20 : 0.20);
-        this._laserSheetBasePitch = 0.53;
+        // measures both venues on real Babylon maths; retune against that, not by eye.
+        const gashouderSheet = Boolean(this.gashouderLighting?.laserSheetPositions);
+        const restYaw = mountSide => gashouderSheet
+            ? this.gashouderLighting.laserSheetPositions[mountSide === 'ceilingRight' ? 1 : 0].yaw
+            : (mountSide === 'ceilingRight' ? -0.20 : 0.20);
+        this._laserSheetBasePitch = gashouderSheet ? 0.12 : 0.53;
         this._laserSheetBaseYaw = restYaw(leadSide);
-        this._laserSheetPitchRange = 0.06;
+        this._laserSheetPitchRange = gashouderSheet ? 0.10 : 0.06;
         this._laserSheetYawRange = 0.12;
-        this._laserSheetTrail = 0.5;
+        this._laserSheetTrail = gashouderSheet ? 0.08 : 0.5;
 
         const mounts = this._laserSheetMounts;
         this._laserSheetFollower = null;
@@ -757,12 +1976,40 @@ class VRClubEffects extends VRClubFixtures {
         this.laserSheetSource.rotation.y = this._laserSheetBaseYaw;
     }
 
+    _buildMirrorReflectionFacets(radius) {
+        const facetCount = 512;
+        const facetNormals = new Float32Array(facetCount * 3);
+        const facetCenters = new Float32Array(facetCount * 3);
+        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+        for (let facet = 0; facet < facetCount; facet++) {
+            let latitude = 0.5 / facetCount, weight = 0.5;
+            for (let index = facet; index > 0; index = Math.floor(index / 2)) {
+                latitude += (index % 2) * weight;
+                weight *= 0.5;
+            }
+            const ny = 1 - 2 * latitude;
+            const horizontal = Math.sqrt(Math.max(0, 1 - ny * ny));
+            const theta = goldenAngle * facet;
+            const nx = horizontal * Math.cos(theta), nz = horizontal * Math.sin(theta);
+            const offset = facet * 3;
+            facetNormals[offset] = nx;
+            facetNormals[offset + 1] = ny;
+            facetNormals[offset + 2] = nz;
+            facetCenters[offset] = nx * radius;
+            facetCenters[offset + 1] = ny * radius;
+            facetCenters[offset + 2] = nz * radius;
+        }
+        return { facetNormals, facetCenters, facetCount };
+    }
+
     createMirrorBall() {
         // === DRAMATIC MIRROR/DISCO BALL EFFECT ===
         // Professional mirror ball suspended from center truss with dedicated spotlight
         
-        // Position: Center of middle truss (x:0, y:8, z:-12)
-        const ballPosition = new BABYLON.Vector3(0, 6.5, -12); // Hanging 1.5m below truss
+        const ballY = this.gashouderLighting ? this.gashouderLighting.mountY - 1.5 : 6.5;
+        const ballZ = this.gashouderLighting ? 0 : -12;
+        const ballPosition = new BABYLON.Vector3(0, ballY, ballZ);
+        const facets = this._buildMirrorReflectionFacets(0.6);
         
         // === MIRROR BALL SPHERE ===
         const mirrorBall = BABYLON.MeshBuilder.CreateSphere("mirrorBall", {
@@ -801,12 +2048,14 @@ class VRClubEffects extends VRClubFixtures {
         mirrorBall.isPickable = false;
         
         // === HANGING CABLE/CHAIN ===
+        const cableTop = this.gashouderLighting ? window.GASHOUDER_VENUE.dimensions.centreHeight - 0.35 : ballY + 1.5;
+        const cableHeight = cableTop - ballY;
         const cable = BABYLON.MeshBuilder.CreateCylinder("mirrorBallCable", {
             diameter: 0.02,
-            height: 1.5, // Distance from truss to ball
+            height: cableHeight,
             tessellation: 8
         }, this.scene);
-        cable.position = new BABYLON.Vector3(0, 7.25, -12); // Midpoint between truss and ball
+        cable.position = new BABYLON.Vector3(0, ballY + cableHeight / 2, ballZ);
         
         const cableMat = this.materialFactory.createPBRMaterial("cableMat", {
             baseColor: [0.1, 0.1, 0.1],
@@ -892,7 +2141,14 @@ class VRClubEffects extends VRClubFixtures {
             detailScale: 4
         }, true);
         
-        const spotlightConfigs = [
+        const spotlightConfigs = this.gashouderLighting
+            ? this.gashouderLighting.mirrorPinspotPositions.map((position, index) => {
+                return {
+                    pos: new BABYLON.Vector3(position.x, position.y, position.z),
+                    name: `Ring-${index + 1}`
+                };
+            })
+            : [
             { pos: new BABYLON.Vector3(4, 7.5, -8), name: "Front-Right" },
             { pos: new BABYLON.Vector3(-4, 7.5, -8), name: "Front-Left" },
             { pos: new BABYLON.Vector3(4, 7.5, -16), name: "Back-Right" },
@@ -900,6 +2156,52 @@ class VRClubEffects extends VRClubFixtures {
         ];
 
         const baseMat = this.materialFactory.getPreset('lightFixture');
+        const sharedMirrorLensMat = new BABYLON.StandardMaterial('mirrorLensMatShared', this.scene);
+        sharedMirrorLensMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorLensMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorLensMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorLensMat.disableLighting = true;
+        sharedMirrorLensMat.backFaceCulling = false;
+
+        const sharedMirrorSourceMat = new BABYLON.StandardMaterial('mirrorSourceMatShared', this.scene);
+        sharedMirrorSourceMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorSourceMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorSourceMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorSourceMat.disableLighting = true;
+        sharedMirrorSourceMat.backFaceCulling = false;
+
+        const sharedMirrorFlareMat = new BABYLON.StandardMaterial('mirrorFlareMatShared', this.scene);
+        sharedMirrorFlareMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorFlareMat.specularColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorFlareMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorFlareMat.opacityTexture = this._mirrorSpotFalloffTexture || this._mirrorBeamGradientTexture;
+        sharedMirrorFlareMat.alpha = 0.4;
+        sharedMirrorFlareMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
+        sharedMirrorFlareMat.disableLighting = true;
+        sharedMirrorFlareMat.disableDepthWrite = true;
+        sharedMirrorFlareMat.backFaceCulling = false;
+
+        const sharedMirrorBeamMat = new BABYLON.PBRMaterial('mirrorSpotBeamMatShared', this.scene);
+        sharedMirrorBeamMat.albedoColor = new BABYLON.Color3(0, 0, 0);
+        sharedMirrorBeamMat.metallic = 0;
+        sharedMirrorBeamMat.roughness = 1;
+        sharedMirrorBeamMat.maxSimultaneousLights = this.maxLights;
+        sharedMirrorBeamMat.emissiveTexture = this._mirrorBeamGradientTexture;
+        sharedMirrorBeamMat.emissiveColor = this.mirrorBallSpotlightColor.scale(0.6);
+        sharedMirrorBeamMat.emissiveIntensity = 1.35;
+        sharedMirrorBeamMat.opacityTexture = this._mirrorBeamGradientTexture;
+        sharedMirrorBeamMat.alpha = 0.07;
+        sharedMirrorBeamMat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+        sharedMirrorBeamMat.disableDepthWrite = true;
+        sharedMirrorBeamMat.opacityFresnel = new BABYLON.FresnelParameters();
+        sharedMirrorBeamMat.opacityFresnel.leftColor = new BABYLON.Color3(0.04, 0.04, 0.04);
+        sharedMirrorBeamMat.opacityFresnel.rightColor = new BABYLON.Color3(0.95, 0.95, 0.95);
+        sharedMirrorBeamMat.opacityFresnel.bias = 0.08;
+        sharedMirrorBeamMat.opacityFresnel.power = 1.8;
+        sharedMirrorBeamMat.backFaceCulling = false;
+        sharedMirrorBeamMat.disableLighting = true;
+        sharedMirrorBeamMat.unlit = true;
+
         const riggingClampParts = [];
         const riggingMountParts = [];
         const bezelParts = [];
@@ -925,14 +2227,15 @@ class VRClubEffects extends VRClubFixtures {
             const discQuat = BABYLON.Quaternion.RotationAxis(discAxis, discAngle);
             const panYaw = Math.atan2(direction.x, direction.z);
 
-            // Truss C-clamp on the lower chord at y = 8.0 and safety cable loop
+            const trussChordY = config.pos.y + 0.5;
+            // Truss C-clamp on the lower chord and safety cable loop
             const clamp = BABYLON.MeshBuilder.CreateTorus(`mirrorClamp${index}`, {
                 diameter: 0.12,
                 thickness: 0.02,
                 tessellation: 14,
                 arc: 0.85
             }, this.scene);
-            clamp.position.set(config.pos.x, 8.0, config.pos.z);
+            clamp.position.set(config.pos.x, trussChordY, config.pos.z);
             clamp.rotation.x = Math.PI / 2;
             clamp.rotation.z = Math.PI;
             riggingClampParts.push(clamp);
@@ -942,7 +2245,7 @@ class VRClubEffects extends VRClubFixtures {
                 height: 0.075,
                 tessellation: 8
             }, this.scene);
-            clampBolt.position.set(config.pos.x + (config.pos.x >= 0 ? 0.055 : -0.055), 8.0, config.pos.z);
+            clampBolt.position.set(config.pos.x + (config.pos.x >= 0 ? 0.055 : -0.055), trussChordY, config.pos.z);
             clampBolt.rotation.z = Math.PI / 2;
             riggingClampParts.push(clampBolt);
 
@@ -951,17 +2254,17 @@ class VRClubEffects extends VRClubFixtures {
                 thickness: 0.005,
                 tessellation: 14
             }, this.scene);
-            safetyCable.position.set(config.pos.x, 7.95, config.pos.z);
+            safetyCable.position.set(config.pos.x, trussChordY - 0.05, config.pos.z);
             safetyCable.rotation.x = Math.PI / 2;
             riggingClampParts.push(safetyCable);
 
-            // Vertical drop pipe from truss (y = 8.0) down to the horizontal fixture base (y = 7.72)
+            // Vertical drop pipe from truss down to the horizontal fixture base
             const dropPipe = BABYLON.MeshBuilder.CreateCylinder(`mirrorDropPipe${index}`, {
                 diameter: 0.04,
                 height: 0.28,
                 tessellation: 12
             }, this.scene);
-            dropPipe.position.set(config.pos.x, 7.86, config.pos.z);
+            dropPipe.position.set(config.pos.x, config.pos.y + 0.36, config.pos.z);
             riggingMountParts.push(dropPipe);
             
             // Base mount (hangs level under the truss drop pipe, panned toward the mirror ball)
@@ -970,17 +2273,17 @@ class VRClubEffects extends VRClubFixtures {
                 height: 0.09,
                 depth: 0.36
             }, this.scene);
-            base.position.set(config.pos.x, 7.70, config.pos.z);
+            base.position.set(config.pos.x, config.pos.y + 0.20, config.pos.z);
             base.rotation.y = panYaw;
             riggingMountParts.push(base);
 
-            // U-bracket yoke arms connecting the level base to the tilted barrel pivot at config.pos (y = 7.5)
+            // U-bracket yoke arms connecting the level base to the tilted barrel pivot at config.pos
             const yokeCross = BABYLON.MeshBuilder.CreateBox(`mirrorYokeCross${index}`, {
                 width: 0.42,
                 height: 0.045,
                 depth: 0.12
             }, this.scene);
-            yokeCross.position.set(config.pos.x, 7.64, config.pos.z);
+            yokeCross.position.set(config.pos.x, config.pos.y + 0.14, config.pos.z);
             yokeCross.rotation.y = panYaw;
             riggingMountParts.push(yokeCross);
 
@@ -991,24 +2294,26 @@ class VRClubEffects extends VRClubFixtures {
                     height: 0.20,
                     depth: 0.11
                 }, this.scene);
-                arm.position.set(config.pos.x + side * cosYaw, 7.55, config.pos.z - side * sinYaw);
+                arm.position.set(config.pos.x + side * cosYaw, config.pos.y + 0.05, config.pos.z - side * sinYaw);
                 arm.rotation.y = panYaw;
                 riggingMountParts.push(arm);
             }
             
-            // Main fixture body (tapered cylindrical pinspot barrel aimed along `direction`)
+            // Main fixture body (tapered cylindrical pinspot barrel aimed along `direction`, instanced across all 4 pinspots)
             const barrelOffset = 0.05;
             const barrelLength = 0.56;
             const frontApertureDist = barrelOffset + barrelLength * 0.5; // 0.33m forward of pivot
-            const housing = BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotHousing${index}`, {
-                diameterTop: 0.34,     // Front aperture end (+Y along direction)
-                diameterBottom: 0.40,  // Rear heatsink end (-Y)
-                height: barrelLength,
-                tessellation: 24
-            }, this.scene);
+            const housing = index
+                ? this.mirrorBallHousings[0].mesh.createInstance(`mirrorSpotHousing${index}`)
+                : BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotHousing${index}`, {
+                    diameterTop: 0.34,     // Front aperture end (+Y along direction)
+                    diameterBottom: 0.40,  // Rear heatsink end (-Y)
+                    height: barrelLength,
+                    tessellation: 24
+                }, this.scene);
             housing.position = config.pos.add(direction.scale(barrelOffset));
             housing.rotationQuaternion = barrelQuat;
-            housing.material = sharedMirrorHousingMat;
+            if (!index) housing.material = sharedMirrorHousingMat;
             housing.isPickable = false;
 
             // Rear cooling heatsink cap
@@ -1034,61 +2339,42 @@ class VRClubEffects extends VRClubFixtures {
             
             // Recessed glass condenser lens (cylindrical element flush inside the front bezel)
             const lensDist = frontApertureDist - 0.015;
-            const lens = BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotLens${index}`, {
-                diameter: 0.30,
-                height: 0.024,
-                tessellation: 28
-            }, this.scene);
+            const lens = index
+                ? this.mirrorBallHousings[0].lens.createInstance(`mirrorSpotLens${index}`)
+                : BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotLens${index}`, {
+                    diameter: 0.30,
+                    height: 0.024,
+                    tessellation: 28
+                }, this.scene);
             lens.position = config.pos.add(direction.scale(lensDist));
             lens.rotationQuaternion = barrelQuat;
-            
-            const lensMat = new BABYLON.StandardMaterial(`mirrorLensMat${index}`, this.scene);
-            lensMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            lensMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            lensMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
-            lensMat.disableLighting = true;
-            lensMat.backFaceCulling = false;
-            lens.material = lensMat;
+            if (!index) lens.material = sharedMirrorLensMat;
             lens.renderingGroupId = 2;
             lens.isPickable = false;
             
             // Deep recessed LED/discharge emitter die inside the reflector barrel (smaller than barrel so it never pokes through)
-            const lightSource = BABYLON.MeshBuilder.CreateSphere(`mirrorLightSource${index}`, {
-                diameter: 0.16,
-                segments: 12
-            }, this.scene);
+            const lightSource = index
+                ? this.mirrorBallHousings[0].lightSource.createInstance(`mirrorLightSource${index}`)
+                : BABYLON.MeshBuilder.CreateSphere(`mirrorLightSource${index}`, {
+                    diameter: 0.16,
+                    segments: this.isQuestBrowser ? 6 : 12
+                }, this.scene);
             lightSource.position = config.pos.add(direction.scale(lensDist - 0.04));
-            
-            const sourceMat = new BABYLON.StandardMaterial(`mirrorSourceMat${index}`, this.scene);
-            sourceMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            sourceMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            sourceMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
-            sourceMat.disableLighting = true;
-            sourceMat.backFaceCulling = false;
-            lightSource.material = sourceMat;
+            if (!index) lightSource.material = sharedMirrorSourceMat;
             lightSource.renderingGroupId = 2;
             lightSource.isPickable = false;
             
             // Soft optical aperture bloom disc just outside the front lens face
             const emissionPos = config.pos.add(direction.scale(frontApertureDist + 0.012));
-            const flare = BABYLON.MeshBuilder.CreateDisc(`mirrorFlare${index}`, {
-                radius: 0.20,
-                tessellation: 28
-            }, this.scene);
+            const flare = index
+                ? this.mirrorBallHousings[0].flare.createInstance(`mirrorFlare${index}`)
+                : BABYLON.MeshBuilder.CreateDisc(`mirrorFlare${index}`, {
+                    radius: 0.20,
+                    tessellation: 28
+                }, this.scene);
             flare.position = emissionPos.clone();
             flare.rotationQuaternion = discQuat;
-            
-            const flareMat = new BABYLON.StandardMaterial(`mirrorFlareMat${index}`, this.scene);
-            flareMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
-            flareMat.specularColor = new BABYLON.Color3(0, 0, 0);
-            flareMat.emissiveColor = new BABYLON.Color3(0, 0, 0);
-            flareMat.opacityTexture = this._mirrorSpotFalloffTexture || this._mirrorBeamGradientTexture;
-            flareMat.alpha = 0.4;
-            flareMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
-            flareMat.disableLighting = true;
-            flareMat.disableDepthWrite = true;
-            flareMat.backFaceCulling = false;
-            flare.material = flareMat;
+            if (!index) flare.material = sharedMirrorFlareMat;
             flare.renderingGroupId = 2;
             flare.isPickable = false;
 
@@ -1102,80 +2388,42 @@ class VRClubEffects extends VRClubFixtures {
                 mesh: housing, 
                 material: sharedMirrorHousingMat,
                 lens: lens,
-                lensMaterial: lensMat,
+                lensMaterial: sharedMirrorLensMat,
                 lightSource: lightSource,
-                sourceMaterial: sourceMat,
+                sourceMaterial: sharedMirrorSourceMat,
                 flare: flare,
-                flareMaterial: flareMat
+                flareMaterial: sharedMirrorFlareMat
             });
             
             // === COLLIMATED INCIDENT PINSPOT BEAM ===
-            // Extends from the front lens aperture (`emissionPos`) to the mirror-ball wrap plane just past
-            // the illuminated hemisphere so the tight cone cleanly envelopes the 1.2m faceted sphere.
-            // Because `barrelQuat` maps local +Y onto `direction` (fixture -> ball):
-            //   - local -Y (`diameterBottom`) sits at the fixture's 0.30m lens aperture
-            //   - local +Y (`diameterTop`) reaches the 1.2m mirror ball
             const targetPoint = ballPosition.subtract(direction.scale(0.18));
             const beamLength = BABYLON.Vector3.Distance(emissionPos, targetPoint);
-            const beam = BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotBeam${index}`, {
-                diameterTop: 1.18,     // Envelopes the 1.20m mirror ball at the target end (+Y)
-                diameterBottom: 0.26,  // Matches the 0.30m front lens aperture at the fixture end (-Y)
-                height: beamLength,
-                tessellation: 24,
-                cap: BABYLON.Mesh.NO_CAP
-            }, this.scene);
+            const beam = index
+                ? this.mirrorBallBeams[0].mesh.createInstance(`mirrorSpotBeam${index}`)
+                : BABYLON.MeshBuilder.CreateCylinder(`mirrorSpotBeam${index}`, {
+                    diameterTop: 1.18,     // Envelopes the 1.20m mirror ball at the target end (+Y)
+                    diameterBottom: 0.26,  // Matches the 0.30m front lens aperture at the fixture end (-Y)
+                    height: 1,
+                    tessellation: 24,
+                    cap: BABYLON.Mesh.NO_CAP
+                }, this.scene);
             
-            // Position at midpoint between lens face and mirror-ball target plane, oriented along `direction`
             beam.position = BABYLON.Vector3.Center(emissionPos, targetPoint);
             beam.rotationQuaternion = barrelQuat.clone();
-            
-            // === ULTRA-REALISTIC VOLUMETRIC BEAM ===
-            const beamTexture = this._mirrorBeamGradientTexture;
-            
-            // Use PBR material with gradient texture for professional quality
-            const beamMat = new BABYLON.PBRMaterial("mirrorSpotBeamMat" + index, this.scene);
-            
-            // No base color - pure emission and transparency
-            beamMat.albedoColor = new BABYLON.Color3(0, 0, 0);
-            beamMat.metallic = 0;
-            beamMat.roughness = 1;
-            beamMat.maxSimultaneousLights = this.maxLights;
-            
-            // Apply gradient texture to emissive channel
-            beamMat.emissiveTexture = beamTexture;
-            beamMat.emissiveColor = this.mirrorBallSpotlightColor.scale(0.6);
-            beamMat.emissiveIntensity = 1.35;
-            
-            // Use gradient as alpha mask for realistic edge softness
-            beamMat.opacityTexture = beamTexture;
-            beamMat.alpha = 0.07;
-            beamMat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
-            beamMat.disableDepthWrite = true;
-            
-            // Soft grazing fade so cylinder silhouettes never show a hard polygon edge
-            beamMat.opacityFresnel = new BABYLON.FresnelParameters();
-            beamMat.opacityFresnel.leftColor = new BABYLON.Color3(0.04, 0.04, 0.04);
-            beamMat.opacityFresnel.rightColor = new BABYLON.Color3(0.95, 0.95, 0.95);
-            beamMat.opacityFresnel.bias = 0.08;
-            beamMat.opacityFresnel.power = 1.8;
-            
-            // Important settings for realism
-            beamMat.backFaceCulling = false;
-            beamMat.disableLighting = true;
-            beamMat.unlit = true;
-            
-            beam.material = beamMat;
+            beam.scaling.y = beamLength;
+            if (!index) beam.material = sharedMirrorBeamMat;
             beam.isPickable = false;
             beam.visibility = 1.0;
             beam.renderingGroupId = 1;
-            beam.setEnabled(false);
+            beam.computeWorldMatrix(true);
             beam.freezeWorldMatrix();
             beam.doNotSyncBoundingInfo = true;
+            beam.setEnabled(false);
             
             this.mirrorBallBeams.push({
                 mesh: beam,
-                material: beamMat,
-                texture: beamTexture,
+                material: sharedMirrorBeamMat,
+                texture: this._mirrorBeamGradientTexture,
                 origin: emissionPos.clone(),
                 direction: direction.clone(),
                 length: beamLength,
@@ -1183,12 +2431,16 @@ class VRClubEffects extends VRClubFixtures {
             });
             
             // UPGRADE: Freeze static fixture hardware (housing, base, bezel, lens, source, flare don't move)
+            housing.computeWorldMatrix(true);
             housing.freezeWorldMatrix();
             housing.doNotSyncBoundingInfo = true;
+            lens.computeWorldMatrix(true);
             lens.freezeWorldMatrix();
             lens.doNotSyncBoundingInfo = true;
+            lightSource.computeWorldMatrix(true);
             lightSource.freezeWorldMatrix();
             lightSource.doNotSyncBoundingInfo = true;
+            flare.computeWorldMatrix(true);
             flare.freezeWorldMatrix();
             flare.doNotSyncBoundingInfo = true;
         });
@@ -1245,7 +2497,11 @@ class VRClubEffects extends VRClubFixtures {
         spots.alwaysSelectAsActiveMesh = true;
         spots.setEnabled(false);
         const spotMatrices = new Float32Array(maxSpots * 16);
+        const spotColors = new Float32Array(maxSpots * 4);
         spots.thinInstanceSetBuffer('matrix', spotMatrices, 16, false);
+        spots.thinInstanceSetBuffer('color', spotColors, 4, false);
+        spots.useVertexColors = true;
+        spots.hasVertexAlpha = true;
 
         const rayMat = new BABYLON.StandardMaterial('sharedMirrorRayMat', this.scene);
         rayMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
@@ -1268,7 +2524,11 @@ class VRClubEffects extends VRClubFixtures {
         rays.alwaysSelectAsActiveMesh = true;
         rays.setEnabled(false);
         const rayMatrices = new Float32Array(maxRays * 16);
+        const rayColors = new Float32Array(maxRays * 4);
         rays.thinInstanceSetBuffer('matrix', rayMatrices, 16, false);
+        rays.thinInstanceSetBuffer('color', rayColors, 4, false);
+        rays.useVertexColors = true;
+        rays.hasVertexAlpha = true;
 
         const goldenAngle = Math.PI * (3 - Math.sqrt(5));
         const directions = new Float32Array(maxSpots * 2);
@@ -1286,12 +2546,30 @@ class VRClubEffects extends VRClubFixtures {
             spots,
             spotMat,
             spotMatrices,
+            spotColors,
             rays,
             rayMat,
             rayMatrices,
+            rayColors,
+            rayOrigins: new Float32Array(maxRays * 3),
+            rayDirections: new Float32Array(maxRays * 3),
+            rayLengths: new Float32Array(maxRays),
+            rayStrengths: new Float32Array(maxRays),
+            rayCount: 0,
             directions,
+            facetNormals: facets.facetNormals,
+            facetCenters: facets.facetCenters,
+            facetCount: facets.facetCount,
+            facetIndices: new Uint16Array(maxSpots),
+            trace: { source: -1, strength: 0, dx: 0, dy: 0, dz: 0 },
             hit: { t: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0 }
         };
+        this.mirrorBallFacetNormals = facets.facetNormals;
+        this.mirrorBallFacetCenters = facets.facetCenters;
+        this.mirrorBallFacetCount = facets.facetCount;
+        for (let i = 0; i < maxSpots; i++) {
+            this.mirrorReflectionBatch.facetIndices[i] = Math.floor(i * facets.facetCount / maxSpots);
+        }
         
         // Store references for animation and color updates
         this.mirrorBall = mirrorBall;
@@ -1394,6 +2672,122 @@ class VRClubEffects extends VRClubFixtures {
      * ceiling lasers. Writes distance, hit point and the inward surface normal into `out`; allocates nothing.
      */
     _intersectRoomInterior(ox, oy, oz, dx, dy, dz, out) {
+        if (this.venueId === 'gashouder') {
+            const { dimensions } = window.GASHOUDER_VENUE;
+            const radius = dimensions.innerRadius - 0.02;
+            let t = Infinity, nx = 0, ny = 0, nz = 0;
+            const horizontalLength = dx * dx + dz * dz;
+            if (horizontalLength > 1e-8) {
+                const b = 2 * (ox * dx + oz * dz);
+                const c = ox * ox + oz * oz - radius * radius;
+                const discriminant = b * b - 4 * horizontalLength * c;
+                if (discriminant >= 0) {
+                    const root = Math.sqrt(discriminant);
+                    for (let i = 0; i < 2; i++) {
+                        const candidate = (-b + (i ? root : -root)) / (2 * horizontalLength);
+                        if (candidate <= 0 || candidate >= t) continue;
+                        const x = ox + dx * candidate;
+                        const z = oz + dz * candidate;
+                        t = candidate;
+                        nx = -x / radius; ny = 0; nz = -z / radius;
+                    }
+                }
+            }
+
+            const curve = this._ledWallCollider?._curveMeta;
+            if (curve && horizontalLength > 1e-8) {
+                const centerZ = curve.centerZ + curve.curveRadius;
+                const relativeZ = oz - centerZ;
+                const b = 2 * (ox * dx + relativeZ * dz);
+                const c = ox * ox + relativeZ * relativeZ - curve.curveRadius * curve.curveRadius;
+                const discriminant = b * b - 4 * horizontalLength * c;
+                if (discriminant >= 0) {
+                    const root = Math.sqrt(discriminant);
+                    for (let i = 0; i < 2; i++) {
+                        const candidate = (-b + (i ? root : -root)) / (2 * horizontalLength);
+                        if (candidate <= 0 || candidate >= t) continue;
+                        const x = ox + dx * candidate;
+                        const y = oy + dy * candidate;
+                        const z = oz + dz * candidate;
+                        if (Math.abs(x) > curve.width / 2 || z > centerZ ||
+                            y < curve.baseY || y > curve.baseY + curve.height) continue;
+                        t = candidate;
+                        nx = -x / curve.curveRadius; ny = 0; nz = (centerZ - z) / curve.curveRadius;
+                    }
+                }
+            }
+
+            if (dy < -1e-8) {
+                const stage = window.GASHOUDER_VENUE.stage;
+                if (curve && oy > stage.consoleTop) {
+                    const tableHit = (stage.consoleTop - oy) / dy;
+                    const x = ox + dx * tableHit;
+                    const z = oz + dz * tableHit;
+                    if (tableHit > 0 && tableHit < t && Math.abs(x) <= 2.25 &&
+                        Math.abs(z - stage.consoleZ) <= 0.6) {
+                        t = tableHit;
+                        nx = 0; ny = 1; nz = 0;
+                    }
+                }
+                if (oy > stage.height) {
+                    const st = (stage.height - oy) / dy;
+                    const sx = ox + dx * st;
+                    const sz = oz + dz * st;
+                    if (st > 0 && st < t &&
+                        sx >= stage.x - stage.width / 2 && sx <= stage.x + stage.width / 2 &&
+                        sz >= stage.z - stage.depth / 2 && sz <= stage.z + stage.depth / 2) {
+                        t = st;
+                        nx = 0; ny = 1; nz = 0;
+                    }
+                }
+                const candidate = -oy / dy;
+                const x = ox + dx * candidate;
+                const z = oz + dz * candidate;
+                if (candidate > 0 && candidate < t && x * x + z * z <= radius * radius) {
+                    t = candidate;
+                    nx = 0; ny = 1; nz = 0;
+                }
+            }
+
+            const slope = (dimensions.centreHeight - dimensions.outerWallHeight) / dimensions.innerRadius;
+            const apexOffset = dimensions.centreHeight - oy;
+            const qa = dy * dy - slope * slope * horizontalLength;
+            const qb = -2 * apexOffset * dy - 2 * slope * slope * (ox * dx + oz * dz);
+            const qc = apexOffset * apexOffset - slope * slope * (ox * ox + oz * oz);
+            let rootA = NaN, rootB = NaN;
+            if (Math.abs(qa) < 1e-8) {
+                if (Math.abs(qb) > 1e-8) rootA = -qc / qb;
+            } else {
+                const discriminant = qb * qb - 4 * qa * qc;
+                if (discriminant >= 0) {
+                    const root = Math.sqrt(discriminant);
+                    rootA = (-qb - root) / (2 * qa);
+                    rootB = (-qb + root) / (2 * qa);
+                }
+            }
+            for (let i = 0; i < 2; i++) {
+                const candidate = i ? rootB : rootA;
+                if (candidate <= 0 || candidate >= t || apexOffset - dy * candidate < 0) continue;
+                const x = ox + dx * candidate;
+                const y = oy + dy * candidate;
+                const z = oz + dz * candidate;
+                const radial = Math.hypot(x, z);
+                const roofY = dimensions.centreHeight
+                    - (dimensions.centreHeight - dimensions.outerWallHeight) * radial / dimensions.innerRadius;
+                if (radial > radius || Math.abs(y - roofY) > 0.05) continue;
+                const normalLength = Math.hypot(slope * x / Math.max(radial, 1e-8), 1, slope * z / Math.max(radial, 1e-8));
+                t = candidate;
+                nx = -slope * x / Math.max(radial, 1e-8) / normalLength;
+                ny = -1 / normalLength;
+                nz = -slope * z / Math.max(radial, 1e-8) / normalLength;
+            }
+
+            if (!Number.isFinite(t)) return false;
+            out.t = t;
+            out.px = ox + dx * t; out.py = oy + dy * t; out.pz = oz + dz * t;
+            out.nx = nx; out.ny = ny; out.nz = nz;
+            return out;
+        }
         const inset = 0.02;
         let t = Infinity;
         let nx = 0, ny = 0, nz = 0;
@@ -1483,42 +2877,195 @@ class VRClubEffects extends VRClubFixtures {
         buf[o + 12] = ax + dx * length * 0.5; buf[o + 13] = ay + dy * length * 0.5; buf[o + 14] = az + dz * length * 0.5; buf[o + 15] = 1;
     }
 
+    _traceMirrorFacet(px, py, pz, nx, ny, nz, out) {
+        const beams = this.mirrorBallBeams;
+        out.source = -1;
+        out.strength = 0;
+        if (!beams) return false;
+        let best = 0;
+        for (let i = 0; i < beams.length; i++) {
+            const beam = beams[i];
+            if (!beam || !beam.origin || !beam.direction || !(beam.length > 0)) continue;
+            const vx = px - beam.origin.x, vy = py - beam.origin.y, vz = pz - beam.origin.z;
+            const distanceSq = vx * vx + vy * vy + vz * vz;
+            const distance = Math.sqrt(distanceSq) || 1;
+            const ix = vx / distance, iy = vy / distance, iz = vz / distance;
+            const facing = -(ix * nx + iy * ny + iz * nz);
+            if (facing <= 0.015) continue;
+
+            const along = vx * beam.direction.x + vy * beam.direction.y + vz * beam.direction.z;
+            if (along <= 0 || along > beam.length * 1.12) continue;
+            const radialSq = Math.max(0, distanceSq - along * along);
+            const beamRadius = 0.15 + 0.5 * Math.min(1, along / beam.length);
+            const q = radialSq / (beamRadius * beamRadius);
+            if (q >= 1.2) continue;
+            const edge = Math.max(0, Math.min(1, (1.2 - q) / 0.45));
+            const coverage = edge * edge * (3 - 2 * edge);
+            const strength = coverage * Math.pow(facing, 1.35) / (1 + distanceSq * 0.015);
+            if (strength <= best) continue;
+            best = strength;
+            const dot = ix * nx + iy * ny + iz * nz;
+            out.source = i;
+            out.strength = strength;
+            out.dx = ix - 2 * dot * nx;
+            out.dy = iy - 2 * dot * ny;
+            out.dz = iz - 2 * dot * nz;
+        }
+        if (out.source < 0) return false;
+        const reflectedLength = Math.hypot(out.dx, out.dy, out.dz) || 1;
+        out.dx /= reflectedLength;
+        out.dy /= reflectedLength;
+        out.dz /= reflectedLength;
+        return true;
+    }
+
     _updateMirrorReflectionBatch() {
         const batch = this.mirrorReflectionBatch;
         if (!batch || !this.mirrorBall) return;
-        const spotCount = this.tierSettings.mirrorSpots;
-        const rayCount = this.tierSettings.mirrorRays;
+        const questBalanced = this.isInVRMode && this.venueId === 'gashouder' && this.graphicsTier === 'balanced';
+        const spotCount = questBalanced ? Math.floor(this.tierSettings.mirrorSpots * 0.75)
+            : this.tierSettings.mirrorSpots;
+        const rayCount = questBalanced ? Math.floor(this.tierSettings.mirrorRays * 0.75)
+            : this.tierSettings.mirrorRays;
         const ox = this.mirrorBall.position.x;
         const oy = this.mirrorBall.position.y;
         const oz = this.mirrorBall.position.z;
-        for (let i = 0; i < spotCount; i++) {
-            const theta = batch.directions[i * 2] - this.mirrorBallRotation;
-            const phi = batch.directions[i * 2 + 1];
-            const sinPhi = Math.sin(phi);
-            const dx = sinPhi * Math.cos(theta);
-            const dy = Math.cos(phi);
-            const dz = sinPhi * Math.sin(theta);
-            const hit = this._intersectRoomInterior(ox, oy, oz, dx, dy, dz, batch.hit);
-            this._writeMirrorSpotMatrix(batch.spotMatrices, i * 16, hit, dx, dy, dz, 0.24 + (i % 7) * 0.025);
-            if (i < rayCount) {
-                this._writeMirrorRayMatrix(batch.rayMatrices, i * 16, ox, oy, oz, dx, dy, dz, hit.t);
+        const spotScale = this.venueId === 'gashouder' ? 1.85 : 1.0;
+        const useFacets = !!(batch.facetNormals && batch.facetCenters && batch.facetIndices &&
+            this.mirrorBallBeams && this.mirrorBallBeams.length);
+        let visibleSpots = 0;
+        let visibleRays = 0;
+        if (useFacets) {
+            const yaw = this.mirrorBallRotation || 0;
+            const cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
+            const trace = batch.trace;
+            for (let i = 0; i < spotCount; i++) {
+                const facet = batch.facetIndices[i];
+                const offset = facet * 3;
+                const nx0 = batch.facetNormals[offset], ny = batch.facetNormals[offset + 1];
+                const nz0 = batch.facetNormals[offset + 2];
+                const cx0 = batch.facetCenters[offset], cy = batch.facetCenters[offset + 1];
+                const cz0 = batch.facetCenters[offset + 2];
+                const nx = nx0 * cosYaw + nz0 * sinYaw;
+                const nz = -nx0 * sinYaw + nz0 * cosYaw;
+                const px = ox + cx0 * cosYaw + cz0 * sinYaw;
+                const py = oy + cy;
+                const pz = oz - cx0 * sinYaw + cz0 * cosYaw;
+                let valid = this._traceMirrorFacet(px, py, pz, nx, ny, nz, trace);
+                const hit = batch.hit;
+                if (valid) {
+                    valid = this._intersectRoomInterior(
+                        px + nx * 0.008, py + ny * 0.008, pz + nz * 0.008,
+                        trace.dx, trace.dy, trace.dz, hit
+                    ) && hit.t > 0;
+                }
+
+                let attenuation = 0;
+                if (valid) {
+                    const drawOffset = visibleSpots * 4;
+                    const matrixOffset = visibleSpots * 16;
+                    const size = Math.min(0.42, 0.18 + hit.t * 0.012) * spotScale;
+                    const incidence = Math.abs(trace.dx * hit.nx + trace.dy * hit.ny + trace.dz * hit.nz);
+                    const stretch = Math.min(2.5, 1 / Math.max(0.4, incidence));
+                    attenuation = 1 / (1 + (hit.t / 16) ** 2);
+                    batch.spotColors[drawOffset] = 1;
+                    batch.spotColors[drawOffset + 1] = 1;
+                    batch.spotColors[drawOffset + 2] = 1;
+                    batch.spotColors[drawOffset + 3] =
+                        Math.min(1, trace.strength * 2.4) * attenuation / stretch;
+                    this._writeMirrorSpotMatrix(batch.spotMatrices, matrixOffset, hit,
+                        trace.dx, trace.dy, trace.dz, size);
+                    visibleSpots++;
+                }
+
+                if (i < rayCount) {
+                    if (valid) {
+                        const drawRayOffset = visibleRays * 4;
+                        const drawMatrixOffset = visibleRays * 16;
+                        const sx = px + nx * 0.008, sy = py + ny * 0.008, sz = pz + nz * 0.008;
+                        this._writeMirrorRayMatrix(batch.rayMatrices, drawMatrixOffset,
+                            sx, sy, sz, trace.dx, trace.dy, trace.dz, hit.t);
+                        batch.rayColors[drawRayOffset] = 1;
+                        batch.rayColors[drawRayOffset + 1] = 1;
+                        batch.rayColors[drawRayOffset + 2] = 1;
+                        batch.rayColors[drawRayOffset + 3] =
+                            Math.min(1, trace.strength * 1.5) * attenuation;
+                        visibleRays++;
+                        if (batch.rayOrigins && batch.rayDirections && batch.rayLengths && batch.rayStrengths) {
+                            const vectorOffset = i * 3;
+                            batch.rayOrigins[vectorOffset] = sx;
+                            batch.rayOrigins[vectorOffset + 1] = sy;
+                            batch.rayOrigins[vectorOffset + 2] = sz;
+                            batch.rayDirections[vectorOffset] = trace.dx;
+                            batch.rayDirections[vectorOffset + 1] = trace.dy;
+                            batch.rayDirections[vectorOffset + 2] = trace.dz;
+                            batch.rayLengths[i] = hit.t;
+                            batch.rayStrengths[i] = trace.strength;
+                        }
+                    } else {
+                        if (batch.rayOrigins && batch.rayDirections && batch.rayLengths && batch.rayStrengths) {
+                            const vectorOffset = i * 3;
+                            batch.rayOrigins.fill(0, vectorOffset, vectorOffset + 3);
+                            batch.rayDirections.fill(0, vectorOffset, vectorOffset + 3);
+                            batch.rayLengths[i] = 0;
+                            batch.rayStrengths[i] = 0;
+                        }
+                    }
+                }
+            }
+        } else {
+            visibleSpots = spotCount;
+            visibleRays = rayCount;
+            for (let i = 0; i < spotCount; i++) {
+                const theta = batch.directions[i * 2] - this.mirrorBallRotation;
+                const phi = batch.directions[i * 2 + 1];
+                const sinPhi = Math.sin(phi);
+                const dx = sinPhi * Math.cos(theta);
+                const dy = Math.cos(phi);
+                const dz = sinPhi * Math.sin(theta);
+                const hit = this._intersectRoomInterior(ox, oy, oz, dx, dy, dz, batch.hit) || batch.hit;
+                this._writeMirrorSpotMatrix(batch.spotMatrices, i * 16, hit, dx, dy, dz, (0.24 + (i % 7) * 0.025) * spotScale);
+                if (batch.spotColors) batch.spotColors.fill(1, i * 4, i * 4 + 4);
+                if (i < rayCount) {
+                    this._writeMirrorRayMatrix(batch.rayMatrices, i * 16, ox, oy, oz, dx, dy, dz, hit.t || 0);
+                    if (batch.rayColors) batch.rayColors.fill(1, i * 4, i * 4 + 4);
+                    if (batch.rayOrigins && batch.rayDirections && batch.rayLengths && batch.rayStrengths) {
+                        const vectorOffset = i * 3;
+                        const validLength = Number.isFinite(hit.t) && hit.t > 0 ? hit.t : 0;
+                        batch.rayOrigins[vectorOffset] = validLength > 0 ? ox : 0;
+                        batch.rayOrigins[vectorOffset + 1] = validLength > 0 ? oy : 0;
+                        batch.rayOrigins[vectorOffset + 2] = validLength > 0 ? oz : 0;
+                        batch.rayDirections[vectorOffset] = validLength > 0 ? dx : 0;
+                        batch.rayDirections[vectorOffset + 1] = validLength > 0 ? dy : 0;
+                        batch.rayDirections[vectorOffset + 2] = validLength > 0 ? dz : 0;
+                        batch.rayLengths[i] = validLength;
+                        batch.rayStrengths[i] = validLength > 0 ? 1 : 0;
+                    }
+                }
             }
         }
-        batch.spots.thinInstanceCount = spotCount;
-        batch.rays.thinInstanceCount = rayCount;
+        batch.rayCount = rayCount;
+        batch.spots.thinInstanceCount = visibleSpots;
+        batch.rays.thinInstanceCount = visibleRays;
+        // Zero thin instances otherwise fall back to drawing the source geometry.
+        batch.spots.isVisible = visibleSpots > 0;
+        batch.rays.isVisible = visibleRays > 0;
         batch.spots.thinInstanceBufferUpdated('matrix');
+        if (batch.spotColors) batch.spots.thinInstanceBufferUpdated('color');
         batch.rays.thinInstanceBufferUpdated('matrix');
+        if (batch.rayColors) batch.rays.thinInstanceBufferUpdated('color');
         this._updateMirrorReflectionColors();
     }
 
     _updateMirrorReflectionColors() {
         const batch = this.mirrorReflectionBatch;
         const master = this.masterIntensity == null ? 1 : Math.min(1, Math.max(0, this.masterIntensity));
-        this.mirrorBallSpotlightColor.scaleToRef(1.2 * master * (1 + (this.kickPulse || 0) * 0.35), batch.spotMat.emissiveColor);
+        const spotBoost = this.venueId === 'gashouder' ? 1.55 : 1.2;
+        this.mirrorBallSpotlightColor.scaleToRef(spotBoost * master * (1 + (this.kickPulse || 0) * 0.35), batch.spotMat.emissiveColor);
         this.mirrorBallSpotlightColor.scaleToRef(master, batch.rayMat.emissiveColor);
         const haze = this.smokeActive ? Math.min(1, (this.fogIntensity || 0) / 1.5) : 0;
         // Reflected shafts are the mirror ball's signature; they need to hold their own against the room.
-        batch.rayMat.alpha = 0.14 + 0.26 * haze;
+        batch.rayMat.alpha = (this.venueId === 'gashouder' ? 0.22 : 0.14) + 0.26 * haze;
     }
     
     /**

@@ -81,7 +81,7 @@ class AvatarManager {
     ensurePeer(id, name, info = {}) {
         let peer = this.remotes.get(id);
         if (peer) {
-            if (name) { peer.name = name; this._drawNameplate(peer); }
+            if (name && peer.name !== name) { peer.name = name; this._drawNameplate(peer); }
             if (info.avatar && info.avatar !== peer.avatarId) this.setAvatar(id, info.avatar);
             if (Object.hasOwn(info, 'appearance')) this.setAppearance(id, info.appearance);
             return peer;
@@ -114,7 +114,7 @@ class AvatarManager {
             handsAt: -Infinity,
             audio: null
         };
-        peer.nameplate = this._createLabel(peer, root);
+        if (this.nameTags) peer.nameplate = this._createLabel(peer, root);
         this.remotes.set(id, peer);
         if (info.avatar) this.setAvatar(id, info.avatar);
         return peer;
@@ -203,7 +203,7 @@ class AvatarManager {
 
     getDiagnostics() {
         return {
-            participants: this.remotes.size + 1,
+            participants: [...this.remotes.values()].filter(peer => !peer.eventPerformer).length + 1,
             detailedAvatars: this._peopleCount(),
             detailBudget: this.remotes.size,
             fallbackAvatars: 0,
@@ -442,6 +442,7 @@ class AvatarManager {
 
     /** The tag: the name, a crown for the host, a red name when muted, a green outline while they speak. */
     _drawNameplate(peer) {
+        if (!this.nameTags) return;
         const dt = peer.nameplate && peer.nameplate.material && peer.nameplate.material.diffuseTexture;
         if (!dt) return;
         const ctx = dt.getContext();
@@ -484,8 +485,17 @@ class AvatarManager {
 
     /** Show or hide every guest's name tag (emoji bubbles stay: they are what the guest chose to say). */
     setNameTags(enabled) {
-        this.nameTags = !!enabled;
-        for (const peer of this.remotes.values()) if (peer.nameplate) peer.nameplate.setEnabled(this.nameTags);
+        const show = !!enabled;
+        if (this.nameTags === show) return;
+        this.nameTags = show;
+        for (const peer of this.remotes.values()) {
+            if (show && !peer.nameplate) {
+                peer.nameplate = this._createLabel(peer, peer.root);
+            } else if (peer.nameplate) {
+                if (show) this._drawNameplate(peer);
+                peer.nameplate.setEnabled(show);
+            }
+        }
     }
 
     setHost(id, isHost) {
@@ -641,16 +651,42 @@ class AvatarManager {
         panner.refDistance = 1.5;
         panner.maxDistance = 30;
         panner.rolloffFactor = 1.2;
+        // Speech is not omnidirectional: about 6 dB quieter directly behind the talker (see _updateVoiceAcoustics).
+        panner.coneInnerAngle = 90;
+        panner.coneOuterAngle = 360;
+        panner.coneOuterGain = 0.55;
         const gain = ctx.createGain();
         gain.gain.value = peer.muted || this.muteAll ? 0 : 1.0;
         // A level meter for the speaking indicator; it is a dead end (nothing is connected after it).
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
 
-        source.connect(panner);
+        // The room's effect on this voice: a low-pass for distance and walls, a level for walls, and a send into
+        // the room's reverb. Absent in isolated stubs, where the original source -> panner -> gain chain remains.
+        const room = !!this.club.voiceReverbSend && typeof this.club.getVoiceAcoustics === 'function' &&
+            typeof ctx.createBiquadFilter === 'function';
+        let filter = null, shape = null, wet = null;
         source.connect(analyser);
-        panner.connect(gain);
-        gain.connect(ctx.destination);
+        if (room) {
+            filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 17000;
+            shape = ctx.createGain();
+            wet = ctx.createGain();
+            wet.gain.value = 0;
+            // The mute gain comes first, so muting silences the reverb send as well.
+            source.connect(gain);
+            gain.connect(panner);
+            gain.connect(wet);
+            wet.connect(this.club.voiceReverbSend);
+            panner.connect(filter);
+            filter.connect(shape);
+            shape.connect(ctx.destination);
+        } else {
+            source.connect(panner);
+            panner.connect(gain);
+            gain.connect(ctx.destination);
+        }
 
         // Chromium (desktop Chrome/Edge and Quest Browser) delivers no samples from a
         // remote WebRTC stream into Web Audio unless the stream is also attached to a
@@ -664,13 +700,15 @@ class AvatarManager {
             const played = element.play();
             if (played && typeof played.catch === 'function') played.catch(() => { /* muted: allowed */ });
         }
-        peer.audio = { source, panner, gain, analyser, element, level: new Uint8Array(analyser.fftSize) };
+        peer.audio = { source, panner, gain, analyser, filter, shape, wet, element, level: new Uint8Array(analyser.fftSize) };
     }
 
     detachVoice(id) {
         const peer = this.remotes.get(id);
         if (!peer || !peer.audio) return;
-        for (const node of [peer.audio.source, peer.audio.panner, peer.audio.gain, peer.audio.analyser]) {
+        for (const node of [peer.audio.source, peer.audio.panner, peer.audio.gain, peer.audio.analyser,
+            peer.audio.filter, peer.audio.shape, peer.audio.wet]) {
+            if (!node) continue;
             try { node.disconnect(); } catch { /* ignore */ }
         }
         if (peer.audio.element) {
@@ -728,7 +766,8 @@ class AvatarManager {
     _updateCulling(peer) {
         const club = this.club, City = window.CityLayout;
         const away = !!(City && club._cityVisible === false
-            && City.exteriorAmount(peer.root.position.x, peer.root.position.z) > 0.5);
+            && City.exteriorAmount(peer.root.position.x, peer.root.position.z) > 0.5) ||
+            !!(peer.eventPerformer && club.peopleVisibility?.dj === false);
         const person = peer.person;
         const group = person && person.groups[person.current];
         const camera = club._playerCamera ? club._playerCamera() : this.scene?.activeCamera;
@@ -778,9 +817,11 @@ class AvatarManager {
             peer.chatPlane.dispose();
             peer.chatPlane = null;
         }
-        peer.nameplate.material.diffuseTexture.dispose();
-        peer.nameplate.material.dispose();
-        peer.nameplate.dispose();
+        if (peer.nameplate) {
+            peer.nameplate.material.diffuseTexture.dispose();
+            peer.nameplate.material.dispose();
+            peer.nameplate.dispose();
+        }
         this._disposePerson(peer);
         peer.body.dispose();
         peer.root.dispose();
@@ -790,7 +831,7 @@ class AvatarManager {
 
     /** What the people list shows. */
     list() {
-        return [...this.remotes.values()].map(peer => ({
+        return [...this.remotes.values()].filter(peer => !peer.eventPerformer).map(peer => ({
             id: peer.id, name: peer.name, pid: peer.pid, avatar: peer.avatarId,
             muted: peer.muted, speaking: peer.speaking, isHost: peer.isHost
         }));
@@ -839,10 +880,13 @@ class AvatarManager {
             this._updateBubble(peer);
 
             if (peer.audio && peer.audio.panner) {
-                AudioUtils.setPannerPosition(peer.audio.panner,
-                    root.position.x, root.position.y + (peer.seated ? 1.2 : peer.eyeHeight), root.position.z);
+                const voiceY = root.position.y + (peer.seated ? 1.2 : peer.eyeHeight);
+                AudioUtils.setPannerPosition(peer.audio.panner, root.position.x, voiceY, root.position.z);
+                if (this._frame % 3 === 0) this._updateVoiceAcoustics(peer, root.position.x, voiceY, root.position.z);
                 if (this._frame % 6 === 0) this._updateSpeaking(peer);
             }
+
+            this._updateFootsteps(peer, step);
 
             if (peer.emojiPlane) {
                 peer.emojiTimer -= step;
@@ -857,6 +901,36 @@ class AvatarManager {
 
     _hasTrackedHands(peer) {
         return !!(peer.hands.left || peer.hands.right);
+    }
+
+    /**
+     * A talker faces where their body faces; the room then colours the voice (distance and walls dull it, walls make
+     * it quieter, distance adds reverb). Every third frame: the targets are smoothed by the audio nodes themselves.
+     */
+    _updateVoiceAcoustics(peer, x, y, z) {
+        const audio = peer.audio, yaw = peer.root.rotation.y;
+        AudioUtils.setPannerOrientation(audio.panner, Math.sin(yaw), 0, Math.cos(yaw));
+        if (!audio.filter) return;
+        const acoustics = this.club.getVoiceAcoustics(x, y, z);
+        if (!acoustics) return;
+        const now = this.club.audioContext.currentTime;
+        audio.filter.frequency.setTargetAtTime(acoustics.cutoff, now, 0.1);
+        audio.shape.gain.setTargetAtTime(acoustics.level, now, 0.1);
+        audio.wet.gain.setTargetAtTime(acoustics.wet, now, 0.15);
+    }
+
+    /** A walking guest's footsteps, at a cadence that follows their speed (about 1.9 steps a second at a stroll). */
+    _updateFootsteps(peer, dt) {
+        const club = this.club;
+        if (typeof club.playFoley !== 'function') return;
+        if (!(peer.speed > 0.9) || peer.seated || peer.hidden || !peer.hasState) {
+            peer.stepClock = 0.5;
+            return;
+        }
+        peer.stepClock = (peer.stepClock || 0) + dt * Math.min(3.2, peer.speed / 0.74);
+        if (peer.stepClock < 1) return;
+        peer.stepClock -= 1;
+        club.playFoley('step', peer.root.position.x, peer.root.position.y + 0.05, peer.root.position.z);
     }
 
     _updateTrackedHands(peer, k, dt) {

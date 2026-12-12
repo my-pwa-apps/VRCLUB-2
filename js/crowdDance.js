@@ -95,12 +95,25 @@ class CrowdDance {
      * fallback (confirmed unanalysable playback, using an independent animation clock rather than detected beats) }.
      * `frac`: where the dancer's clip is now (0..1 of its loop), or null when it is not playing. Returns a reused
      * decision: { move, switched, speed, frac (the target, set when switched or when the clip must jump), snap }.
+     * Optional `suspension` (0..1) slows this local clip without changing the shared music clock.
      */
-    step(dancer, music, frac, out = {}) {
+    step(dancer, music, frac, out = {}, suspension = 0) {
         out.switched = false;
         out.snap = false;
         out.target = undefined;
         const bar = Math.floor(music.beat / 4);
+        const currentMove = suspension > 0 ? CrowdDance.MOVES[dancer.move] : null;
+        if (suspension > 0 && currentMove && frac != null) {
+            dancer.suspended = true;
+            dancer.lastBar = bar;
+            out.move = dancer.move;
+            const speed = dancer.hadBeat ? Math.max(40, music.bpm || 120) / CrowdDance.CLIP_BPM * (dancer.half ? 0.5 : 1)
+                : currentMove.freeSpeed || CrowdDance.FREE_SPEED;
+            out.speed = speed * (1 - 0.68 * suspension);
+            return out;
+        }
+        const rejoin = dancer.suspended;
+        dancer.suspended = false;
         // Keep confirmed unanalysable playback distinct from a detected musical pulse.
         let pulse = music.beatPresent ? true : music.rhythm ? 'rhythm' : music.fallback ? 'fallback' : false;
         // When the pulse changes (the kick drops out, or comes back) nobody on the floor notices on the same frame: each
@@ -120,6 +133,7 @@ class CrowdDance {
         }
 
         if (!pulse) {
+            dancer.rejoining = false;
             // No beat at all: nobody is on the grid. Most just sway, a few open their arms wide or reach up high, and
             // everybody may change their mind after a long while (`music.time`, in seconds, when the club supplies it).
             const entering = dancer.hadBeat !== false;
@@ -164,7 +178,7 @@ class CrowdDance {
                     : 0.08 + 0.14 * (1 - dancer.response);
             dancer.half = (pulse === 'rhythm' || move !== 'Groove_Sway') && this.rng() < halfChance && meta.beats <= 8;
             dancer.barsLeft = 4 + Math.floor(this.rng() * 5);
-            out.switched = move !== dancer.move || pick === 'drop';
+            out.switched = move !== dancer.move || (pick === 'drop' && !rejoin);
             if (out.switched) dancer.phaseOffset = Math.floor(this.rng() * meta.beats);
             dancer.move = move;
         }
@@ -174,10 +188,18 @@ class CrowdDance {
         const base = Math.max(40, music.bpm || 120) / CrowdDance.CLIP_BPM * k;
         // At half time a clap lands on the backbeat (2 and 4), not on 1 and 3.
         const anchor = dancer.half && meta.halfAnchor !== undefined ? meta.halfAnchor : meta.anchor;
+        if (rejoin && !out.switched && frac != null) {
+            // Rejoin the nearest beat of this same loop, not the old phrase position.
+            // A whole authored beat preserves contact timing without jumping the pose.
+            const grid = (music.beat - (dancer.lag || 0)) * k + anchor;
+            dancer.phaseOffset = Math.round(frac * meta.beats - grid);
+            dancer.rejoining = true;
+        }
         const target = CrowdDance.wrap01(((music.beat - (dancer.lag || 0)) * k + anchor + (dancer.phaseOffset || 0)) / meta.beats);
         out.move = dancer.move;
         out.target = target;
         if (out.switched || frac === null || frac === undefined) {
+            dancer.rejoining = false;
             out.frac = target;
             out.speed = base;
             return out;
@@ -185,7 +207,8 @@ class CrowdDance {
         // Phase lock: the error in beats of the music, closed over about a beat. A bigger one (a tempo jump) is caught up
         // faster still, and only nearly a full beat out is a jump, because a jump is a visible pop in the pose.
         const errorBeats = CrowdDance.wrapHalf(target - frac) * meta.beats / k;
-        if (Math.abs(errorBeats) > 0.9) {
+        if (Math.abs(errorBeats) <= 0.9) dancer.rejoining = false;
+        if (Math.abs(errorBeats) > 0.9 && !dancer.rejoining) {
             out.snap = true;
             out.frac = target;
             out.speed = base;

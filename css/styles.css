@@ -2,6 +2,7 @@
 /* GPU-accelerated, reduced blur/shadow complexity */
 
 :root {
+    color-scheme: dark;
     --blur-light: blur(8px);
     --blur-heavy: blur(12px);
     --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.3);
@@ -14,6 +15,30 @@
     --panel-border: rgba(255, 255, 255, 0.16);
     --transition-fast: 0.15s ease;
     --transition-normal: 0.25s ease;
+}
+
+select option,
+select optgroup {
+    color: #f8f9ff;
+    background-color: #10131d;
+}
+
+select option:checked {
+    color: #ffffff;
+    background-color: #263e61;
+}
+
+@media (forced-colors: active) {
+    select option,
+    select optgroup {
+        color: CanvasText;
+        background-color: Canvas;
+    }
+
+    select option:checked {
+        color: HighlightText;
+        background-color: Highlight;
+    }
 }
 
 .hidden { display: none !important; }
@@ -828,6 +853,24 @@ body:has(.panel:not(.hidden)) .payment-toggle,
     font-size: 12px;
     line-height: 1.4;
     opacity: 0.75;
+}
+
+.gashouder-crowd-range {
+    display: block;
+    width: 100%;
+    accent-color: var(--accent, #8fffee);
+}
+
+.gashouder-crowd-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.gashouder-crowd-summary output {
+    min-width: 7rem;
+    color: var(--text, #fff);
 }
 
 .vj-button {
@@ -2366,6 +2409,19 @@ body:has(.panel:not(.hidden), #modelCredits[open], #cameraControls.expanded, #so
     width: 100%;
 }
 
+.splash-venue-select {
+    display: block;
+    width: min(100%, 420px);
+    margin: 0 auto 10px;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.splash-venue-select:focus-visible {
+    outline: 2px solid #00ffff;
+    outline-offset: 2px;
+}
+
 /* A hint belongs to the control above it: keep them together, and space the pair from what follows. */
 .splash-toggle:has(+ .splash-hint) {
     margin-bottom: 0;
@@ -2645,6 +2701,46 @@ button:active,
 
     .splash-content {
         padding: 20px 14px;
+    }
+}
+
+@media (min-width: 700px) and (max-height: 760px) {
+    .splash-content {
+        padding: 14px 24px;
+    }
+
+    .splash-title {
+        margin-bottom: 4px;
+    }
+
+    .splash-wordmark {
+        width: min(100%, 500px);
+    }
+
+    .splash-subtitle {
+        margin-bottom: 10px;
+    }
+
+    .splash-warning {
+        margin: 8px auto;
+        padding: 7px 12px;
+        line-height: 1.35;
+    }
+
+    .splash-toggle {
+        min-height: 40px;
+        margin-bottom: 8px;
+        padding: 8px 12px;
+    }
+
+    .splash-venue-select {
+        min-height: 40px;
+        margin-bottom: 6px;
+    }
+
+    .splash-button {
+        margin-top: 8px;
+        padding: 10px 24px;
     }
 }
 

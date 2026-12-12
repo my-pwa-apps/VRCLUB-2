@@ -89,6 +89,93 @@ test('turning sharing off during upload queues removal rather than leaving the m
     assert.deepEqual(calls, ['PUT', 'DELETE']);
 });
 
+test('event consent is separate, scoped to one event and uses private event authorization for upload and download', async () => {
+    const data = new Uint8Array([11, 12, 13]);
+    const digest = Buffer.from(await webcrypto.subtle.digest('SHA-256', data)).toString('hex');
+    const calls = [];
+    const f = fixture(async (url, init) => {
+        calls.push({ url: String(url), ...init });
+        return init.method === 'GET' ? new Response(data) : Response.json({ model: { hash: digest } });
+    });
+    const id = '12345678-1234-4123-8123-123456789abc';
+    f.club.multiplayer = { liveEvent: { id, canManage: true, uploadedAvatars: true, listenerToken: 'c'.repeat(64) } };
+    f.sharing.connect(f.client);
+    await f.sharing._eventQueue;
+    assert.equal(calls.length, 0);
+    await f.sharing.setEventEnabled(true);
+    assert.equal(f.sharing.enabled, false, 'event consent must not enable ordinary room sharing');
+    assert.equal(calls[0].method, 'PUT');
+    assert.equal(new URL(calls[0].url).pathname, `/live/${id}/avatar`);
+    assert.equal(calls[0].headers.Authorization, `Bearer ${'c'.repeat(64)}`);
+    assert.equal(calls[0].url.includes('c'.repeat(64)), false);
+    assert.equal(calls[0].credentials, 'omit');
+    f.sharing._eventMutationAt = 0;
+    f.appearance.hat = 'beanie';
+    await f.sharing.syncEvent();
+    assert.equal(calls[1].method, 'POST', 'wardrobe changes reuse the validated GLB');
+    assert.deepEqual(new Uint8Array(await f.sharing.download('dj', { event: id, hash: digest, bytes: 3 })), data);
+    assert.equal(new URL(calls[2].url).searchParams.has('room'), false);
+    await assert.rejects(f.sharing.download('dj', { event: 'another-event', hash: digest, bytes: 3 }), /relay or event/);
+    await f.sharing.setEventEnabled(false);
+    assert.equal(calls.at(-1).method, 'DELETE');
+    f.sharing.setEnabled(true);
+    await f.sharing._queue;
+    assert.equal(new URL(calls.at(-1).url).pathname, '/avatars');
+    assert.equal(f.sharing.eventEnabled, false, 'room consent must not enable event sharing');
+    f.club.multiplayer.liveEvent = { ...f.club.multiplayer.liveEvent, id: '22345678-1234-4123-8123-123456789abc' };
+    const count = calls.length;
+    await f.sharing.syncEvent();
+    assert.equal(f.sharing.eventEnabled, false);
+    assert.equal(calls.length, count, 'a later event requires fresh consent');
+    f.sharing.dispose();
+});
+
+test('withdrawing event consent while uploading queues deletion and ending the event clears consent', async () => {
+    let started, release;
+    const writing = new Promise(resolve => { started = resolve; });
+    const blocked = new Promise(resolve => { release = resolve; });
+    const calls = [];
+    const f = fixture(async (url, init) => {
+        calls.push(init.method);
+        if (init.method === 'PUT') { started(); await blocked; }
+        return Response.json({ model: { hash: 'd'.repeat(64) } });
+    });
+    f.club.multiplayer = { liveEvent: { id: '12345678-1234-4123-8123-123456789abc',
+        canManage: true, uploadedAvatars: true, listenerToken: 'e'.repeat(64) } };
+    f.sharing.connect(f.client);
+    await f.sharing._eventQueue;
+    const upload = f.sharing.setEventEnabled(true);
+    await writing;
+    const withdrawal = f.sharing.setEventEnabled(false);
+    release();
+    await Promise.all([upload, withdrawal]);
+    assert.deepEqual(calls, ['PUT', 'DELETE']);
+    assert.equal(f.sharing._eventHash, null);
+    f.club.multiplayer.liveEvent = null;
+    await f.sharing.syncEvent();
+    assert.equal(f.sharing.eventEnabled, false);
+    f.sharing.dispose();
+});
+
+test('withdrawing event consent still deletes after an upload response is lost', async () => {
+    const calls = [];
+    const f = fixture(async (url, init) => {
+        calls.push(init.method);
+        if (init.method === 'PUT') throw new Error('The upload acknowledgement was lost.');
+        return Response.json({ model: null });
+    });
+    f.club.multiplayer = { liveEvent: { id: '12345678-1234-4123-8123-123456789abc',
+        canManage: true, uploadedAvatars: true, listenerToken: 'e'.repeat(64) } };
+    f.sharing.connect(f.client);
+    await f.sharing._eventQueue;
+    await f.sharing.setEventEnabled(true);
+    assert.match(f.errors.at(-1), /acknowledgement was lost/);
+    assert.equal(f.sharing._eventHash, null);
+    await f.sharing.setEventEnabled(false);
+    assert.deepEqual(calls, ['PUT', 'DELETE']);
+    f.sharing.dispose();
+});
+
 test('unsupported relays report failure, disconnect clears publication, and downloads enforce size and integrity', async () => {
     const data = new Uint8Array([11, 12, 13]);
     let response = () => new Response(data);

@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import sharp from 'sharp';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BACKGROUND = '#020202'; // the artwork's own background, sampled from its edges
@@ -31,7 +32,9 @@ try {
         const inner = Math.round(size * scale);
         await page.setContent(`<body style="margin:0;width:${size}px;height:${size}px;background:${BACKGROUND};display:grid;place-items:center">
             <img src="${source}" style="width:${inner}px;height:${inner}px;image-rendering:auto"></body>`, { waitUntil: 'load' });
-        await page.screenshot({ path: path.join(ROOT, 'icons', file) });
+        const screenshot = await page.screenshot();
+        await sharp(screenshot).png({ compressionLevel: 9, adaptiveFiltering: true, palette: false })
+            .toFile(path.join(ROOT, 'icons', file));
         await page.close();
         console.log(`Wrote icons/${file} (${size}x${size}${scale < 1 ? `, artwork at ${scale * 100}%` : ''})`);
     }

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import relay, { ClubRoom, derivePid } from '../worker/src/relay.js';
 import { privateRoomName } from '../worker/src/roomDirectory.js';
 import { LiveAudioEvent, LIVE_EVENT_LIMITS, liveEventCall, liveTokenHash, consumeLiveRate, opusDescription } from '../worker/src/liveEvents.js';
@@ -19,7 +20,7 @@ class Socket {
     addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
     last(type) { return this.sent.filter(msg => msg.type === type).at(-1); }
 }
-function fixture(t, capacity = 32) {
+function fixture(t, capacity = 32, avatars = false) {
     const db = new DatabaseSync(':memory:');
     db.exec('CREATE TABLE kv (namespace TEXT, key TEXT, value TEXT, PRIMARY KEY(namespace,key));');
     db.exec('CREATE TABLE access_rate_limits (key TEXT PRIMARY KEY, count INTEGER, expires_at INTEGER);');
@@ -46,6 +47,15 @@ function fixture(t, capacity = 32) {
     }
     const env = { MEDIA_TRANSPORT: 'sfu', SFU_APP_ID: 'event-test', SFU_APP_SECRET: 'test-only',
         ROOM_CAPACITY: String(capacity), ALLOWED_ORIGINS: ORIGIN };
+    const objects = new Map();
+    if (avatars) env.AVATAR_ASSETS = {
+        async put(key, bytes) { objects.set(key, bytes.slice(0)); },
+        async get(key) {
+            const bytes = objects.get(key);
+            return bytes ? { size: bytes.byteLength, body: new globalThis.Blob([bytes]).stream() } : null;
+        },
+        async delete(key) { objects.delete(key); }
+    };
     env.DB = {
         prepare(sql) {
             return { bind(...args) {
@@ -112,7 +122,17 @@ function fixture(t, capacity = 32) {
         for (const e of events.values()) if (e.media.retryTimer) clearTimeout(e.media.retryTimer);
         db.close();
     });
-    return { env, db, state, rooms, events, room, join, settle, request, create };
+    return { env, db, state, rooms, events, room, join, settle, request, create, objects };
+}
+
+const uploadedLook = { v: 1, outfit: 'casual', top: '#385e80', bottom: '#263448', glasses: 'round', hat: 'none' };
+const uploadedBytes = () => new Uint8Array(readFileSync(new URL('../js/models/avatars/club-crowd-m1.glb', import.meta.url))).buffer;
+function avatarRequest(f, id, token, method, body = null, query = '') {
+    return relay.fetch(new Request(`https://relay.example/live/${id}/avatar${query}`, {
+        method, body, headers: { Origin: ORIGIN, Authorization: `Bearer ${token}`,
+            'Content-Type': method === 'PUT' ? 'model/gltf-binary' : 'application/json',
+            'X-Avatar-Appearance': JSON.stringify(uploadedLook) }
+    }), f.env);
 }
 function provider(t) {
     const original = globalThis.fetch;
@@ -275,6 +295,208 @@ suite('live events: one Opus publisher serves direct subscriptions across rooms;
     assert.equal(calls.filter(call => call.body?.tracks?.some(track => track.location === 'local')).length, 1);
 });
 
+suite('event avatar consent is independent of room sharing and only admitted, unblocked attendees can download', async t => {
+    const f = fixture(t, 8, true);
+    provider(t);
+    const { id, event, result, guest: owner } = await f.create();
+    for (let i = 0; i < 7; i++) await admit(f, id);
+    const overflow = await admit(f, id);
+    const listener = await authenticate(event, 'listener', overflow.token);
+    const token = result.event.listenerToken;
+    assert.equal(result.event.uploadedAvatars, true);
+    assert.equal((await avatarRequest(f, id, result.publisherToken, 'PUT', uploadedBytes())).status, 403);
+    assert.equal((await avatarRequest(f, id, overflow.token, 'PUT', uploadedBytes())).status, 403);
+    const uploaded = await avatarRequest(f, id, token, 'PUT', uploadedBytes());
+    assert.equal(uploaded.status, 200);
+    const { model } = await uploaded.json();
+    const query = `?id=${owner.session.id}&hash=${model.hash}`;
+    assert.equal(f.objects.size, 1);
+    assert.equal(owner.session.uploadedAvatar, undefined, 'event consent does not grant room-scoped sharing');
+    assert.equal(listener.ws.last('event-performer').performer, null);
+    assert.equal((await avatarRequest(f, id, overflow.token, 'GET', null, query)).status, 404, 'not exposed before a live performance');
+    const publisher = await authenticate(event, 'publisher', result.publisherToken);
+    await media(event, publisher, { type: 'media-control', music: { available: true, playing: true } });
+    await media(event, publisher, { type: 'sfu', request: 1, slot: 'musicPub', action: 'publish', mid: '0', description: { type: 'offer', sdp: SDP } });
+    await media(event, publisher, { type: 'sfu', request: 2, slot: 'musicPub', action: 'ready' });
+    await liveEventCall(f.env, id, 'performer', { member: owner.session.id, pid: owner.session.pid,
+        room: owner.room._roomName, at: Date.now(), performer: { id: owner.session.id, pid: owner.session.pid,
+            avatar: owner.session.avatar, name: owner.session.name, state: { performing: true } } });
+    assert.deepEqual(listener.ws.last('event-performer').performer.uploadedAvatar, model);
+    assert.equal(model.event, id);
+    assert.equal(JSON.stringify(model).includes(token), false);
+    const download = await avatarRequest(f, id, overflow.token, 'GET', null, query);
+    assert.equal(download.status, 200);
+    assert.equal(download.headers.get('cache-control'), 'no-store');
+    assert.equal(download.headers.get('access-control-allow-origin'), ORIGIN);
+    assert.deepEqual(new Uint8Array(await download.arrayBuffer()), new Uint8Array(uploadedBytes()));
+    const late = await admit(f, id);
+    const lateMedia = await authenticate(event, 'listener', late.token);
+    assert.deepEqual(lateMedia.ws.last('event-performer').performer.uploadedAvatar, model);
+    event.event.members[overflow.session.id].blocked.push(owner.session.pid);
+    assert.equal((await avatarRequest(f, id, overflow.token, 'GET', null, query)).status, 403);
+    event.event.members[overflow.session.id].blocked = [];
+    event.event.ownerBlocks.push(overflow.session.pid);
+    assert.equal((await avatarRequest(f, id, overflow.token, 'GET', null, query)).status, 403);
+    event.event.ownerBlocks = [];
+    event.avatarMutationAt = 0;
+    assert.equal((await avatarRequest(f, id, token, 'POST', JSON.stringify({ ...uploadedLook, hat: 'beanie' }))).status, 200);
+    assert.equal(listener.ws.last('event-performer').performer.uploadedAvatar.appearance.hat, 'beanie');
+    event.performer.at = Date.now() - 3001;
+    assert.equal((await avatarRequest(f, id, overflow.token, 'GET', null, query)).status, 404);
+    event.performer.at = Date.now();
+    assert.equal((await avatarRequest(f, id, '0'.repeat(64), 'GET', null, query)).status, 403);
+    const get = f.env.AVATAR_ASSETS.get;
+    let started, release;
+    const reading = new Promise(resolve => { started = resolve; });
+    const blocked = new Promise(resolve => { release = resolve; });
+    f.env.AVATAR_ASSETS.get = async key => { const object = await get(key); started(); await blocked; return object; };
+    const inFlight = avatarRequest(f, id, overflow.token, 'GET', null, query);
+    await reading;
+    assert.equal((await avatarRequest(f, id, token, 'DELETE')).status, 200);
+    release();
+    assert.equal((await inFlight).status, 404, 'revocation must be rechecked after storage I/O');
+    assert.equal(f.objects.size, 0);
+    assert.equal(listener.ws.last('event-performer').performer.uploadedAvatar, null);
+    assert.equal((await avatarRequest(f, id, overflow.token, 'GET', null, query)).status, 404);
+});
+
+suite('event avatar revocation cancels in-flight uploads without blocking the event coordinator', async t => {
+    const f = fixture(t, 8, true);
+    const { id, event, result } = await f.create();
+    const token = result.event.listenerToken;
+    let started, release;
+    const writing = new Promise(resolve => { started = resolve; });
+    const blocked = new Promise(resolve => { release = resolve; });
+    const put = f.env.AVATAR_ASSETS.put;
+    f.env.AVATAR_ASSETS.put = async (key, bytes) => { await put(key, bytes); started(); await blocked; };
+    const upload = avatarRequest(f, id, token, 'PUT', uploadedBytes());
+    await writing;
+    assert.equal((await liveEventCall(f.env, id, 'info', {})).event.id, id);
+    assert.equal((await avatarRequest(f, id, token, 'DELETE')).status, 200);
+    release();
+    assert.equal((await upload).status, 409);
+    assert.equal(event.sharedAvatar, null);
+    assert.equal(f.objects.size, 0, 'cancelled uploads must retire their pending object');
+    f.env.AVATAR_ASSETS.put = put;
+    event.avatarUploadAt = event.avatarMutationAt = 0;
+    assert.equal((await avatarRequest(f, id, token, 'PUT', new Uint8Array(8 * 1024 * 1024 + 1))).status, 400);
+    assert.equal(f.objects.size, 0);
+});
+
+for (const reason of ['departure', 'end', 'expiry']) {
+    suite(`event avatar access and storage are withdrawn on creator ${reason}`, async t => {
+        const f = fixture(t, 8, true);
+        const { id, event, result, guest: owner } = await f.create();
+        const token = result.event.listenerToken;
+        assert.equal((await avatarRequest(f, id, token, 'PUT', uploadedBytes())).status, 200);
+        if (reason === 'departure') owner.room._onClose(owner.ws, owner.session);
+        else if (reason === 'end') await f.request(owner, 'end', {}, 2);
+        else { event.event.expires = Date.now() - 1; await event.alarm(); }
+        await f.settle();
+        assert.equal(event.sharedAvatar, null);
+        assert.equal(f.objects.size, 0);
+        assert.equal((await avatarRequest(f, id, token, 'PUT', uploadedBytes())).status, 403);
+    });
+}
+
+suite('live events: only the live creator projects acknowledged appearance and hands into overflow without copying membership', async t => {
+    const f = fixture(t, 8);
+    provider(t);
+    const { id, event, result, guest: owner } = await f.create();
+    const appearance = { v: 1, base: 'f2', hair: 'short', outfit: 'casual',
+        skin: '#c69578', hairColor: '#302018', top: '#204060', bottom: '#181828' };
+    owner.room._onMessage(owner.ws, owner.session, { data: JSON.stringify({ type: 'avatar', avatar: 'f2', appearance }) });
+    const neighbor = await admit(f, id);
+    for (let i = 0; i < 6; i++) await admit(f, id);
+    const overflow = await admit(f, id);
+    assert.equal(overflow.index, 1);
+    const listener = await authenticate(event, 'listener', overflow.token);
+    const sendPose = async (guest, performing = true) => {
+        guest.session._performerSentAt = 0;
+        guest.room._onMessage(guest.ws, guest.session, { data: JSON.stringify({ type: 'state', state: {
+            x: 0, y: 3.5, z: -16, floorY: 1.8, rotY: 0, eh: 1.7, performing,
+            avatar: 'm9', name: 'Forged name',
+            hands: { left: { x: -0.3, y: -0.4, z: 0.3, fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0 } }
+        } }) });
+        await f.settle();
+    };
+    await sendPose(owner);
+    assert.equal(listener.ws.last('event-performer').performer, null, 'a private test is not event presence');
+    const publisher = await authenticate(event, 'publisher', result.publisherToken);
+    await media(event, publisher, { type: 'media-control', music: { available: true, playing: true } });
+    await media(event, publisher, { type: 'sfu', request: 1, slot: 'musicPub', action: 'publish', mid: '0', description: { type: 'offer', sdp: SDP } });
+    await media(event, publisher, { type: 'sfu', request: 2, slot: 'musicPub', action: 'ready' });
+    await sendPose(overflow);
+    assert.equal(listener.ws.last('event-performer').performer, null, 'an overflow host cannot impersonate the event DJ');
+    await sendPose(owner);
+    const projected = listener.ws.last('event-performer').performer;
+    assert.equal(projected.id, owner.session.id);
+    assert.equal(projected.pid, owner.session.pid);
+    assert.equal(projected.name, owner.session.name);
+    assert.equal(projected.avatar, owner.session.avatar);
+    assert.deepEqual(projected.appearance, appearance);
+    assert.equal(projected.state.hands.left.x, -0.3);
+    assert.equal(projected.state.name, undefined);
+    assert.equal(projected.state.avatar, undefined);
+    assert.ok(listener.ws.last('event-performer').ttlMs > 0);
+    assert.equal(overflow.room.sessions.size, 1, 'a projected performer is not a room member');
+    assert.equal(overflow.ws.sent.some(msg => msg.type === 'join' && msg.id === owner.session.id), false);
+    assert.equal(JSON.stringify(event.performer).includes(result.publisherToken), false);
+    const late = await admit(f, id);
+    const lateMedia = await authenticate(event, 'listener', late.token);
+    assert.equal(lateMedia.ws.last('event-performer').performer.id, owner.session.id);
+    owner.room.hostId = neighbor.session.id;
+    await sendPose(owner);
+    assert.equal(listener.ws.last('event-performer').performer.id, owner.session.id, 'social host handover does not change the DJ');
+
+    overflow.session.blocked.add(owner.session.pid);
+    overflow.room._liveHeartbeat(true);
+    await f.settle();
+    assert.equal(listener.ws.last('event-performer').performer, null);
+    overflow.session.blocked.clear();
+    overflow.room._liveHeartbeat(true);
+    await f.settle();
+    assert.equal(listener.ws.last('event-performer').performer.id, owner.session.id);
+    owner.session.blocked.add(overflow.session.pid);
+    owner.room._liveHeartbeat(true);
+    await f.settle();
+    assert.equal(listener.ws.last('event-performer').performer, null, 'creator blocks apply across rooms too');
+    owner.session.blocked.clear();
+    owner.room._liveHeartbeat(true);
+    await f.settle();
+
+    await sendPose(owner, false);
+    assert.equal(listener.ws.last('event-performer').performer, null, 'stopping perform mode restores room DJs');
+    await sendPose(owner);
+    await f.request(owner, 'rotate');
+    assert.equal(listener.ws.last('event-performer').performer, null, 'rotating the broadcaster revokes its performer too');
+    assert.equal(event.performer, null);
+});
+
+suite('live events: stale performer snapshots and creator departure cannot leave a cross-room ghost', async t => {
+    const f = fixture(t, 8);
+    provider(t);
+    const { id, event, result, guest: owner } = await f.create();
+    const publisher = await authenticate(event, 'publisher', result.publisherToken);
+    await media(event, publisher, { type: 'media-control', music: { available: true, playing: true } });
+    await media(event, publisher, { type: 'sfu', request: 1, slot: 'musicPub', action: 'publish', mid: '0', description: { type: 'offer', sdp: SDP } });
+    await media(event, publisher, { type: 'sfu', request: 2, slot: 'musicPub', action: 'ready' });
+    for (let i = 0; i < 7; i++) await admit(f, id);
+    const admitted = await admit(f, id);
+    const listener = await authenticate(event, 'listener', admitted.token);
+    const body = { member: owner.session.id, pid: owner.session.pid, room: 'lobby', at: Date.now(),
+        performer: { id: owner.session.id, pid: owner.session.pid, name: owner.session.name,
+            avatar: owner.session.avatar, appearance: null, state: { x: 0, y: 3.5, z: -16, rotY: 0, performing: true } } };
+    await liveEventCall(f.env, id, 'performer', { ...body, at: Date.now() - 3000 });
+    assert.equal(listener.ws.last('event-performer').performer, null);
+    await liveEventCall(f.env, id, 'performer', body);
+    assert.equal(listener.ws.last('event-performer').performer.id, owner.session.id);
+    owner.room._onClose(owner.ws, owner.session);
+    await f.settle();
+    assert.equal(listener.ws.last('event-performer').performer, null);
+    await assert.rejects(liveEventCall(f.env, id, 'performer', body), /admitted event creator/);
+});
+
 suite('live events: rotation revokes old secrets, duplicate publishers/listeners fail, departed tickets cannot reconnect', async t => {
     const f = fixture(t);
     const { id, event, result, guest: owner } = await f.create();
@@ -330,6 +552,41 @@ suite('live events: creator blocks revoke subscription visibility, end and lifet
     await other.event.alarm();
     assert.equal(other.event.event.ended, true);
     assert.equal(LIVE_EVENT_LIMITS.lifetimeMs, 43200000);
+});
+
+suite('live heartbeat renews persisted tickets without redundant media reconciliation', async t => {
+    const f = fixture(t);
+    const { id, event, guest: owner } = await f.create();
+    const admitted = await admit(f, id);
+    const ticket = event.event.members[admitted.session.id];
+    ticket.expires = Date.now() + 1000;
+    const previousExpiry = ticket.expires;
+    let refreshes = 0, reconciliations = 0;
+    const refresh = event.media.refresh.bind(event.media);
+    const reconcile = event.media.reconcile.bind(event.media);
+    event.media.refresh = () => { refreshes++; };
+    event.media.reconcile = () => { reconciliations++; };
+
+    await liveEventCall(f.env, id, 'heartbeat', {
+        room: 'lobby', members: admitted.room._liveMembers()
+    });
+    await f.settle();
+    assert.ok(ticket.expires > previousExpiry);
+    assert.equal((await event.state.storage.get('event')).members[admitted.session.id].expires, ticket.expires,
+        'the membership renewal remains persisted');
+    assert.equal(refreshes, 0);
+    assert.equal(reconciliations, 0);
+
+    owner.session.blocked.add(admitted.session.pid);
+    await liveEventCall(f.env, id, 'heartbeat', {
+        room: 'lobby', members: admitted.room._liveMembers()
+    });
+    await f.settle();
+    assert.deepEqual(event.event.ownerBlocks, [admitted.session.pid]);
+    assert.equal(refreshes, 1, 'a changed block policy refreshes authorization immediately');
+    assert.equal(reconciliations, 1, 'a changed block policy schedules provider cleanup');
+    event.media.refresh = refresh;
+    event.media.reconcile = reconcile;
 });
 
 suite('live events: stale members/reservations and idle unauthenticated sockets are bounded', async t => {

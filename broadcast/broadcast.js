@@ -4,6 +4,13 @@
     const el = Object.fromEntries(['discover', 'input', 'start', 'stop', 'status', 'format', 'left', 'right', 'leftValue', 'rightValue', 'clipping']
         .map(id => [id, document.getElementById(id)]));
     const params = new URLSearchParams(window.location.search);
+    const venue = params.get('venue');
+    if (venue === 'nocturne' || venue === 'gashouder') {
+        const clubUrl = new URL('../', window.location.href);
+        clubUrl.searchParams.set('liveInput', '1');
+        clubUrl.searchParams.set('venue', venue);
+        document.getElementById('openClub').href = clubUrl.href;
+    }
     const eventId = params.get('event');
     const serverUrl = params.get('server');
     let token = '';

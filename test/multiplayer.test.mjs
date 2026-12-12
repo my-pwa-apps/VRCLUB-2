@@ -570,6 +570,149 @@ test('gestures, emoji and the mic do nothing while disconnected', async () => {
     assert.deepEqual(plain(mp.people()), []);
 });
 
+test('VR microphone shows permission progress and failure rather than claiming it turned off', async () => {
+    const { mp, context, window } = connectedController();
+    context.VRClubAnimationFinish = class {};
+    vm.runInContext(readClubSource(join(ROOT, 'js/club/10-ui.js')), context);
+    const ui = Object.create(window.VRClubUI.prototype);
+    ui._multiplayer = () => mp;
+    ui._refreshVRQuickMenu = () => {};
+    const messages = [];
+    ui.showErrorMessage = message => messages.push(message);
+    let rejectCapture;
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise((resolve, reject) => { rejectCapture = reject; }) } };
+    const pending = ui._runVRNetworkAction({ op: 'mic' });
+    assert.equal(mp.micStarting, true);
+    assert.match(ui._vrNetSubtitle('voiceAudience'), /ALLOW MICROPHONE/);
+    assert.equal(ui._vrNetValue({ op: 'mic' }, false), 'PRESS TO CANCEL');
+    const error = new Error('Permission denied');
+    error.name = 'NotAllowedError';
+    rejectCapture(error);
+    await pending;
+    assert.equal(mp.micEnabled, false);
+    assert.equal(mp.micStarting, false);
+    assert.match(ui._vrNetSubtitle('voiceAudience'), /QUEST BROWSER SETTINGS/);
+    assert.equal(ui._vrNetValue({ op: 'mic' }, false), 'SEE MIC PAGE');
+    assert.ok(!messages.includes('Microphone off'));
+});
+
+test('a pending microphone request cannot block or overwrite a later room attempt', async () => {
+    const { mp, context } = connectedController();
+    const captures = [];
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise((resolve, reject) => captures.push({ resolve, reject })) } };
+    const first = mp.toggleMic();
+    mp.disconnect();
+    mp.connect({ serverUrl: 'wss://relay.example', room: 'next' });
+    FakeSocket.instances.at(-1).receive({ type: 'welcome', id: 'me', hostId: 'me', peers: [] });
+    const second = mp.toggleMic();
+    const oldError = new Error('Old request denied');
+    oldError.name = 'NotAllowedError';
+    captures[0].reject(oldError);
+    await first;
+    assert.equal(mp.micStarting, true);
+    assert.match(mp.micStatus, /permission/);
+    const error = new Error('New request denied');
+    error.name = 'NotAllowedError';
+    captures[1].reject(error);
+    await second;
+    assert.equal(mp.micStarting, false);
+    assert.match(mp.micStatus, /Quest Browser/);
+});
+
+test('VR microphone reports an SFU publication failure instead of an off confirmation', async () => {
+    const { mp } = connectedController();
+    mp.client.enableVoice = async () => {
+        mp.client.disableVoice();
+        mp.client.onError(new Error('SFU negotiation timed out.'));
+    };
+    assert.equal(await mp.toggleMic(), false);
+    assert.equal(mp.micStarting, false);
+    assert.match(mp.micStatus, /SFU negotiation timed out/);
+});
+
+test('unanswered microphone permission expires, allows retry and stops a late capture', async () => {
+    const { mp, context } = connectedController();
+    const timers = new Map();
+    let timerId = 0;
+    context.setTimeout = (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; };
+    context.clearTimeout = id => timers.delete(id);
+    const captures = [];
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise(resolve => captures.push(resolve)) } };
+    const first = mp.toggleMic();
+    const deadline = [...timers.values()].find(timer => timer.ms === 30000);
+    assert.ok(deadline);
+    deadline.fn();
+    assert.equal(await first, false);
+    assert.equal(mp.micStarting, false);
+    assert.match(mp.micStatus, /permission timed out/);
+    const second = mp.toggleMic();
+    let stopped = 0;
+    captures[0]({ getTracks: () => [{ stop() { stopped++; } }] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(stopped, 1);
+    assert.equal(mp.micEnabled, false);
+    assert.equal(mp.micStarting, true);
+    captures[1]({ getTracks: () => [] });
+    assert.equal(await second, true);
+    assert.equal(mp.micStarting, false);
+    assert.equal(timers.size, 0);
+    mp.disconnect();
+});
+
+test('microphone startup can be cancelled and retried without an old completion clearing the new request', async () => {
+    const { mp, context } = connectedController();
+    const captures = [];
+    context.navigator = { mediaDevices: { getUserMedia: () => new Promise(resolve => captures.push(resolve)) } };
+    const first = mp.toggleMic();
+    assert.equal(await mp.toggleMic(), false);
+    assert.equal(mp.micStarting, false);
+    const second = mp.toggleMic();
+    await first;
+    assert.equal(mp.micStarting, true);
+    assert.equal(captures.length, 2);
+    let stopped = false;
+    captures[0]({ getTracks: () => [{ stop() { stopped = true; } }] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(stopped, true);
+    assert.equal(mp.micEnabled, false);
+    captures[1]({ getTracks: () => [] });
+    assert.equal(await second, true);
+    mp.disconnect();
+});
+
+test('microphone leaves starting state as soon as capture begins and can mute instantly while SFU connects', async () => {
+    const { mp, club, context } = connectedController();
+    const toasts = [];
+    club.showErrorMessage = msg => toasts.push(msg);
+    let stopped = 0;
+    context.navigator = {
+        mediaDevices: {
+            getUserMedia: async () => ({ getTracks: () => [{ stop() { stopped++; } }], getAudioTracks: () => [{}] })
+        }
+    };
+    let resolvePublish;
+    mp.client.sfu = {
+        publish: () => new Promise(resolve => { resolvePublish = resolve; }),
+        closeSlot: () => Promise.resolve(),
+        dispose() {},
+        slots: new Map()
+    };
+    const turnOn = mp.toggleMic();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(mp.micEnabled, true, 'microphone is active immediately after getUserMedia');
+    assert.equal(mp.micStarting, false, 'UI does not remain stuck in starting while SFU negotiates');
+    assert.match(mp.micStatus, /Connecting microphone/);
+
+    assert.equal(await mp.toggleMic(), false, 'muting during SFU negotiation turns off immediately');
+    assert.equal(mp.micEnabled, false);
+    assert.equal(stopped, 1);
+    resolvePublish();
+    assert.equal(await turnOn, false);
+    assert.equal(mp.micEnabled, false);
+    assert.deepEqual(toasts, []);
+    mp.disconnect();
+});
+
 test('a head nod in VR becomes the nod gesture, once, and never when looking up and staying there', () => {
     const { mp, socket } = connectedController();
     let pitch = 0;
@@ -1169,6 +1312,28 @@ test('followers adopt room performance without persisting the host DJ choice, re
     mp.disconnect();
 });
 
+test('a desktop performing host temporarily replaces the resident DJ only in the host room', async () => {
+    const { sanitizeShow } = await import('../worker/src/relay.js');
+    const env = attachPerformance(connectedController());
+    const { club, mp, storage } = env;
+    club.performingAsDJ = true;
+    club.isInVRMode = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false);
+    assert.equal(club.peopleVisibility.dj, true);
+    assert.equal(storage.getItem('vrclub.hiddenPeople'), null);
+    club.isInVRMode = true;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, true, 'a tracked VR player is not forced into the booth');
+    club.isInVRMode = false;
+    club.performingAsDJ = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, true);
+    club.setPeopleVisible('dj', false);
+    club.performingAsDJ = true;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false);
+    club.performingAsDJ = false;
+    assert.equal(sanitizeShow(mp._buildShowFrame()).dj, false, 'a personal hide survives the performance');
+    mp.disconnect();
+});
+
 test('disconnecting or blocking the host restores the local effects and DJ preference, and late welcome frames apply performance', () => {
     for (const action of ['disconnect', 'block']) {
         const env = attachPerformance(makeController());
@@ -1229,7 +1394,7 @@ test('under manual control the host publishes its console and never the director
     const frame = socket.last('show');
     assert.equal(frame.m, 'manual');
     assert.ok(!('mv' in frame));
-    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
+    assert.deepEqual({ ...frame.fx }, { lightsActive: true, lasersActive: false, laserCanopyActive: false, laserCanopyColorIndex: -1, laserCanopyPattern: -1, gashouderRoofActive: true, gashouderRoofBrightness: 1, gashouderRoofPattern: -1, gashouderRoofColorIndex: -1, laserSpeed: 1.5, spotlightMode: 2, ledPattern: 7, vjMaster: 0.8, spotPrismActive: false,
         showProgram: 'nocturne', laserSheetSpeed: 1, laserSheetBrightness: 1,
         spotBrightness: 1, laserBrightness: 1, ledWallBrightness: 1 });
 });
