@@ -27,82 +27,11 @@ window.signagePlan = signagePlan;
 class VRClubEnvironment extends VRClubRendering {
     // === DANCE FLOOR EDGE LIGHTING ===
     createDanceFloorLighting() {
-        log.info("💃 Creating dance floor edge lighting...");
-        
-        const gapMat = this.materialFactory.getPreset('floorTileGap');
-        
-        // Dance floor boundary (centered at z=-12)
-        const danceFloorBounds = {
-            x: { min: -8, max: 8 },
-            z: { min: -18, max: -6 },
-            center: { x: 0, z: -12 }
-        };
-        
-        // === PERIMETER LED STRIPS ===
-        const edgeStrips = [
-            // Front edge
-            { x: danceFloorBounds.x.min, z: danceFloorBounds.z.max, w: 16, d: 0.08, rotY: 0 },
-            // Back edge
-            { x: danceFloorBounds.x.min, z: danceFloorBounds.z.min, w: 16, d: 0.08, rotY: 0 },
-            // Left edge
-            { x: danceFloorBounds.x.min, z: danceFloorBounds.z.min, w: 0.08, d: 12, rotY: 0 },
-            // Right edge
-            { x: danceFloorBounds.x.max, z: danceFloorBounds.z.min, w: 0.08, d: 12, rotY: 0 }
-        ];
-        
-        this.danceFloorLEDs = []; // Store for animation
-        
-        edgeStrips.forEach((strip, i) => {
-            const led = BABYLON.MeshBuilder.CreateBox(`danceFloorLED${i}`, {
-                width: strip.w, height: 0.02, depth: strip.d
-            }, this.scene);
-            led.position = new BABYLON.Vector3(
-                strip.x + strip.w / 2,
-                0.01,
-                strip.z + strip.d / 2
-            );
-            const mat = this.materialFactory.createStandardMaterial(`danceFloorLEDMat${i}`, {
-                mutable: true, // colour written at runtime
-                emissiveColor: [0, 0.5, 1],
-                disableLighting: true
-            });
-            led.material = mat;
-            
-            this.danceFloorLEDs.push({ mesh: led, material: mat });
-        });
-        
-        // === FLOOR TILE GRID PATTERN ===
-        // Create subtle tile gaps for realism
-        const tileSize = 2; // 2m x 2m tiles
-        const tileGaps = [];
-        for (let x = danceFloorBounds.x.min; x <= danceFloorBounds.x.max; x += tileSize) {
-            const gapLine = BABYLON.MeshBuilder.CreateBox(`tileGapX_${x}`, {
-                width: 0.02, height: 0.005, depth: 12
-            }, this.scene);
-            gapLine.position = new BABYLON.Vector3(x, 0.002, -12);
-            gapLine.material = gapMat;
-            tileGaps.push(gapLine);
-        }
-        
-        for (let z = danceFloorBounds.z.min; z <= danceFloorBounds.z.max; z += tileSize) {
-            const gapLine = BABYLON.MeshBuilder.CreateBox(`tileGapZ_${z}`, {
-                width: 16, height: 0.005, depth: 0.02
-            }, this.scene);
-            gapLine.position = new BABYLON.Vector3(0, 0.002, z);
-            gapLine.material = gapMat;
-            tileGaps.push(gapLine);
-        }
-
-        const mergedTileGaps = BABYLON.Mesh.MergeMeshes(tileGaps, true, true, undefined, false, false);
-        if (mergedTileGaps) {
-            mergedTileGaps.name = 'mergedDanceFloorTileGaps';
-            mergedTileGaps.material = gapMat;
-            mergedTileGaps.isPickable = false;
-            mergedTileGaps.freezeWorldMatrix();
-            mergedTileGaps.doNotSyncBoundingInfo = true;
-        }
-        
-        log.info("✅ Created dance floor edge lighting and tile pattern");
+        // Recessed diffusers are shaded directly on the concrete. Keep the four
+        // independently animated channels without adding meshes or tile overlays.
+        this.danceFloorLEDs = Array.from({ length: 4 }, () => ({
+            material: { emissiveColor: new BABYLON.Color3() }
+        }));
     }
 
     // === SAFETY & ATMOSPHERE DETAILS ===
@@ -125,8 +54,8 @@ class VRClubEnvironment extends VRClubRendering {
             const stepLight = BABYLON.MeshBuilder.CreateDisc(`stepLight_${x}`, {
                 radius: 0.06, tessellation: 8
             }, this.scene);
-            stepLight.position = new BABYLON.Vector3(x, 0.52, platformEdgeZ);
-            stepLight.rotation.x = -Math.PI / 2; // Face upward
+            stepLight.position = new BABYLON.Vector3(x, 0.522, platformEdgeZ - 0.095);
+            stepLight.rotation.x = Math.PI / 2; // Face upward
             stepDiscs.push(stepLight);
         }
         const stepLights = BABYLON.Mesh.MergeMeshes(stepDiscs, true);

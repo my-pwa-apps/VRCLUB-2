@@ -773,6 +773,6 @@ These are tracked in `BACKLOG.md` and must be closed before any public release:
 
 ## Stage apron
 
-`js/models/stage/apron.glb` is original geometry generated with Blender 4.3.
+`js/models/stage/metalwork.glb` is original geometry generated with Blender 4.3.
 Rebuild with `blender -b --factory-startup -P scripts/build-stage.py` from the project root.
-Six metal bays share a vertex-coloured mesh and one material with no external textures.
+The riser, console fins, LED frame and copper wall lights use two primitives, including the opal diffusers, with no external textures.

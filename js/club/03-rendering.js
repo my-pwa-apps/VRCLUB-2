@@ -440,6 +440,43 @@ class VRClubRendering extends VRClubLifecycle {
         });
     }
 
+    // Fixed luminaires are evaluated in metres, within the material's existing pass.
+    // Their pools stay attached to the architecture in stereo and do not use light slots.
+    _addSurfaceLight(material, name, fragment, hook = 'CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION') {
+        if (!BABYLON.MaterialPluginBase || this.engine.isWebGPU) return;
+        class SurfaceLight extends BABYLON.MaterialPluginBase {
+            constructor() {
+                super(material, name, 215, undefined, true, true);
+                this.doNotSerialize = true;
+            }
+            getCustomCode(stage) {
+                return stage === 'fragment' ? { [hook]: fragment } : null;
+            }
+        }
+        return new SurfaceLight();
+    }
+
+    _lightBarWood(material) {
+        this._addSurfaceLight(material, 'ClubBarJoinery', `
+            // Pendants 1.6 m apart. The brass rail is just below the front lip.
+            vec3 qBar = vPositionW - vec3(10.1, 1.1, -12.2);
+            qBar.z -= clamp(floor(qBar.z / 1.6 + .5), 0., 3.) * 1.6;
+            float coneBar = max(0., 1. - .86 * dot(qBar.xz, qBar.xz));
+            vec3 lampsBar = vec3(2.6, 1.42, .62) * coneBar * coneBar * max(normalW.y, 0.);
+            // Include the shallow grooves between the timber battens.
+            float dyBar = vPositionW.y - 1.03;
+            float dxBar = vPositionW.x - 9.64;
+            vec3 lipBar = vec3(1.7,.095,.35) / (1. + 55. * (dyBar*dyBar + dxBar*dxBar));
+            float toeBar = vPositionW.y - .1;
+            lipBar += vec3(.022,.32,1.) / (1. + 90. * (toeBar*toeBar + dxBar*dxBar));
+            float edgeBar = 1. - smoothstep(9.66, 9.70, vPositionW.x);
+            finalDiffuse += surfaceAlbedo * (lampsBar + lipBar * (.48 + .52 * edgeBar) * max(0., -normalW.x));
+            vec3 glossBar = reflect(-viewDirectionW, normalW);
+            float glintBar = max(0., dot(glossBar, normalize(vec3(0.,1.26,0.) - qBar)));
+            finalDiffuse += vec3(.15,.077,.034) * pow(glintBar, 28.) * max(normalW.y, 0.);
+        `);
+    }
+
     // Approximate indirect light on the concrete in the existing PBR pass. World-space
     // distances keep the pools fixed between eyes. The broad sheen follows each eye.
     _installFloorLighting(material) {
@@ -455,11 +492,17 @@ class VRClubRendering extends VRClubLifecycle {
                 this._enable(true);
             }
             getUniforms() {
-                return { externalUniforms: names };
+                return { externalUniforms: [...names, 'wallAvailable'] };
+            }
+            getSamplers(samplers) {
+                samplers.push('clubWall');
             }
             // The floor is frozen, so ordinary material binds can be skipped.
             hardBindForSubMesh(buffer, scene, engine, subMesh) {
                 const effect = subMesh.effect;
+                const wall = club._ledWall?.texture;
+                effect.setFloat('wallAvailable', wall ? 1 : 0);
+                if (wall) effect.setTexture('clubWall', wall);
                 for (let i = 0; i < names.length; i++) {
                     const colour = i < 3 ? zones[i] : club.danceFloorLEDs?.[i - 3]?.material.emissiveColor;
                     if (colour) effect.setColor3(names[i], colour);
@@ -470,6 +513,8 @@ class VRClubRendering extends VRClubLifecycle {
                 if (stage !== 'fragment') return null;
                 return {
                     CUSTOM_FRAGMENT_DEFINITIONS: `
+                        uniform sampler2D clubWall;
+                        uniform float wallAvailable;
                         uniform vec3 wallLeft, wallCentre, wallRight;
                         uniform vec3 stripFront, stripBack, stripLeft, stripRight;
                     `,
@@ -477,11 +522,24 @@ class VRClubRendering extends VRClubLifecycle {
                         // Distance to finite strips, including the rounded falloff past each end.
                         vec2 pClub = vPositionW.xz - vec2(0.0, -12.0);
                         vec2 endsClub = max(abs(pClub) - vec2(8.0, 6.0), 0.0);
-                        vec4 deltaClub = pClub.yyxx - vec4(6.04, -5.96, -7.96, 8.04);
+                        vec4 deltaClub = pClub.yyxx - vec4(6., -6., -8., 8.);
                         vec4 d2Club = deltaClub * deltaClub + endsClub.xxyy * endsClub.xxyy;
                         vec4 poolClub = 1.0 / (1.0 + 74.0 * d2Club);
                         vec3 edgeClub = stripFront * poolClub.x + stripBack * poolClub.y
                                       + stripLeft * poolClub.z + stripRight * poolClub.w;
+
+                        // Filter the narrow diffuser over the pixel footprint at shallow angles.
+                        #if defined(WEBGL2) || defined(GL_OES_standard_derivatives)
+                        vec4 edgeWidth = clamp(fwidth(deltaClub), vec4(.002), vec4(.42));
+                        #else
+                        vec4 edgeWidth = vec4(.024);
+                        #endif
+                        vec4 distanceClub = sqrt(d2Club);
+                        vec4 bandClub = clamp((.019 - distanceClub) / edgeWidth + .5, 0., 1.)
+                                      * min(vec4(1.), .038 / edgeWidth);
+                        vec3 coreClub = stripFront * bandClub.x + stripBack * bandClub.y
+                                      + stripLeft * bandClub.z + stripRight * bandClub.w;
+                        finalEmissive += 1.45 * coreClub;
 
                         // Wall at z=-20. Fade the lower panels behind the raised DJ platform.
                         float zClub = max(0.0, vPositionW.z + 20.0);
@@ -496,7 +554,47 @@ class VRClubRendering extends VRClubLifecycle {
                         float sheenClub = max(0.0, -rayClub.z);
                         vec3 spillClub = washClub * reachClub * (1.0 - 0.78 * boothClub)
                                        * (0.18 + 0.32 * sheenClub * sheenClub);
-                        finalDiffuse += (0.32 * edgeClub + spillClub) * surfaceAlbedo * aoOut.ambientOcclusionColor;
+                        // Intersect the reflected eye ray with the live panel plane. The
+                        // panel texture uses nearest sampling, so filter the four neighbours
+                        // explicitly. No screen-space history, mirror camera or extra upload.
+                        vec3 mirrorClub = reflect(-viewDirectionW, normalize(mix(vec3(0.,1.,0.), normalW, .28)));
+                        float facingClub = -mirrorClub.z;
+                        vec3 reflectionClub = vec3(0.);
+                        if (facingClub > .15 && zClub > 0. && wallAvailable > .5) {
+                            vec2 hit = vPositionW.xy + mirrorClub.xy * (zClub / facingClub);
+                            vec2 grid = vec2(hit.x / 1.2 + 10., hit.y - .55);
+                            vec2 pitch = vec2(1./21., .1);
+                            vec2 base = (floor(grid) + .5) * pitch;
+                            vec2 blend = fract(grid);
+                            vec3 row0 = mix(texture2D(clubWall, base).rgb,
+                                            texture2D(clubWall, base + vec2(pitch.x, 0.)).rgb, blend.x);
+                            vec3 row1 = mix(texture2D(clubWall, base + vec2(0., pitch.y)).rgb,
+                                            texture2D(clubWall, base + pitch).rgb, blend.x);
+                            float fade = smoothstep(.15, .55, facingClub) * smoothstep(0., .7, hit.y)
+                                       * (1. - smoothstep(9., 10., hit.y)) * (1. - smoothstep(11., 12.6, abs(hit.x)));
+                            // The riser and console hide the lowest reflected rows.
+                            float clearDeck = smoothstep(.42, .78, hit.y * max(zClub - 4., 0.) / zClub);
+                            float clearDesk = smoothstep(1.25, 1.65, hit.y * max(zClub - 2., 0.) / zClub);
+                            float deckX = abs(mix(hit.x, vPositionW.x, min(1., 4. / zClub)));
+                            float deskX = abs(mix(hit.x, vPositionW.x, min(1., 2. / zClub)));
+                            fade *= mix(clearDeck, 1., smoothstep(2.85, 3.2, deckX));
+                            fade *= mix(clearDesk, 1., smoothstep(1.85, 2.2, deskX));
+                            float grazing = 1. - clamp(dot(viewDirectionW, normalW), 0., 1.);
+                            reflectionClub = min(mix(row0, row1, blend.y), vec3(1.)) * fade
+                                           * (.045 + .26 * grazing * grazing) * (1. - .68 * roughness);
+                        }
+                        // Line sources beneath the counter, pendant scallops and blue stair markers.
+                        vec2 barDist = vec2(vPositionW.x - 9.68, max(abs(vPositionW.z + 9.9) - 3.6, 0.));
+                        float barD2 = dot(barDist, barDist);
+                        float pendant = clamp(floor((vPositionW.z + 12.2) / 1.6 + .5), 0., 3.) * 1.6 - 12.2;
+                        vec2 pool = vPositionW.xz - vec2(9.42, pendant);
+                        vec3 localClub = vec3(.024,.34,.86) / (1. + 25. * barD2)
+                                       + vec3(.37,.042,.092) / (1. + 2.8 * barD2)
+                                       + vec3(.54,.24,.075) / (1. + 1.8 * dot(pool,pool));
+                        vec2 stepDelta = vec2(pClub.x - clamp(floor(pClub.x) + .5, -2.5, 2.5), pClub.y + 4.);
+                        localClub += vec3(.042,.095,.47) / (1. + 14. * dot(stepDelta, stepDelta));
+                        finalDiffuse += ((1.05 * edgeClub + 1.7 * spillClub + 2.4 * localClub) * surfaceAlbedo
+                                       + reflectionClub) * aoOut.ambientOcclusionColor;
                     `
                 };
             }
@@ -669,6 +767,20 @@ class VRClubRendering extends VRClubLifecycle {
         // PBR material for walls
         const wallMat = this.materialFactory.getPreset('wall');
         
+        this._addSurfaceLight(wallMat, 'ClubBrickWash', `
+            // Copper wall lights sit above the columns on the side walls.
+            float wSide = smoothstep(11.9, 12.2, abs(vPositionW.x));
+            float wZ = abs(abs(vPositionW.z + 10.) - 5.);
+            float wH = 5.85 - vPositionW.y;
+            float wWidth = .38 + .47 * abs(wH);
+            float wCone = 1. - smoothstep(.18, 1., wZ / wWidth);
+            float wPool = wSide * wCone / (1. + .75 * wH * wH);
+            float wRelief = clamp(.72 + normalW.y * 1.3, .15, 1.3);
+            // Back-bar shelf light grazes the brick above the bottles.
+            vec2 wShelf = vec2(max(0., abs(vPositionW.z + 9.9) - 3.35), vPositionW.y - 2.8);
+            float wAmber = smoothstep(12., 12.2, vPositionW.x) / (1. + 2. * dot(wShelf,wShelf));
+            finalDiffuse += surfaceAlbedo * wRelief * (vec3(6.,2.15,.62) * wPool + vec3(1.5,.57,.17) * wAmber);
+        `);
         // Apply downloaded concrete wall textures if available
         if (this.concreteTextures && this.concreteTextures.walls) {
             log.info('🎨 Applying wall textures (Polyhaven - Red Brick)');

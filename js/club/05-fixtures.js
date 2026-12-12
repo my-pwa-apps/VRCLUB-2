@@ -5,7 +5,7 @@ class VRClubFixtures extends VRClubEnvironment {
     async _loadStageApron(platform) {
         let container;
         try {
-            container = await this.modelLoader.loadAssetContainer('./js/models/stage/apron.glb', this.scene);
+            container = await this.modelLoader.loadAssetContainer('./js/models/stage/metalwork.glb', this.scene);
             if (this._disposed || this.scene.isDisposed) {
                 container.dispose();
                 return;
@@ -16,6 +16,22 @@ class VRClubFixtures extends VRClubEnvironment {
                 mesh.isPickable = false;
                 mesh.checkCollisions = false;
                 if (mesh.material) mesh.material.maxSimultaneousLights = this.materialFactory.maxLights;
+            }
+            // Baked fixture positions, with the surface colour and normal supplied
+            // by the bevelled Blender mesh. Leave the luminous diffusers unmodified.
+            const trim = container.meshes.find(mesh => mesh.name === 'StageApron');
+            if (trim?.material) {
+                this._addSurfaceLight(trim.material, 'ClubStageMetal', `
+                    if (vPositionW.z > -18.1 && vPositionW.z < -17.8) {
+                        float dropTrim = max(0., 1.30 - vPositionW.y);
+                        float ridgeTrim = .45 + .55 * max(0., normalW.z);
+                        finalDiffuse += surfaceAlbedo * vec3(2.4,.84,.19) * ridgeTrim / (1. + 24. * dropTrim * dropTrim);
+                    } else if (abs(vPositionW.z + 16.) < .1) {
+                        float dxTrim = fract(vPositionW.x) - .5;
+                        float dyTrim = .52 - vPositionW.y;
+                        finalDiffuse += surfaceAlbedo * vec3(.16,.33,1.35) / (1. + 18. * (dxTrim*dxTrim + dyTrim*dyTrim));
+                    }
+                `);
             }
             container.addAllToScene();
             for (const mesh of container.meshes) mesh.freezeWorldMatrix();
@@ -81,6 +97,13 @@ class VRClubFixtures extends VRClubEnvironment {
         platformTop.position = new BABYLON.Vector3(0, 0.51, -18);
         
         const topMat = this.materialFactory.getPreset('platformTop');
+        this._addSurfaceLight(topMat, 'ClubDeckLighting', `
+            vec2 lip = vec2(max(0.,abs(vPositionW.x) - 1.95), vPositionW.z + 18.);
+            vec2 marker = vec2(fract(vPositionW.x) - .5, vPositionW.z + 16.095);
+            vec3 deckLight = vec3(.95,.33,.06) / (1. + 4.5 * dot(lip,lip))
+                           + vec3(.12,.28,1.35) / (1. + 42. * dot(marker,marker));
+            finalDiffuse += surfaceAlbedo * deckLight * max(0.,normalW.y);
+        `);
         platformTop.material = topMat;
         platformTop.receiveShadows = true;
         platformTop.checkCollisions = true; // Enable collisions for walking
@@ -289,6 +312,24 @@ class VRClubFixtures extends VRClubEnvironment {
             emissiveTexture: wallTexture,
             disableLighting: true
         });
+        // Subdivide each cabinet optically. Fade diode gaps before they become
+        // subpixel so the pattern does not shimmer with small head movements.
+        if (this.engine.getCaps().standardDerivatives) {
+            this._addSurfaceLight(wallMat, 'ClubLedModules', `
+                vec2 ledLocal = (vPositionW.xy - vec2(.0,.55)) / vec2(1.2,1.);
+                vec2 ledFace = (fract(ledLocal + .5) - .5) * vec2(1.2,1.) / vec2(1.08,.88) + .5;
+                vec2 ledCell = ledFace * vec2(60.,48.);
+                vec2 ledFoot = max(fwidth(ledCell), vec2(.001));
+                vec2 ledGap = abs(fract(ledCell) - .5);
+                vec2 ledGrid = smoothstep(vec2(.34) - .5 * ledFoot, vec2(.46) + .5 * ledFoot, ledGap);
+                vec2 ledFade = 1. - smoothstep(vec2(.18), vec2(.8), ledFoot);
+                vec2 ledModule = abs(fract(ledFace * vec2(5.,4.) + .5) - .5);
+                vec2 ledJoint = 1. - smoothstep(vec2(.006), vec2(.019) + ledFoot / 24., ledModule);
+                float ledMask = 1. - .68 * max(ledGrid.x * ledFade.x, ledGrid.y * ledFade.y);
+                ledMask *= 1. - .45 * max(ledJoint.x,ledJoint.y) / (1. + max(ledFoot.x,ledFoot.y));
+                color.rgb *= ledMask;
+            `, 'CUSTOM_FRAGMENT_BEFORE_FOG');
+        }
         wallMat.backFaceCulling = false; // Ensure visible from both sides
         wall.material = wallMat;
         wall.checkCollisions = true;

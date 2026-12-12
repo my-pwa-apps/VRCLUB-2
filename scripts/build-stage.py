@@ -5,7 +5,7 @@ import math
 
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.delete()
-parts = []
+
 steel = (.31, .33, .36)
 graphite = (.065, .072, .082)
 rubber = (.012, .014, .016)
@@ -22,9 +22,9 @@ def finish(tint, radius=0):
     colors = obj.data.color_attributes.new(name='Tint', type='BYTE_COLOR', domain='POINT')
     for vertex, color in zip(obj.data.vertices, colors.data):
         # Darken the foot and recessed edges, in linear space.
-        shade = min(1, .32 + vertex.co.z * 7) * min(1, .65 - vertex.co.y * 22)
+        shade = min(1, .32 + vertex.co.z * 7) * min(1, .65 + abs(vertex.co.y) * 22)
         color.color = (*[v * shade for v in tint], 1)
-    parts.append(obj)
+
 
 
 def box(x, depth, h, w, d, height, tint, bevel=0):
@@ -55,6 +55,38 @@ for i in range(6):
 for h in (.024, .471):
     box(0, .018, h, 5.996, .022, .035, steel, .005)
 
+# The table face sits two metres behind the stage lip. Keep the centre under
+# 25 mm deep so the event artwork still fits in front of this metalwork.
+copper = (.54, .225, .085)
+for i in range(49):
+    x = (i - 24) * .08
+    box(x, -1.990, .942, .043, .020, .76, copper, .004)
+for h in (.552, 1.323):
+    box(0, -1.975, h, 3.998, .040, .028, steel, .004)
+for side in (-1, 1):
+    box(side*1.973, -1.973, .94, .05, .055, .8, graphite, .006)
+    for h in (.63, 1.25):
+        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=.012, depth=.008,
+            rotation=(math.pi/2, 0, 0), location=(side*1.973, 1.942, h))
+        finish(steel)
+
+# The supporting frame is set back from the luminous faces by 4 cm.
+for i in range(-10, 10):
+    box((i+.5)*1.2, -4.095, 5., .095, .105, 10., graphite, .008)
+for i in range(1, 10):
+    box(0, -4.155, i+.05, 24.48, .06, .089, graphite, .006)
+
+# Ribbed copper sconces on the four concrete piers. The GLB origin is the
+# riser's front edge at z=-16. The wall axes at z=-15 and -5 map to 1 and 11.
+for side in (-1, 1):
+    for depth in (1, 11):
+        box(side*12.18, depth, 5.85, .06, .44, .68, graphite, .016)
+        box(side*12.06, depth, 5.85, .2, .34, .48, copper, .032)
+        for i in range(-3,4):
+            box(side*11.957, depth, 5.85+i*.059, .019, .3, .014, rubber, .004)
+        for sign in (-1, 1):
+            box(side*12.055, depth, 5.85+sign*.25, .22, .375, .027, steel, .008)
+
 bpy.ops.object.select_all(action='SELECT')
 bpy.ops.object.join()
 obj = bpy.context.object
@@ -69,6 +101,29 @@ tint = mat.node_tree.nodes.new('ShaderNodeVertexColor')
 tint.layer_name = 'Tint'
 mat.node_tree.links.new(tint.outputs['Color'], bsdf.inputs['Base Color'])
 obj.data.materials.append(mat)
-path = Path.cwd() / 'js/models/stage/apron.glb'
+# Recessed diffusers share one emissive primitive. Their illumination is
+# evaluated by the adjacent materials, avoiding per-lamp real-time shadows.
+bpy.ops.object.select_all(action='DESELECT')
+diffusers = []
+for side in (-1, 1):
+    for depth in (1, 11):
+        for h in (5.579, 6.121):
+            box(side*12.055, depth, h, .18, .32, .018, steel)
+            diffusers.append(bpy.context.object)
+box(0, -1.967, 1.297, 3.88, .018, .013, steel)
+diffusers.append(bpy.context.object)
+for lamp in diffusers:
+    lamp.select_set(True)
+bpy.ops.object.join()
+lamps = bpy.context.object
+lamps.name = 'CopperDiffusers'
+lamps.data.color_attributes.remove(lamps.data.color_attributes['Tint'])
+warm = bpy.data.materials.new('Amber opal glass')
+warm.use_nodes = True
+glow = warm.node_tree.nodes.get('Principled BSDF')
+glow.inputs['Emission Color'].default_value = (1, .41, .105, 1)
+glow.inputs['Emission Strength'].default_value = 2.4
+lamps.data.materials.append(warm)
+path = Path.cwd() / 'js/models/stage/metalwork.glb'
 path.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB', export_texcoords=False)

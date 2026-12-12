@@ -505,6 +505,7 @@ const VenueDressing = {
         const factory = this.materialFactory;
         const b = this._dressingBuilder('bar');
         const wood = this._barWoodMaterial();
+        this._lightBarWood(wood);
         const woodUV = mesh => this._applyWorldUVs(mesh, 1, { u: 1, v: 1 });
         const joinery = b.group('Joinery', wood);
         const lengthZ = C.z1 - C.z0;
