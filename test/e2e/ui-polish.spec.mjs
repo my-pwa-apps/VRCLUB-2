@@ -43,6 +43,7 @@ test('splash venue controls and native select options remain legible and fit 720
     expect(measurements.otherBackground).toBe('rgb(16, 19, 29)');
     await page.locator('#venueSelect').selectOption('nocturne');
     await expect(preset).toBeHidden();
+    await expect(page.locator('#venueSelect')).toHaveValue('nocturne');
 });
 
 test('Gashouder UI hides unavailable style copy and keeps DJ selection on both surfaces', async ({ page }) => {

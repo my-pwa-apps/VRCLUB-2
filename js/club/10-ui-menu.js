@@ -510,11 +510,15 @@ class VRClubMenu extends window.VRClubControls {
                 common.close
             ],
             show: [
-                ...ShowDirector.programsForVenue(this.venueId).map(value => ({
-                    label: this.venueId === 'gashouder'
-                        ? ShowDirector.PROGRAM_LABELS[value] : `AUTO ${ShowDirector.PROGRAM_LABELS[value]}`,
-                    action: 'showMood', value
-                })),
+                ...(window.ShowDirector?.programsForVenue?.(this.venueId)
+                    || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic'])).map(value => {
+                    const labels = window.ShowDirector?.PROGRAM_LABELS
+                        || { gashouder: 'GASHOUDER', nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC' };
+                    return {
+                        label: this.venueId === 'gashouder' ? labels[value] : `AUTO ${labels[value]}`,
+                        action: 'showMood', value
+                    };
+                }),
                 ...(this.venueId === 'gashouder'
                     ? [
                         { label: 'AHEAD ANALYSIS', action: 'gashouderLookahead' }
@@ -566,6 +570,8 @@ class VRClubMenu extends window.VRClubControls {
             ],
             musicPhone: [
                 { label: 'OPEN PHONE COMPANION', action: 'phoneOpen', kind: 'music' },
+                ...(this.musicLibrary?.readError ? [{ label: 'RETRY SAVED SETS', action: 'retrySavedSets' }] : []),
+                ...(this.musicLibrary?.readError === 'unreadable' ? [{ label: 'RESET SAVED SETS', action: 'resetSavedSets' }] : []),
                 common.back,
                 common.close
             ],
@@ -661,7 +667,7 @@ class VRClubMenu extends window.VRClubControls {
             context.textBaseline = 'middle';
             const titles = { home: 'VR CLUB', onlineSafety: 'BEFORE YOU GO ONLINE', room: 'JOIN ROOM', look: 'RANDOM LOOK', gestures: 'REACT', chat: 'CHAT', crowd: 'WHO IS HERE', gashouderCrowd: 'DANCER COUNT',
                 sheetSettings: 'FIXTURE BRIGHTNESS / SHEET',
-                me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', graphics: 'ADVANCED GRAPHICS',
+                me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', audio: 'AUDIO', graphics: 'ADVANCED GRAPHICS',
                 character: 'YOUR CHARACTER', uploadedSharing: 'SHARE YOUR UPLOADED MODEL',
                 appearanceEditor: 'PERSONAL WARDROBE', appearanceBase: 'BASE CHARACTER', appearanceHair: 'HAIR STYLE',
                 appearanceOutfit: 'OUTFIT STYLE', appearanceSkin: 'SKIN COLOR', appearanceHairColor: 'HAIR COLOR',

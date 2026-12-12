@@ -3328,6 +3328,7 @@ test('dense show smoke is emitted in bounded bursts, accumulates gradually and d
             scene: { fogDensity: 0.028, fogColor: {} }, smokeActive: true, fogIntensity: 2,
             fogImmersion: 1, fogBurstMode: 'auto', lightsActive: true, masterIntensity: 0.75,
             currentSpotColor: { r: 0.2, g: 0.6, b: 1 },
+            spotlights: Array.from({ length: 4 }, () => ({ _photoIntensity: 80, beamVisible: true })),
             vrSettings: { desktop: { fogDensity: 0.028 } },
             fogMachines: [0, 1].map(() => ({ emitter: {}, ledMat: {} })),
             cachedColors: {}, spotRigBeat: () => club.beat, _tintClubAir: proto._tintClubAir
@@ -9033,6 +9034,71 @@ test('smoke particle texture breaks up circular edges without losing its soft cl
         'cloud edges should vary around the same radius instead of forming a smooth circle');
 });
 
+test('NOCTURNE nozzle smoke stays compact and clears sooner without reducing Gashouder or ambient haze', () => {
+    const B = require('../js/vendor/babylon.js');
+    const engine = new B.NullEngine();
+    const scenes = [];
+    const canvasContext = {
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() {},
+        createRadialGradient: () => ({ addColorStop() {} }),
+        fillRect() {}
+    };
+    const { window } = loadClassic('js/club/05-fixtures.js', {
+        BABYLON: { ...B, Texture: class {
+            constructor(_url, scene) {
+                return B.RawTexture.CreateRGBATexture(new Uint8Array([255, 255, 255, 255]), 1, 1, scene);
+            }
+        } },
+        VRClubEnvironment: class {},
+        document: { createElement: () => ({ getContext: () => canvasContext, toDataURL: () => '' }) }
+    });
+    const fixtures = window.VRClubFixtures.prototype;
+    const create = (gashouderLighting) => {
+        const scene = new B.Scene(engine);
+        scenes.push(scene);
+        scene.getAnimationRatio = () => 1;
+        const club = Object.assign(Object.create(fixtures), {
+            scene, gashouderLighting, graphicsTier: 'balanced',
+            tierSettings: { fogParticleCapacity: 500, hazeCapacity: 800 },
+            vrSettings: { desktop: { hazeAlpha: [0.04, 0.03] } },
+            materialFactory: {
+                createStandardMaterial: name => new B.StandardMaterial(name, scene),
+                createPBRMaterial: name => new B.PBRMaterial(name, scene),
+                getPreset: name => new B.StandardMaterial(name, scene)
+            }
+        });
+        club.createHyperrealisticSmoke();
+        // animate(true) bypasses render-frame deduplication; use normal-time steps, not accelerated prewarming.
+        for (const { emitter } of club.fogMachines) emitter.preWarmStepOffset = 1;
+        return club;
+    };
+    const advance = (club, seconds) => {
+        for (let frame = 0; frame < seconds * 60; frame++) {
+            for (const { emitter } of club.fogMachines) emitter.animate(true);
+        }
+    };
+    try {
+        const nocturne = create(null);
+        const gashouder = create({ fogMachineCount: 8 });
+        for (const club of [nocturne, gashouder]) advance(club, 20);
+        const particles = club => club.fogMachines.flatMap(({ emitter }) => emitter.particles);
+        const largest = club => Math.max(...particles(club).map(p => p.size));
+        assert.ok(largest(nocturne) < largest(gashouder) * 0.7,
+            'NOCTURNE must not inherit the hall-sized billows');
+        assert.equal(nocturne.haze.emitRate, gashouder.haze.emitRate, 'ambient beam haze is unchanged');
+        for (const club of [nocturne, gashouder]) {
+            for (const { emitter } of club.fogMachines) emitter.emitRate = 0;
+            advance(club, 9);
+        }
+        assert.equal(particles(nocturne).length, 0, 'NOCTURNE plumes must disperse within nine seconds');
+        assert.ok(particles(gashouder).length > 0, 'Gashouder retains its longer-lived plumes');
+    } finally {
+        for (const scene of scenes) scene.dispose();
+        engine.dispose();
+    }
+});
+
 test('smoke drift is smooth, bounded and independent of frame rate', () => {
     const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
     const drift = window.VRClubAnimationCore.prototype._driftAirParticles;
@@ -9407,6 +9473,7 @@ test('shipped club air keeps fog on and tints toward the look without changing h
         isInVRMode: false,
         masterIntensity: 1,
         currentSpotColor: new BABYLON.Color3(1, 0, 0),
+        spotlights: Array.from({ length: 4 }, () => ({ _photoIntensity: 80, beamVisible: true })),
         vrSettings: {
             desktop: { fogDensity: 0.028 },
             vr: { fogDensity: 0.022 }
@@ -17862,6 +17929,44 @@ test('smoke off is clear air and smoke on is haze: the level eases and scales fo
     assert.ok(toggled._smokeLevel > before && toggled._smokeLevel < before + 0.01, 'a burst builds haze gradually');
 });
 
+test('NOCTURNE smoke uses emitting head colours and the actual LED wall, not selected colours', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
+    const proto = window.VRClubAnimationCore.prototype;
+    let frame = 0;
+    const red = { r: 1, g: 0, b: 0 }, blue = { r: 0, g: 0, b: 1 };
+    const head = { _rigColor: blue, _photoIntensity: 80, beamVisible: true,
+        _photoPos: { x: 0, y: 7, z: -12 }, _photoDir: { x: 0, y: -1, z: 0 } };
+    const club = {
+        scene: { getFrameId: () => ++frame, fogColor: { r: 0, g: 0, b: 0 } },
+        lightsActive: true, spotlights: [head], currentSpotColor: red, masterIntensity: 1,
+        _gatherAirLedWall: proto._gatherAirLedWall
+    };
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.ok(club.scene.fogColor.b > 0.018 && club.scene.fogColor.r === 0.015);
+    assert.equal(proto._gatherAirBeams.call(club)[0].color, blue);
+    head.beamVisible = false;
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.equal(club.scene.fogColor.r, 0.015);
+    assert.equal(club.scene.fogColor.b, 0.018);
+    head.beamVisible = true;
+    head._photoIntensity = 0;
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.equal(club.scene.fogColor.r, 0.015);
+    assert.equal(club.scene.fogColor.b, 0.018);
+    club.lightsActive = false;
+    club.ledWallActive = true;
+    club.ledShowColor = red;
+    club.ledCols = 1;
+    club.ledRows = 1;
+    club.ledPanels = [{ material: { emissiveColor: blue } }];
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.ok(club.scene.fogColor.b > 0.018 && club.scene.fogColor.r === 0.015);
+    club.ledPanels[0].material.emissiveColor = { r: 0, g: 0, b: 0 };
+    proto._tintClubAir.call(club, 1 / 60);
+    assert.equal(club.scene.fogColor.r, 0.015);
+    assert.equal(club.scene.fogColor.b, 0.018);
+});
+
 test('lasers, the laser sheet and the beams scatter less in clear air than in a hazy room', () => {
     const src = ['js/club/07-animation-core.js', 'js/club/08-animation-fixtures.js']
         .map(file => readFileSync(join(ROOT, file), 'utf8')).join('\n');
@@ -18095,6 +18200,7 @@ test('moving-head beams clip and place pools on elevated venue surfaces (mezzani
     colourSpot.poolMat = { emissiveColor: new BABYLON.Color3() };
     colourSpot.poolGlowMat = { emissiveColor: new BABYLON.Color3() };
     const floorGeom = club._updateSpotBeamGeometry(colourSpot, 0, down, 0, 1, 1);
+    club.venueId = 'gashouder';
     club._updateSpotLightPool(colourSpot, 0, down, 0, floorGeom,
         { beamVisible: true, spotColor: new BABYLON.Color3(1, 0, 0.3), physicsIntensity: 1.8, master: 1 });
     assert.ok(colourSpot.poolMat.emissiveColor.r > 1.0 && colourSpot.poolMat.emissiveColor.r <= 1.250001,
@@ -18103,6 +18209,7 @@ test('moving-head beams clip and place pools on elevated venue surfaces (mezzani
         'secondary channel is compressed in HDR so ACES cannot turn crimson/red into magenta');
     assert.ok(Math.max(colourSpot.poolGlowMat.emissiveColor.r, colourSpot.poolGlowMat.emissiveColor.g, colourSpot.poolGlowMat.emissiveColor.b) <= 0.340001,
         'floor-pool penumbra retains bounded scatter');
+    delete club.venueId;
 
     // 3. Beam aimed down at the DJ riser (x = 2.5, z = -17) stops at y = 0.5, and at the DJ table (x = 0, z = -18.5) stops at y = 1.42.
     const riserSpot = makeSpot(2.5, 7.3, -17);

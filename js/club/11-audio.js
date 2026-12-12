@@ -1522,7 +1522,8 @@ class VRClubAudio extends VRClubUI {
 
     _gashouderPreviewWindowEnergy(state, start, spanSeconds) {
         const end = start + spanSeconds;
-        const minSamples = Math.max(4, Math.min(8, Math.floor(spanSeconds)));
+        const minSamples = Math.max(4, Math.min(6, Math.floor(spanSeconds / 2)));
+        const edgeTolerance = Math.min(3, Math.max(1.5, spanSeconds * 0.2));
         const capacity = state.times.length, oldest = (state.writeIndex - state.count + capacity) % capacity;
         let count = 0, sum = 0, first = Infinity, last = -Infinity;
         for (let i = 0; i < state.count; i++) {
@@ -1533,7 +1534,7 @@ class VRClubAudio extends VRClubUI {
             sum += state.energy[index];
             count++;
         }
-        return count >= minSamples && first <= start + 1.5 && last >= end - 1.5
+        return count >= minSamples && first <= start + edgeTolerance && last >= end - edgeTolerance
             ? sum / count : null;
     }
 
@@ -1732,13 +1733,22 @@ class VRClubAudio extends VRClubUI {
             return;
         }
         const ahead = state.media.currentTime - audio.currentTime;
-        if (state.media.currentTime < target - 1) {
+        const windowCovered = this._gashouderPreviewWindowEnergy(
+            state,
+            audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS,
+            VRClubAudio.GASHOUDER_LOOKAHEAD_WINDOW_SECONDS
+        ) !== null;
+        if (state.media.currentTime < target - 1 || (state.media.currentTime > end + 2 && !windowCovered)) {
             state.media.pause();
+            state.pausedAtLimit = false;
             state.started = false;
             state.seekRequested = false;
-            state.count = 0;
-            state.writeIndex = 0;
-            this._seekGashouderLookahead(state, target);
+            this._seekGashouderLookahead(
+                state,
+                state.media.currentTime > end + 2
+                    ? Math.max(target, audio.currentTime + VRClubAudio.GASHOUDER_LOOKAHEAD_SECONDS - 2)
+                    : target
+            );
             return;
         }
         if (ahead > VRClubAudio.GASHOUDER_LOOKAHEAD_MAX_AHEAD_SECONDS) {

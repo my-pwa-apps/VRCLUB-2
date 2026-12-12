@@ -27,14 +27,14 @@ emits one minified, content-hashed production bundle with esbuild.
 2. `js/vendor/babylonjs.proceduralTextures.min.js`
 3. `js/vendor/babylonjs.loaders.min.js` — **required** for `.glb`
 4. `js/assetCache.js` — `IndexedDBAssetCache`, `InFlightRegistry`, `fetchWithTimeout`
-5. `js/audioUtils.js`, then `js/roomAcoustics.js` (pure room-acoustics maths), then `js/musicLibrary.js` (`window.MusicLibrary`: user-provided direct audio, relay-resolved Miss Melera Colourizon links and official-player fallback for other SoundCloud saved sets)
+5. `js/audioUtils.js`, `js/roomAcoustics.js` (deterministic room impulse response, early reflections and voice/foley acoustics), then `js/musicLibrary.js` (`window.MusicLibrary`: user-provided direct audio, relay-resolved Miss Melera Colourizon links and official-player fallback for other SoundCloud saved sets)
 6. loaders/factories (`textureLoader`, `modelLoader`, `materialFactory`, `lightFactory`)
 7. `js/vjDirector.js`, then `js/showDirector.js`
 8. `js/ledPatterns.js`, then `js/barProps.js` (bottle geometry and label atlas; no club dependency), then `js/restroomArt.js` (the restroom's painted poster atlas and placement plan; needs `js/nocturneLogo.js` only at paint time), then `js/venueDressing.js` (entrance stair hall, bar, lounge couch and restroom), `js/mezzanine.js` (steel balcony and stair, and the walking-surface follow) and `js/cityDistrict.js` (the street outside, at street level) and `js/vjDesk.js` (the VJ desk's show, lights and set-player touch panels at the DJ table), all mixed into `VRClub.prototype`
    `js/guestExperience.js` and `js/sessionExperience.js` follow the desk and supply guest touchpoints,
-   native credits, phone transfer, room invitations and shared session props.
+   native credits, phone transfer, confirmed room-invite copying and shared session props.
    Then `js/characterCatalog.js` (generated licensed adult cast and assignments) and `js/characterStyles.js` (room style, local performance override and live model replacement, mixed into `VRClub.prototype`), followed by `js/wardrobeCatalog.js`, `js/avatarDetails.js`, `js/avatarAppearance.js` and `js/avatarEditor.js`.
-9. `js/playerHeight.js` (pure player-height maths), `js/avatarRig.js` (the local player's procedural body), `js/djPerformer.js` (the DJ's live set, posed through the rig), `js/crowdDance.js` (the crowd's choreographer), `js/minglerClock.js` (the shared room-time round), then `js/sfuClient.js`, `js/liveAudioClient.js` (event-owned music; no connection until admitted), `js/liveInput.js` (private mixer testing and explicit publishing), `js/networkClient.js`, `js/avatarManager.js` and `js/multiplayer.js` (`ClubMultiplayer`), then `js/lightingPresets.js` (validated local lighting snapshots reusing the multiplayer fixture schema).
+9. `js/playerHeight.js` (pure player-height maths), `js/avatarRig.js` (the local player's procedural body), `js/djPerformer.js` (the DJ's live set, posed through the rig), `js/crowdDance.js` (the crowd's choreographer), `js/minglerClock.js` (the shared room-time round), then `js/sfuClient.js`, `js/liveAudioClient.js` (event-owned music; no connection until admitted), `js/liveInput.js` (private mixer testing and explicit publishing), `js/networkClient.js`, `js/avatarManager.js` and `js/multiplayer.js` (`ClubMultiplayer`), then `js/lightingPresets.js` (validated local lighting snapshots reusing the multiplayer fixture schema), followed by `js/gashouderVenue.js`, `js/gashouderExperience.js`, `js/gashouderGPUCrowd.js` and `js/laserSheetShadows.js` (selectable Gashouder Amsterdam hall, presets, roof LED matrix, opt-in GPU background dancers and laser-sheet projector shadows).
 10. `js/club/01-core.js` through `09-animation-finish.js`, then `10-ui-controls.js`,
     `10-ui-menu.js`, `10-ui-social.js`, `10-ui.js`, `11-audio.js`, `11-avatars.js`,
     `11-crowd.js` and `11-audio-crowd.js` (all under `js/club/`), in that order
@@ -236,8 +236,10 @@ are occluded by dancers; a material plugin adds a narrow colour band to NPC and
 GPU-crowd surfaces at the same fan planes. `LaserSheetShadows` renders a 512-pixel
 depth map per active projector with the same skinned and GPU-VAT material poses.
 The fan and its haze layer sample those maps per pixel; CPU-lit smoke and dust
-sample depth at particle centres, read back at most eight times per second per
-projector. Babylon's WebGL readback is synchronous despite returning a promise.
+sample depth at particle centres. Desktop renders every frame and reads back at most
+eight times per second per projector; VR renders every third frame and reads back at
+most four times per second, keeping the projection matched to the last rendered map.
+Babylon's WebGL readback is synchronous despite returning a promise.
 The projector targets exclude the desktop prepass and camera post-processing,
 temporarily clear `scene.prePassRenderer` and `scene.needsPreviousWorldMatrices`
 around readiness/render passes so shared caster materials never overwrite the
@@ -1014,9 +1016,8 @@ the front and rear trusses via merged `mirrorSpotTrussClamps` and `mirrorSpotRig
 Bases join the rigging batch and all four rims share `mirrorSpotBezelMerged`
 (seven fewer geometry draws than separate bases/rims). The ball's facet emission
 obeys the whole-show master, including zero; do not restore an unscaled emission floor.
-On `nocturnedev.mitwee.nl` and `nocturne-dev.pages.dev`, `MusicLibrary` pre-seeds
-`Resident by Hernan Cattaneo` when `vrclub.questMusic` is unset so fresh dev sessions start
-with the latest Resident podcast episode.
+Gashouder development hosts pre-seed three saved music sources for fresh visitors;
+existing custom lists remain intact.
 
 Keep the ambient preset's small nonzero specular contribution. Babylon's (observed on 8.30.5;
 the mirror-only e2e still guards it on 9.28.0) clear-coat path can read uninitialized pre-lighting vectors when only a zero-specular
@@ -2176,7 +2177,17 @@ press counts as audio user activation (fallbacks: the Enter VR button and the fi
 ## Audio
 
 `<audio crossOrigin="anonymous">` → `MediaElementSource` → `AnalyserNode(fftSize=256)` →
-`DynamicsCompressor` → `GainNode` → destination.
+spatial (`realistic` / `comfortable`) or direct (`stream`) path → `voiceDuckGain` → `audioMasterGain` →
+`audioPeakLimiter` (-4 dB, 20:1) → `audioOutputGain` (0.78) → destination.
+
+- **Sound modes and deterministic room acoustics (`js/roomAcoustics.js`, `11-audio.js`).** Personal `vrclub.soundMode`
+  (`realistic` default, `comfortable`, `stream`, selectable in Music and VR COMFORT → AUDIO → MUSIC SOUND) switches
+  between full room propagation (slew-limited per-stack propagation delays, four HRTF early reflections on High/Ultra,
+  deterministic three-band impulse response, beat-locked nearby dancer/walker foley, and crowd bed tracking active
+  dancers), comfortable room acoustics (zero stack skew, no early-reflection/echo taps, half reverb), and direct stereo
+  stream (bypasses compressor/panners/reverb/occlusion while keeping voice ducking, master level and final peak limiting).
+  Remote voices pass through directional speech cones, room occlusion and indoor reverb send (`voiceAcoustics`), behind
+  peer mute gains.
 
 - **Web Audio is right-handed, Babylon is left-handed.** Never write a Babylon coordinate to a
   `PannerNode` or the `AudioListener` directly: use `AudioUtils.setPannerPosition()`,
@@ -2490,7 +2501,8 @@ Draft eye sizing is measured from geometry and the normal body pose is reused.
 Custom uploaded bodies retain their supported editor preview.
 
 The personal `vrclub.voiceClarity` preference defaults to `standard`, preserving the existing
-strong voice duck. Optional `nearby` uses a gentler distance-weighted dip for visible,
+strong voice duck, driven by local microphone RMS when available and remote speakers.
+Optional `nearby` uses a gentler distance-weighted dip for visible,
 unmuted real guests between 1.1 and 1.8 metres. It does not change remote voice gain,
 musical analysis, shared playback or room ambience, and respects the existing duck switch.
 

@@ -635,16 +635,17 @@ class VRClubFixtures extends VRClubEnvironment {
             fogEmitter.colorDead = new BABYLON.Color4(0.02, 0.025, 0.035, 0.0);
             
             // Compact at nozzle, billowing as the jet disperses across the floor
-            fogEmitter.minSize = 0.65;
-            fogEmitter.maxSize = 2.4;
+            fogEmitter.minSize = this.gashouderLighting ? 0.65 : 0.45;
+            fogEmitter.maxSize = this.gashouderLighting ? 2.4 : 1.4;
             fogEmitter.minScaleX = 1.0;
             fogEmitter.maxScaleX = 1.6;
             fogEmitter.minScaleY = 1.0;
             fogEmitter.maxScaleY = 1.6;
             
-            // Lifetime (with updateSpeed = 0.008, 4..7.5 units is ~8..15 real seconds)
-            fogEmitter.minLifeTime = 4.0;
-            fogEmitter.maxLifeTime = 7.5;
+            // NOCTURNE's shorter plumes disperse before forming a curtain across the booth.
+            // With updateSpeed = 0.008, one lifetime unit is about two real seconds.
+            fogEmitter.minLifeTime = this.gashouderLighting ? 4.0 : 2.0;
+            fogEmitter.maxLifeTime = this.gashouderLighting ? 7.5 : 4.0;
             
             // Emission rate (VJ controlled). Leave manualEmitCount at default (-1) so Babylon uses emitRate;
             // setting manualEmitCount = 0 puts Babylon's ParticleSystem into manual mode with 0 particles!
@@ -681,8 +682,8 @@ class VRClubFixtures extends VRClubEnvironment {
             // Size growth over lifetime (nozzle jet -> billowing cloud)
             fogEmitter.addSizeGradient(0.0, 0.25);
             fogEmitter.addSizeGradient(0.3, 0.95);
-            fogEmitter.addSizeGradient(0.7, 1.75);
-            fogEmitter.addSizeGradient(1.0, 2.45);
+            fogEmitter.addSizeGradient(0.7, this.gashouderLighting ? 1.75 : 1.2);
+            fogEmitter.addSizeGradient(1.0, this.gashouderLighting ? 2.45 : 1.5);
             
             // 6-key alpha/colour envelope: unlit dark fog density profile; colour and brightness come solely from club lights
             fogEmitter.addColorGradient(0.00, new BABYLON.Color4(0.035, 0.04, 0.055, 0.00));

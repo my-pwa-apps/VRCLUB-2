@@ -96,6 +96,78 @@ function loadVenueMethods() {
     return window;
 }
 
+test('VR projector shadows reduce depth passes and readbacks without detaching their projection', async () => {
+    let now = 0;
+    const window = {};
+    vm.runInNewContext(readFileSync(new URL('../js/laserSheetShadows.js', import.meta.url), 'utf8'),
+        { window, BABYLON, performance: { now: () => now }, Uint8Array, console });
+    const engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    scene.activeCamera = new BABYLON.FreeCamera('viewer', BABYLON.Vector3.Zero(), scene);
+    const left = new BABYLON.TransformNode('left', scene);
+    const right = new BABYLON.TransformNode('right', scene);
+    const sheet = { housing: left, ox: 0, oy: 0, oz: 0, fx: 0, fy: 0, fz: 1,
+        nx: 0, ny: 1, nz: 0, rx: 1, ry: 0, rz: 0 };
+    const club = { scene, engine, isInVRMode: false,
+        _laserSheetMounts: { ceilingLeft: { housing: left }, ceilingRight: { housing: right } },
+        _airSheetCount: 1, _gatherAirSheets: () => [sheet], npcAvatars: [] };
+    const shadows = new window.LaserSheetShadows(club);
+    const originalRead = shadows.read;
+    shadows.read = () => {};
+    const entry = shadows.targets[0];
+    const frame = () => {
+        shadows.update();
+        if (!entry.target._shouldRender()) return false;
+        shadows._runTargetPass(entry, true, () => {});
+        return true;
+    };
+    try {
+        assert.equal(Array.from({ length: 12 }, frame).filter(Boolean).length, 12);
+        club.isInVRMode = true;
+        assert.equal(frame(), true);
+        sheet.ox = 5;
+        left.position.x = 5;
+        assert.equal(frame(), false);
+        assert.equal(entry.sheet.ox, 0);
+        assert.equal(entry.camera.position.x, 0);
+        const remaining = Array.from({ length: 10 }, frame).filter(Boolean).length;
+        assert.equal(remaining + 1, 4);
+        assert.equal(entry.sheet.ox, 5);
+        assert.equal(entry.camera.position.x, 5);
+
+        club._airSheetCount = 0;
+        shadows.update();
+        assert.equal(entry.sheet, null);
+        club._airSheetCount = 1;
+        assert.equal(frame(), true);
+        club.isInVRMode = false;
+        assert.equal(Array.from({ length: 3 }, frame).filter(Boolean).length, 3);
+
+        shadows.read = originalRead;
+        club.isInVRMode = true;
+        let reads = 0;
+        entry.lastRead = -Infinity;
+        entry.target.readPixels = () => {
+            reads++;
+            return Promise.resolve(new Uint8Array(window.LaserSheetShadows.SIZE ** 2 * 4));
+        };
+        for (now of [0, 125, 249, 250]) {
+            shadows.read(entry);
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        assert.equal(reads, 2);
+        club.isInVRMode = false;
+        now = 375;
+        shadows.read(entry);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(reads, 3);
+    } finally {
+        shadows.dispose();
+        scene.dispose();
+        engine.dispose();
+    }
+});
+
 test('stage truss loading reports failures and discards results after disposal', async () => {
     const { VRClubAnimationFixtures } = loadVenueMethods();
     const load = VRClubAnimationFixtures.prototype._loadLaserCanopyTrusses;

@@ -4,6 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { readClubSource } from './club-sources.mjs';
 import { DevAttendees } from '../worker/src/devAttendees.js';
 import { LIVE_EVENT_LIMITS } from '../worker/src/liveEvents.js';
@@ -13,6 +14,17 @@ const {
     ClubRoom, TokenBucket, isAllowedOrigin, sanitizeName, sanitizeState, sanitizeMusicUrl, sanitizeShow, sanitizeTitle, sanitizePool, AVATAR_POOLS, sanitizeChat, MAX_CHAT_LENGTH, IDLE_CLOSE_MS, CLOSE_IDLE,
     MAX_ROOM_SIZE, MAX_FRAME_BYTES, CLOSE_ROOM_FULL, CLOSE_FLOODING, ALLOWED_EMOJI
 } = relay;
+
+test('production relay and account origins include main without admitting isolated development', () => {
+    const config = readFileSync(new URL('../worker/wrangler.toml', import.meta.url), 'utf8');
+    for (const key of ['ALLOWED_ORIGINS', 'EXTRA_APP_ORIGINS']) {
+        const origins = relay.parseAllowedOrigins(config.match(new RegExp(`^${key} = "([^"]+)"`, 'm'))?.[1]);
+        assert.ok(origins.includes('https://my-pwa-apps.github.io'), key);
+        assert.ok(origins.includes('https://preview-nocturne.mitwee.nl'), key);
+        assert.ok(!origins.includes('https://nocturnedev.mitwee.nl'), key);
+        assert.ok(!origins.includes('https://nocturne-dev.pages.dev'), key);
+    }
+});
 
 class FakeSocket {
     constructor() {

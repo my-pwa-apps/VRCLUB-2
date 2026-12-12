@@ -783,6 +783,18 @@ Official references retrieved for this implementation (10 October 2026):
 
 ## Session roles and self-service water
 
+The main, Quest and SideQuest web distributions share the same smoke, show,
+rendering and guest-experience code while retaining their own deployment and
+access configuration. Main must use GitHub Actions-built Pages output, not the
+legacy repository-root publisher. Its exact origin `https://my-pwa-apps.github.io`
+is allowed by both the shared relay and account API. The isolated QuestDev
+origins and owner-session implementation remain outside production.
+
+The separate Unity Creator SDK project is not a web distribution branch.
+Its native smoke, crowd, visibility and performance implementations have their
+own tests and publishing procedure; web relay moderator grants and browser
+rendering preferences must not be copied over its platform authority/settings.
+
 The host can assign one real, mutually visible guest as **moderator** from People
 on desktop or in VR, and revoke or replace them. The relay advertises
 `moderatorRole`; older relays explicitly leave delegation unavailable.

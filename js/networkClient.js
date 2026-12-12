@@ -172,6 +172,7 @@ class NetworkClient {
         this.micStream = null;
         this.micEnabled = false;
         this._micPending = null;
+        this._cancelMicCapture = null;
         this._voiceEpoch = 0;
         this._voiceActivityContext = voiceActivityContext && voiceActivityContext.state !== 'closed' &&
             typeof voiceActivityContext.createMediaStreamSource === 'function' &&
@@ -238,6 +239,7 @@ class NetworkClient {
         this.onRemoteStream = () => {};
         this.onMusicBroadcast = () => {};
         this.onRemoteMusic = () => {};
+        this.onVoiceChange = () => {};
         this.onLocalSpeakingChange = () => {};
         this.onError = () => {};
         this.onLiveEvent = () => {};
@@ -1146,16 +1148,17 @@ class NetworkClient {
     // still running the previous build interoperate.
 
     async enableVoice() {
-        if (this.micEnabled) return;
         if (this._micPending) return this._micPending;
+        if (this.micEnabled) return;
         if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
             throw new Error('Microphone access is not available in this browser');
         }
         // One permission request at a time. A second click during the prompt used to
         // start a second capture whose tracks were never stopped by disableVoice().
         const epoch = this._voiceEpoch;
-        this._micPending = navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+        const pending = this._captureMicrophone()
             .then(async (stream) => {
+                if (!stream) return;
                 // Muted, disconnected or disposed while the prompt was open.
                 if (epoch !== this._voiceEpoch || this._closedByUser) {
                     for (const track of stream.getTracks()) track.stop();
@@ -1165,6 +1168,7 @@ class NetworkClient {
                 this.micEnabled = true;
                 this._watchVoiceTracks(stream);
                 this._startVoiceActivityMeter(stream);
+                this.onVoiceChange?.(true);
                 try {
                     if (this.sfu) await this._publishVoice(this.sfu, stream, epoch);
                     else for (const id of this.peers.keys()) this._attachLocalTracks(id);
@@ -1173,13 +1177,44 @@ class NetworkClient {
                     throw error;
                 }
             })
-            .finally(() => { this._micPending = null; });
-        return this._micPending;
+            .finally(() => { if (this._micPending === pending) this._micPending = null; });
+        this._micPending = pending;
+        return pending;
+    }
+
+    _captureMicrophone() {
+        return new Promise((resolve, reject) => {
+            let settled = false;
+            const finish = (stream, error) => {
+                if (settled) {
+                    if (stream) for (const track of stream.getTracks()) track.stop();
+                    return;
+                }
+                settled = true;
+                clearTimeout(timer);
+                this._cancelMicCapture = null;
+                if (error) reject(error);
+                else resolve(stream);
+            };
+            const timer = setTimeout(() => finish(null, new Error(
+                'Microphone permission timed out. Check browser microphone permission, then try again.'
+            )), 30000);
+            this._cancelMicCapture = () => finish(null);
+            try {
+                navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+                    .then(stream => finish(stream), error => finish(null, error));
+            } catch (error) {
+                finish(null, error);
+            }
+        });
     }
 
     /** Stops sending; connections stay up so this guest keeps hearing everyone else. */
     disableVoice() {
+        const wasEnabled = this.micEnabled;
         this._voiceEpoch++;
+        this._cancelMicCapture?.();
+        this._micPending = null;
         this.micEnabled = false;
         for (const [track, ended] of this._voiceTrackListeners) track.removeEventListener('ended', ended);
         this._voiceTrackListeners = [];
@@ -1194,6 +1229,7 @@ class NetworkClient {
             }
         }
         if (stream) for (const track of stream.getTracks()) track.stop();
+        if (wasEnabled) this.onVoiceChange?.(false);
     }
 
     async _publishVoice(sfu, stream, epoch) {
@@ -1206,10 +1242,13 @@ class NetworkClient {
     }
 
     _watchVoiceTracks(stream) {
-        for (const track of stream.getAudioTracks()) {
+        const tracks = typeof stream?.getAudioTracks === 'function' ? stream.getAudioTracks()
+            : (typeof stream?.getTracks === 'function' ? stream.getTracks() : []);
+        for (const track of tracks) {
             if (typeof track.addEventListener !== 'function') continue;
             const ended = () => {
-                if (this.micStream !== stream || stream.getAudioTracks().some(item => item.readyState !== 'ended')) return;
+                const live = typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : stream.getTracks();
+                if (this.micStream !== stream || live.some(item => item.readyState !== 'ended')) return;
                 this.disableVoice();
                 this.onError(new Error('Microphone capture ended. Turn the microphone on again to continue talking.'));
             };
@@ -1267,7 +1306,9 @@ class NetworkClient {
 
     _sampleLocalVoiceActivity(stream) {
         if (!this.micEnabled || stream !== this.micStream || !this._voiceActivityAnalyser) return;
-        if (!stream.getAudioTracks().some(track => track.readyState !== 'ended')) {
+        const tracks = typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks()
+            : (typeof stream.getTracks === 'function' ? stream.getTracks() : []);
+        if (!tracks.some(track => track.readyState !== 'ended')) {
             this.disableVoice();
             this.onError(new Error('Microphone capture ended. Turn the microphone on again to continue talking.'));
             return;

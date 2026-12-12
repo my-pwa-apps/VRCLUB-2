@@ -655,8 +655,8 @@ test('a custom avatar is saved locally, survives reload and can be removed', asy
     await expect.poll(() => page.evaluate(() => window.vrClub.getCustomAvatarName()), { timeout: 60000 })
         .toBe(path.basename(avatar));
     await expect.poll(() => page.evaluate(() => window.vrClub._customAvatarPersisted), { timeout: 60000 }).toBe(true);
-    await expect(page.locator('#customAvatarStatus')).toContainText('Only you see this model');
-    await expect(page.locator('#customAvatarStatus')).toContainText('Clothing must be included');
+    await expect(page.locator('#customAvatarStatus')).toContainText('Select it and use Edit my character for fitted clothing');
+    await expect(page.locator('#customAvatarStatus')).toContainText('The face stays original');
     await expect.poll(() => page.evaluate(() => {
         const club = window.vrClub;
         const sources = club._customAvatarContainer.materials.filter(mat => mat.albedoTexture);
@@ -688,7 +688,7 @@ test('a custom avatar is saved locally, survives reload and can be removed', asy
     await expect(page.locator('#customAvatarStatus')).toContainText('Saved');
     await page.evaluate(() => document.getElementById('toggleCustomAvatarBtn').click());
     expect(await page.evaluate(() => window.vrClub.isCustomAvatarSelected())).toBe(true);
-    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPageDefinitions('me')
+    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPageDefinitions('body')
         .some(button => button.action === 'customAvatar'))).toBe(true);
     await page.evaluate(() => document.getElementById('toggleCustomAvatarBtn').click());
     expect(await page.evaluate(() => window.vrClub.isCustomAvatarSelected())).toBe(false);

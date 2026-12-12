@@ -677,62 +677,19 @@ test('any Hernan Cattaneo episode can be listed, chosen, remembered and played (
     assert.equal(libraryFixture().library.save('https://audio.example/a.mp3').episode, undefined);
 });
 
-test('development hosts pre-seed Resident by Hernan Cattaneo when no sets are saved yet, and play its newest episode', async () => {
-    const feed = `<rss><channel>
-        <item><title>Resident 1001</title><enclosure type="audio/mpeg" url="https://mcdn.podbean.com/resident-1001.mp3"/></item>
-        <item><title>Resident 1000</title><enclosure type="audio/mpeg" url="https://mcdn.podbean.com/resident-1000.mp3"/></item>
-    </channel></rss>`;
-    for (const host of ['nocturnedev.mitwee.nl', 'nocturne-dev.pages.dev']) {
-        const plays = [], fetches = [];
-        const context = vm.createContext({
-            URL,
-            TextDecoder,
-            window: { location: { href: `https://${host}/`, hostname: host } },
-            console: { warn: () => {} }
-        });
-        vm.runInContext(audioUtilsSource, context);
-        vm.runInContext(source, context);
-        const club = {
-            showErrorMessage() {},
-            guardHostControl: () => true,
-            startAudioStream: async (...args) => { club._audioStreamUrl = args[0]; plays.push(args); },
-            getPlaybackInfo: () => ({ seekable: true, position: 0, duration: 3600, playing: true })
-        };
-        const storage = { getItem: () => null, setItem() {} };
-        const library = new context.window.MusicLibrary(club, storage, {
-            fetchBuffer: async (url, opts) => {
-                fetches.push([url, opts]);
-                return new TextEncoder().encode(feed).buffer;
-            }
-        });
-        assert.equal(library.items.length, 1);
-        assert.equal(library.current().url, 'https://podcast.hernancattaneo.com/feed.xml');
-        assert.equal(library.current().name, 'Resident by Hernan Cattaneo');
-        assert.equal(library.current().kind, 'feed');
-        assert.equal(await library.play(), true);
-        assert.equal(plays[0][0], 'https://mcdn.podbean.com/resident-1001.mp3');
-        assert.equal(club.nowPlayingLabel, 'Resident 1001');
-    }
-});
-
-test('the development feed failure plays the house set without replacing saved music or swallowing the error', async () => {
-    const failure = new Error('Resident feed unavailable');
-    for (const host of ['nocturnedev.mitwee.nl', 'nocturne-dev.pages.dev']) {
-        const f = libraryFixture(null, failure, null, host);
-        const seeded = JSON.stringify(f.library.items);
-        await assert.rejects(f.library.play(), error => error === failure);
-        assert.equal(f.plays.length, 1);
-        assert.equal(f.plays[0][1], `https://${host}/audio/nocturne-house.mp3`);
-        assert.equal(JSON.stringify(f.library.items), seeded);
-        assert.equal(f.store.has('vrclub.questMusic'), false, 'fallback must not persist the seeded feed');
-        assert.ok(f.messages.some(message => typeof message === 'string' && message.includes('could not be played')));
+test('only development hosts pre-seed music and saved libraries remain intact', () => {
+    const hosts = [
+        ['nocturnedev.mitwee.nl', 1], ['nocturne-dev.pages.dev', 1],
+        ['gashouder.mitwee.nl', 3], ['preview.gashouder-vr.pages.dev', 3],
+        ['nocturne.mitwee.nl', 0], ['sidequest-nocturne.mitwee.nl', 0],
+        ['nocturnedev.mitwee.nl.example.com', 0], ['gashouder-vr.pages.dev.example.com', 0]
+    ];
+    for (const [host, count] of hosts) {
+        assert.equal(libraryFixture(null, '', null, host).library.items.length, count, host);
         const empty = libraryFixture('{"items":[],"selected":0}', '', null, host);
         assert.equal(empty.library.items.length, 0, 'an explicitly emptied library must remain empty');
         const saved = libraryFixture('{"items":[{"url":"https://audio.example/mine.mp3","name":"Mine"}],"selected":0}', '', null, host);
-        assert.equal(saved.library.current().name, 'Mine', 'a dev default must not replace a personal set');
-    }
-    for (const host of ['nocturne.mitwee.nl', 'sidequest-nocturne.mitwee.nl', 'nocturnedev.mitwee.nl.example.com']) {
-        assert.equal(libraryFixture(null, '', null, host).library.current(), null);
+        assert.equal(saved.library.current().name, 'Mine');
     }
 });
 

@@ -361,12 +361,15 @@ band where each fan intersects NPC surfaces, including GPU crowd batches.
 Each active projector also renders a 512-pixel depth map of the visible NPC
 geometry, using the same skinned or interpolated GPU animation as the main view.
 It shadows the fan and its haze layer per pixel. Smoke and dust use the same
-depth maps at particle centres, with readback at most eight times per second per
-projector. Babylon's WebGL readback is synchronous despite returning a promise.
+depth maps at particle centres. Desktop renders both maps every frame and reads
+each at most eight times per second. In VR, each map renders once every three
+frames and reads back at most four times per second; its projector transform
+stays matched to the last rendered map. Babylon's WebGL readback is synchronous
+despite returning a promise.
 Their soft sprites and sampled updates make this an
 approximation, not continuous volumetric transport. Other scene geometry does
 not cast these shadows, and the surface band is not shadowed. Two extra
-projector passes and GPU readback can be expensive, especially with 200 dancers;
+projector passes and GPU readback can still be expensive, especially with 200 dancers;
 their appearance, comfort and cost remain unmeasured on a physical headset.
 The projector targets exclude the desktop prepass and camera post-processing,
 temporarily clear `scene.prePassRenderer` and `scene.needsPreviousWorldMatrices`

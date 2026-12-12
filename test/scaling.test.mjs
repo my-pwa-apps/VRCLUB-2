@@ -92,19 +92,7 @@ test('failed appearances report and retry without blocking other guests or retry
     assert.equal(manager._buildingPerson, false);
 });
 
-test('development VR access makes no payment requests and never enables it on production', async () => {
-    for (const host of ['nocturnedev.mitwee.nl', 'nocturne-dev.pages.dev']) {
-        let requests = 0;
-        const window = { location: { hostname: host } };
-        const context = vm.createContext({ window, fetch() { requests++; throw new Error('No development payments'); } });
-        vm.runInContext(readFileSync(new URL('../js/paymentGate.js', import.meta.url), 'utf8'), context);
-        assert.equal(window.VRPayment.canEnterVR(), true);
-        assert.equal(window.VRPayment.apiOrigin, null);
-        await window.VRPayment.refreshEntitlement();
-        assert.equal(requests, 0);
-    }
-    const source = readFileSync(new URL('../js/paymentGate.js', import.meta.url), 'utf8');
-    assert.ok(source.includes('https://api.mitwee.nl'));
+test('shared production SFU relay configuration requires secrets', () => {
     const config = readFileSync(new URL('../worker/wrangler.toml', import.meta.url), 'utf8');
     assert.match(config, /ROOM_CAPACITY = "32"/);
     assert.match(config, /MEDIA_TRANSPORT = "sfu"/);

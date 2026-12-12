@@ -690,7 +690,8 @@ class VRClubControls extends VRClubAnimationFinish {
 
     aestheticControlValue(control) {
         if (control === 'cycleShowProgram') {
-            return ShowDirector.PROGRAM_LABELS[this.showDirector?.program] || 'NOCTURNE';
+            const labels = window.ShowDirector?.PROGRAM_LABELS || { gashouder: 'GASHOUDER', nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC' };
+            return labels[this.showDirector?.program] || 'NOCTURNE';
         }
         if (control === 'toggleReducedShowSmoke') return this.reducedShowSmoke ? 'NORMAL HAZE ONLY' : 'DENSE PASSAGES ALLOWED';
         if (control === 'cycleSheetSpeed') return `${Math.round((this.laserSheetSpeed ?? 1) * 100)}%`;
@@ -721,7 +722,8 @@ class VRClubControls extends VRClubAnimationFinish {
 
     cycleShowProgram() {
         if (!this.guardHostControl('lights')) return false;
-        const programs = ShowDirector.programsForVenue(this.venueId);
+        const programs = window.ShowDirector?.programsForVenue?.(this.venueId)
+            || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic']);
         if (programs.length < 2) return false;
         const index = programs.indexOf(this.showDirector.program);
         const program = programs[(index + 1 + programs.length) % programs.length];

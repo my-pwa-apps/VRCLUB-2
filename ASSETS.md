@@ -1,5 +1,50 @@
 # Third-party assets
 
+## Selectively ported venue finishes and restroom mechanics
+
+The following Poly Haven textures are **CC0**:
+
+| Deployed folder | Source | Authors | Size |
+|---|---|---|---|
+| `textures/restroomTiles/` | [Long White Tiles](https://polyhaven.com/a/long_white_tiles) | Jenelle van Heerden, Sergej Majboroda | 1024 |
+| `textures/restroomPlaster/` | [Plastered Wall 04](https://polyhaven.com/a/plastered_wall_04) | Rob Tuytel | 512 |
+| `textures/brushedCeiling/` | [Brushed Concrete](https://polyhaven.com/a/brushed_concrete) | Dario Barresi, Dimitrios Savva | 1024 |
+| `textures/stageRust/` | [Rusty Metal 04](https://polyhaven.com/a/rusty_metal_04) | Amal Kumar | 512 |
+
+Each folder includes `diff.jpg`, DirectX `normal.jpg`, packed `orm.jpg` and
+`provenance.json` recording exact source/output hashes. `scripts/build-venue-textures.mjs`
+rebuilds bounded-size, packed maps. New folder names avoid stale texture cache keys.
+Existing bar wood also dresses the stall doors and DJ worktop.
+
+`js/models/restroom/source/door_handle_3.glb`: **Door Handle 3**, plaggy,
+[Sketchfab](https://sketchfab.com/3d-models/cc0-door-handle-3-0f4459df86af469dad41c5d025973d87), [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+`scripts/build-door-handle.mjs` bakes the transform, centres the rosette and
+removes textures; one draw, 766 triangles, 18,540 bytes. Its adjacent provenance
+file pins the licensed original and output. Four hinge-parented instances dress
+both sides of the two existing stall doors.
+
+`js/models/restroom/source/toilet.glb` retains the previously documented Quaternius
+CC0 source. `scripts/lib/toilet-mechanics.mjs` separates its authored lid and adds
+an original hinged ring seat: three independently movable draws, one shared
+vertex-colour material, no textures, 658 triangles. Run
+`node scripts/prepare-toilet-mechanics.mjs`, or rebuild via
+`scripts/build-restroom-monitor-assets.mjs`. There are no new downloaded sound assets:
+the flush, tap and rinse sounds are original procedural Web Audio.
+
+### Stage laser truss
+
+`js/models/stage-truss/stage-truss.glb` is Grab3D's
+[Stage Truss](https://grab3d.com/models/props/stage-truss/), released under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The original GLB
+SHA-256 is `40aecbacde99050b022a804c3a9ce382ec4693885311e5388acb7559334a8929`.
+It is a 6,592-triangle, 2 m aluminium truss. Its three PBR textures are downsampled
+from 2048 to 512 px and recompressed as JPEG, and its vertex attributes use standard
+glTF mesh quantization; the shipped GLB SHA-256 is
+`916bcf318405ccbda846aaa44bc9829e636556e46f8faeccc6978edc1347dd75`.
+It is rotated upright, height-scaled and instanced for the five Gashouder laser
+projectors. Grab3D describes it as procedurally authored with AI-assisted scripts,
+not AI-generated geometry or textures.
+
 Every binary shipped in this repository, with its licence and provenance.
 
 ## Optional ADE development-review artwork

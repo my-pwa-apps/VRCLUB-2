@@ -155,13 +155,13 @@ for (const reference of modelReferences) {
     }
 }
 
+const excludedTextureRoots = new Set(['textures/ceiling']);
 await Promise.all([
     ...branding.assets.map(relative => cp(path.join(root, relative), path.join(dist, relative), { recursive: true })),
     cp(path.join(root, 'js/vendor'), path.join(dist, 'js/vendor'), { recursive: true }),
-    // The former ceiling set is retained as source, but brushedCeiling replaced it at runtime.
     cp(path.join(root, 'textures'), path.join(dist, 'textures'), {
         recursive: true,
-        filter: source => path.resolve(source) !== path.join(root, 'textures', 'ceiling')
+        filter: source => !excludedTextureRoots.has(path.relative(root, source).split(path.sep).join('/'))
     }),
     cp(path.join(root, 'icons'), path.join(dist, 'icons'), { recursive: true }),
     cp(path.join(root, 'screenshots'), path.join(dist, 'screenshots'), { recursive: true }),

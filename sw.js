@@ -27,6 +27,7 @@ const APP_SHELL_SOURCES = [
     './css/styles.css',
     './js/assetCache.js',
     './js/audioUtils.js',
+    './js/roomAcoustics.js',
     './js/textureLoader.js',
     './js/modelLoader.js',
     './js/materialFactory.js',

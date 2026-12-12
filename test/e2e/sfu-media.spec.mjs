@@ -124,6 +124,12 @@ test('isolated real SFU carries microphones and host music, revokes audiences/bl
             await expect.poll(() => page.evaluate(() => window.bytes('voiceRx')), { timeout: 30000 }).toBeGreaterThan(0);
             expect(await page.evaluate(() => window.voice.size)).toBe(1);
         }
+        await host.evaluate(() => window.client.disableVoice());
+        await expect.poll(() => guest.evaluate(() => window.voice.size)).toBe(0);
+        await host.click('#mic');
+        await expect.poll(() => host.evaluate(() => window.client.sfu?.slots.get('voicePub')?.published), { timeout: 45000 }).toBe(true);
+        await expect.poll(() => guest.evaluate(() => window.voice.size), { timeout: 30000 }).toBe(1);
+        await expect.poll(() => guest.evaluate(() => window.bytes('voiceRx')), { timeout: 30000 }).toBeGreaterThan(0);
         await host.evaluate(() => window.client.setVoiceAudience([]));
         await expect.poll(() => guest.evaluate(() => window.voice.size)).toBe(0);
         expect(await host.evaluate(() => window.voice.size)).toBe(1);

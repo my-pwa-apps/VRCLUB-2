@@ -2350,7 +2350,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                 // Wall hits get boosted brightness since wall materials are darker
                 const surfaceBrightnessBoost = (hitSurface === 'floor') ? 1.0 : 1.6;
                 const poolLimit = hitSurface === 'floor' ? 1.25 : 1.5;
-                const poolBrightness = Math.min(poolLimit, 2.2 * physicsIntensity * shimmer * surfaceBrightnessBoost);
+                const poolBrightness = this.venueId === 'gashouder'
+                    ? Math.min(poolLimit, 2.2 * physicsIntensity * shimmer * surfaceBrightnessBoost)
+                    : 3.4 * physicsIntensity * shimmer * surfaceBrightnessBoost;
                 if (spot.poolMat) {
                     if (!spot._poolEmisBuf) spot._poolEmisBuf = new BABYLON.Color3(0, 0, 0);
                     VRClubAnimationFixtures._scaleHueTruePoolColor(spotColor, poolBrightness, spot._poolEmisBuf);

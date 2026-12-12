@@ -8,7 +8,7 @@ function harness(globals = {}) {
     let nextTimer = 0;
     const context = vm.createContext({
         window: {}, console: { warn() {}, error() {} },
-        performance: { now: () => 10 },
+        performance: { now: () => 10 }, setTimeout, clearTimeout,
         setInterval(callback) { const id = ++nextTimer; intervals.set(id, callback); return id; },
         clearInterval(id) { intervals.delete(id); },
         WebSocket: { OPEN: 1 }, ...globals

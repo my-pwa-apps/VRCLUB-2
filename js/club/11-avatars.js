@@ -1327,7 +1327,7 @@ class VRClubAvatars extends window.VRClubAudio {
         const eye = this._easedBodyEyeHeight(dt);
         // Every body needs this, so it cannot live in the mannequin's own update (a character body used to stay on the couch).
         this._releaseSeatWhenAway();
-        this._syncPerformingSelfVisibility();
+        this._syncPerformingSelfVisibility?.();
         const rig = this._localRig;
         if (!rig || !rig.ok) return;
         // When the player has a character (the one in the mirror), THAT is their body: the procedural mannequin stays hidden

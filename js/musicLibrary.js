@@ -507,6 +507,7 @@ class MusicLibrary {
      */
     async playDefault() {
         const club = this.club;
+        if (this.readError) return false;
         if (club.liveInput?.active) return false;
         if (club.multiplayer?.hasLiveEvent) return false;
         if (this.items.length || (club.isFollowingHost && club.isFollowingHost())) return false;

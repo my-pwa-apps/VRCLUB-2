@@ -52,7 +52,7 @@ function fixture(t, capacity = 32, avatars = false) {
         async put(key, bytes) { objects.set(key, bytes.slice(0)); },
         async get(key) {
             const bytes = objects.get(key);
-            return bytes ? { size: bytes.byteLength, body: new Blob([bytes]).stream() } : null;
+            return bytes ? { size: bytes.byteLength, body: new globalThis.Blob([bytes]).stream() } : null;
         },
         async delete(key) { objects.delete(key); }
     };

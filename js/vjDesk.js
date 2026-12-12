@@ -335,7 +335,9 @@ const VJDesk = {
     createVJDesk({ top, frontZ }) {
         if (!this.scene || !BABYLON.MeshBuilder || !BABYLON.DynamicTexture) return;
         const { width: W, depth: D, tilt, turn, centreX, lift } = VJ_DESK;
-        const layout = vjDeskLayout(ShowDirector.programsForVenue(this.venueId).length >= 2);
+        const programs = window.ShowDirector?.programsForVenue?.(this.venueId)
+            || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic']);
+        const layout = vjDeskLayout(programs.length >= 2);
         const housings = [];
         const createPanel = ({ id, width, depth, panelTilt, x, yaw, panelLift, frontOffset, canvas }) => {
             // A plane faces -z; tipping it back by (90 deg - tilt) about x lays it on the desk facing up and toward the
@@ -535,7 +537,9 @@ const VJDesk = {
 
     _vjDeskButtonOnPage(button) {
         if (button.gashouderOnly && this.venueId !== 'gashouder') return false;
-        if (button.control === 'cycleShowProgram' && ShowDirector.programsForVenue(this.venueId).length < 2) return false;
+        const programs = window.ShowDirector?.programsForVenue?.(this.venueId)
+            || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic']);
+        if (button.control === 'cycleShowProgram' && programs.length < 2) return false;
         return !button.page || button.page === (button.panel === 'lights' ? this._vjDeskLightsPage || 'fixtures' : this._vjDeskPlayerPage || 'player');
     },
 
@@ -1812,7 +1816,8 @@ window.VJDesk = VJDesk;
 // The layout and geometry, for tests and tools (kept off VRClub.prototype, which only takes the methods above).
 window.VJDeskLayout = Object.freeze({
     buttons: vjDeskLayout(),
-    forVenue: venueId => vjDeskLayout(ShowDirector.programsForVenue(venueId).length >= 2),
+    forVenue: venueId => vjDeskLayout((window.ShowDirector?.programsForVenue?.(venueId)
+        || (venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic'])).length >= 2),
     config: VJ_DESK,
     faderTrack: vjDeskFaderTrack,
     crossfaderTrack: vjDeskCrossfaderTrack,

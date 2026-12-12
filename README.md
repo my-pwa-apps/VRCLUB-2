@@ -1,5 +1,35 @@
 # VR Club
 
+### Selective production reliability and venue port
+
+`js/restroomInteractions.js` owns acknowledged shared toilet-seat/lid, flush and tap
+actions, controller-derived rinse water, and procedural spatial water sound controlled
+by **Ambience**, never Music. `worker/src/restroomState.js` validates the retained
+room state. Deploying the updated production Worker is required for online controls;
+older relays explicitly report unsupported controls. No deployment is performed by
+building the site.
+
+`js/lightingPresets.js` provides twelve validated, device-local lighting slots.
+DOM Show & Lights, VR BRIGHTNESS / RIG and the desk's BRIGHTNESS / RIG page share
+fixture controls: spots, lasers and wall up to 200%, sheet up to 300%, independent
+head/row/column power, colour and aim, beat-based sequences, prism and smoke settings.
+Save/select/delete stay personal; recalling or changing fixtures is host-gated.
+Safe Mode caps brightness boosts and denies flashes; master zero remains blackout.
+Preset overwrite/delete requires a second matching press within four seconds.
+
+Normal avatar, wardrobe and editor container downloads reuse ModelLoader's fingerprinted
+byte cache and download deadlines; parsing remains per container with clips stopped.
+Unreadable saved music never triggers or overwrites the default list. Music offers
+retry and an explicitly confirmed permanent reset; corrupt playback positions do not
+discard valid saved links. LED containment corrects tracked and deferred XR positions.
+The static server rejects private paths and symlink destinations.
+
+Static ceiling service pipes are merged without consolidating pickable fixtures.
+Licensed venue finishes, Door Handle 3 and hinged toilet geometry are recorded in
+ASSETS.md with rebuild recipes. This selective port does not include live-DJ events,
+uploaded avatars, branding/ADE artwork, advanced smoke scattering, development
+access bypasses or demo music. Existing production access and deployment remain unchanged.
+
 Hyperrealistic WebXR nightclub built with Babylon.js for compatible VR headsets and desktop browsers, with Meta Quest used as the primary tested headset. The experience includes a PBR club environment, DJ booth, LED wall, lasers, spotlights, mirror ball effects, audio-reactive lighting, local audio files, and stream URL playback.
 
 ## Quick Start
@@ -119,14 +149,10 @@ There is no Twitch audio extraction, video or artist likeness.
 ### Quest distribution and QuestDev
 
 The Quest distribution is a candidate, not an uploaded or signed store release.
-This QuestDev branch has a separate development deployment, described below.
-Ordinary Online rooms are enabled at `nocturnedev.mitwee.nl`. For the simulated
-owner-only room, enter **000032**, use **Owner sign-in** in this same browser/device,
-wait for **Development owner signed in**, then return and press **Join room**.
-The protected sign-in establishes a scoped HttpOnly development cookie, independently
-of the administration application's cookie path. Development verifies the existing Cloudflare
-Access owner identity but keeps its relay, room database and SFU separate; it never
-uses production payment grants. See [docs/SCALING.md](docs/SCALING.md#questdev-owner-login).
+This distribution retains verified VR access and the shared production relay.
+Applicable QuestDev features are integrated without its free-access bypass,
+development relay selection or seeded music. Its isolated owner-login deployment
+is documented separately in [docs/SCALING.md](docs/SCALING.md#questdev-owner-login).
 Run `npm run build:quest` for the web payload. See [docs/QUEST.md](docs/QUEST.md) for
 signing, Meta Bubblewrap packaging, Digital Asset Links, release checks and remaining blockers.
 
@@ -224,6 +250,10 @@ js/vjDesk.js               The VJ desk: Auto show/DJ/presets, fixture/spot-rig/s
 js/guestExperience.js      Simplified guest menus, mirror wardrobe entry, VR credits, phone transfer and room invitations
 js/sessionExperience.js    Room-authoritative water glasses and real-guest booth feedback
 js/lightingPresets.js      Twelve local lighting preset slots, validated backups and desktop/phone naming and transfer
+js/gashouderVenue.js       Separate Gashouder shell, roof, stage, event rig, presets, and placements
+js/gashouderExperience.js  Optional, local Gashouder tabletop effect and its shared decorative props
+js/gashouderGPUCrowd.js    Opt-in interpolated bone-texture batches for background Gashouder dancers
+js/laserSheetShadows.js    Projector-depth shadows for the Gashouder laser sheets and sampled smoke
 js/characterCatalog.js     Generated CC0 MakeHuman adult cast, measured eyes, NPC assignments and compatible player IDs
 js/characterStyles.js      Shared room style, personal lightweight override and live model replacement preserving NPC/session state
 js/avatarRig.js            Procedural player body on the dancer skeleton: planted gait, turning, head, IK arms and legs
@@ -395,13 +425,14 @@ All shortcuts are ignored while a text field has focus.
 
 ## Multiplayer (optional)
 
-### QuestDev scaling deployment
+### Separate QuestDev scaling deployment
 
-`QuestDev` uses a separate Pages project (`nocturne-dev`), relay
+The separate `QuestDev` branch uses a Pages project (`nocturne-dev`), relay
 (`vrclub-network-dev`), room-directory database and Realtime SFU application.
 The intended development URL is https://nocturnedev.mitwee.nl. On that exact
 hostname and `nocturne-dev.pages.dev`, VR needs no payment or production
-entitlement, and the Access/purchase dialog is not installed. The development
+entitlement, and the Access/purchase dialog is not installed in that branch.
+This production frontend does not contain that bypass. The development
 Worker rejects payment and administration routes. Production resources are not
 used by this deployment.
 
@@ -419,7 +450,7 @@ See [scaling architecture](docs/SCALING.md) for the SFU transport, authorization
 and development validation requirements.
 
 `js/sfuClient.js` loads before `js/networkClient.js`. The relay's welcome
-selects SFU mode for the development deployment; legacy mode retains the mesh.
+selects SFU mode for configured production and development deployments; legacy mode retains the mesh.
 The SFU app ID is a Worker variable and its app secret is stored only as a
 Worker secret. Each microphone or host music publication is uploaded once,
 and the backend authorizes and revokes subscriptions for room membership,

@@ -73,7 +73,9 @@ const GuestExperience = {
 
     setShowMood(program) {
         if (!this.guardHostControl('lights')) return false;
-        if (!this.showDirector || !ShowDirector.programsForVenue(this.venueId).includes(program)) return false;
+        const programs = window.ShowDirector?.programsForVenue?.(this.venueId)
+            || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic']);
+        if (!this.showDirector || !programs.includes(program)) return false;
         this.showDirector.setProgram(program);
         this.vjDirector?.setMasterIntensity(1);
         this.resumeAutoShow();
