@@ -839,6 +839,60 @@ class VRClubCrowd extends window.VRClubAvatars {
         return wasPaused ? cos > -0.4226 : cos > -0.6428;
     }
 
+    /** Hold only single-clip floor dancers well behind the viewer, while their clip clocks continue. */
+    _updateOffscreenDancers() {
+        const scene = this.scene;
+        if (!scene || !this.npcAvatars) return;
+        const camera = this._playerCamera();
+        const eye = camera && (camera.globalPosition || camera.position);
+        const now = scene._animationTime;
+        const targets = this._laserSheetShadows?.targets;
+        let projectorActive = false;
+        if (targets) for (let i = 0; i < targets.length; i++) projectorActive ||= targets[i].active;
+        const eligible = this.venueId === 'gashouder' && !this.gashouderGPUCrowdEnabled
+            && !this._gashouderGPUCrowd && !this.restroomMirrorTexture && !this.laserSheetActive
+            && !projectorActive
+            && !scene.customRenderTargets?.length && !scene.activeCameras?.length
+            && scene.animationsEnabled !== false && Number.isFinite(now)
+            && eye && camera.getDirectionToRef;
+        const gaze = this._offscreenDancerGaze || (this._offscreenDancerGaze = new BABYLON.Vector3());
+        if (eligible) camera.getDirectionToRef(BABYLON.Axis.Z, gaze);
+        for (const npc of this.npcAvatars) {
+            let state = npc._offscreenDance;
+            const group = npc.animations?.length === 1 ? npc.animations[0] : null;
+            const enabled = npc.root?.isEnabled();
+            if (state && (state.group !== group || !enabled || group.isPlaying)) {
+                delete npc._offscreenDance;
+                state = null;
+            }
+            if (state) {
+                const elapsed = Number.isFinite(now) ? Math.max(0, now - state.at) : 0;
+                const span = group.to - group.from;
+                state.frame = (state.frame + elapsed * state.fps * group.speedRatio / 1000) % span;
+                state.at = now;
+            }
+            let behind = false;
+            if (eligible && enabled && npc.name?.startsWith('dancer') && !npc.dance && !npc._gpuCrowd && group) {
+                const p = npc.root.position;
+                const dx = p.x - eye.x, dy = p.y + 0.9 - eye.y, dz = p.z - eye.z;
+                const distance = Math.hypot(dx, dy, dz);
+                const cos = (dx * gaze.x + dy * gaze.y + dz * gaze.z) / distance;
+                behind = distance > 6 && cos < (state ? -0.4226 : -0.866);
+            }
+            if (!behind && state) {
+                group.goToFrame(group.from + state.frame);
+                group.restart();
+                delete npc._offscreenDance;
+            } else if (behind && !state && group.isPlaying && group.loopAnimation) {
+                const fraction = VRClubAudioCrowd._loopFraction(group);
+                const fps = group.targetedAnimations?.[0]?.animation.framePerSecond;
+                if (fraction === null || !(fps > 0) || !group.targetedAnimations.every(item => item.animation.framePerSecond === fps)) continue;
+                npc._offscreenDance = { group, frame: fraction * (group.to - group.from), at: now, fps };
+                group.pause();
+            }
+        }
+    }
+
     /** Hold the street people who are behind the viewer; see needsAnimation. */
     _updateStreetPeopleActivity() {
         const cam = this._playerCamera();
@@ -1186,8 +1240,8 @@ class VRClubCrowd extends window.VRClubAvatars {
             this._npcBeatBoost = beatBoost;
         }
 
-        // TransformNode/skinned-hierarchy frustum bounds are unreliable as animation advances, especially in stereo
-        // XR. Every enabled character therefore keeps animating; tier and district visibility own explicit pausing.
+        // Skinned bounds alone are unreliable in stereo XR. Only the conservative rearward single-clip
+        // path above holds a floor dancer's pose; tier and district visibility own the other pauses.
         const cam = this.scene ? this.scene.activeCamera : null;
         const camPos = cam ? (cam.globalPosition || cam.position) : null;
         if (this.npcAvatars.length > 48) {

@@ -5,6 +5,53 @@ import { renderFrames, snapshotResourceBudget } from './xr-measure.mjs';
 
 useQuestHarness({ music: true });
 
+test('single-clip dancers wake before either XR eye sees them', async ({ page }) => {
+    test.setTimeout(600_000);
+    await page.addInitScript(() => localStorage.setItem('vrclub.gashouderCrowdCount', '24'));
+    await page.goto('/?venue=gashouder&preset=techno');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready && window.vrClub.npcAvatars?.some(n =>
+        n.name?.startsWith('dancer') && !n.dance && n.animations?.length === 1), null, { timeout: 300_000 });
+    await enterVR(page, { floorPosition: [0, 0, -4] });
+    await page.evaluate(() => {
+        const club = window.vrClub, camera = club._playerCamera();
+        club.showDirector.enabled = false;
+        club.vjManualMode = true;
+        club.laserSheetActive = false;
+        const npc = club.npcAvatars.find(n => n.name?.startsWith('dancer') && !n.dance && n.animations?.length === 1);
+        const eye = camera.globalPosition || camera.position;
+        const forward = camera.getDirection(BABYLON.Axis.Z);
+        npc.root.position.set(eye.x - forward.x * 10, 0, eye.z - forward.z * 10);
+        window.__offscreenDancer = npc;
+    });
+    await page.waitForFunction(() => !!window.__offscreenDancer._offscreenDance, null, { timeout: 60_000 });
+    await page.evaluate(() => {
+        const scene = window.vrClub.scene;
+        window.__visiblePaused = 0;
+        window.__eyeChecks = 0;
+        window.__eyeObserver = scene.onBeforeCameraRenderObservable.add(camera => {
+            const npc = window.__offscreenDancer;
+            if (!camera.isRigCamera) return;
+            window.__eyeChecks++;
+            const planes = BABYLON.Frustum.GetPlanes(camera.getTransformationMatrix());
+            if (npc._offscreenDance && npc.meshes.some(mesh => mesh.isInFrustum(planes))) window.__visiblePaused++;
+        });
+        window.__iwerDevice.quaternion.set(0, 1, 0, 0);
+    });
+    await page.waitForFunction(() => window.__eyeChecks >= 4, null, { timeout: 60_000 });
+    const result = await page.evaluate(() => {
+        const npc = window.__offscreenDancer;
+        window.vrClub.scene.onBeforeCameraRenderObservable.remove(window.__eyeObserver);
+        return { visiblePaused: window.__visiblePaused, eyeChecks: window.__eyeChecks,
+            paused: !!npc._offscreenDance, playing: npc.animations[0].isPlaying };
+    });
+    expect(result.eyeChecks).toBeGreaterThanOrEqual(4);
+    expect(result.visiblePaused).toBe(0);
+    expect(result.paused).toBe(false);
+    expect(result.playing).toBe(true);
+    await expectHealthyRuntime(page);
+});
+
 test('projector depth shadows follow opaque casters in the fan and smoke', async ({ page }) => {
     await page.goto('/?venue=gashouder');
     const result = await page.evaluate(async () => {

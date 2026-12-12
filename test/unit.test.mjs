@@ -8321,6 +8321,81 @@ test('remote pose work pauses only clearly behind the view, retaining the same b
     assert.equal(playing, false);
 });
 
+test('offscreen single-clip dancers keep their phase and resume for views and other render passes', () => {
+    const BABYLON = require('../js/vendor/babylon.js');
+    const { window } = loadClassic('js/club/11-audio-crowd.js', {
+        BABYLON, VRClubUI: class {}, log: { info() {}, warn() {}, error() {} }
+    });
+    const engine = new BABYLON.NullEngine();
+    const scene = new BABYLON.Scene(engine);
+    const camera = new BABYLON.FreeCamera('camera', BABYLON.Vector3.Zero(), scene);
+    const direction = new BABYLON.Vector3(0, 0, 1);
+    camera.getDirectionToRef = (_axis, result) => result.copyFrom(direction);
+    const makeGroup = name => {
+        const target = { value: 0 };
+        const animation = new BABYLON.Animation(name, 'value', 60, BABYLON.Animation.ANIMATIONTYPE_FLOAT,
+            BABYLON.Animation.ANIMATIONLOOPMODE_CYCLE);
+        animation.setKeys([{ frame: 0, value: 0 }, { frame: 120, value: 120 }]);
+        const group = new BABYLON.AnimationGroup(name, scene);
+        group.addTargetedAnimation(animation, target);
+        group.start(true);
+        group.goToFrame(30);
+        return { group, target };
+    };
+    const held = makeGroup('held'), reference = makeGroup('reference');
+    const npc = {
+        name: 'dancer1', root: { position: new BABYLON.Vector3(0, 0, -10), isEnabled: () => true },
+        animations: [held.group]
+    };
+    const club = Object.assign(Object.create(window.VRClubAudioCrowd.prototype), {
+        scene, venueId: 'gashouder', npcAvatars: [npc], _playerCamera: () => camera
+    });
+    scene._animate(100);
+    club._updateOffscreenDancers();
+    assert.equal(held.group.isPlaying, false);
+    for (let i = 0; i < 20; i++) {
+        scene._animate(100);
+        club._updateOffscreenDancers();
+        if (i === 9) held.group.speedRatio = reference.group.speedRatio = 1.5;
+    }
+    direction.set(1, 0, 0);
+    club._updateOffscreenDancers();
+    assert.equal(held.group.isPlaying, true, 'resume before entering the view');
+    scene._animate(100);
+    assert.ok(Math.abs(held.group.animatables[0].masterFrame - reference.group.animatables[0].masterFrame) < 0.1,
+        'the resumed clip follows the independently playing reference');
+    for (const guard of [
+        () => { club.laserSheetActive = true; },
+        () => { club.laserSheetActive = false; club._laserSheetShadows = { targets: [{ active: true }] }; },
+        () => { club._laserSheetShadows = null; club.restroomMirrorTexture = {}; },
+        () => { club.restroomMirrorTexture = null; club.gashouderGPUCrowdEnabled = true; },
+        () => { club.gashouderGPUCrowdEnabled = false; scene.customRenderTargets.push({}); },
+        () => { scene.customRenderTargets.length = 0; scene.activeCameras = [camera]; }
+    ]) {
+        direction.set(0, 0, 1);
+        club._updateOffscreenDancers();
+        assert.equal(held.group.isPlaying, false);
+        guard();
+        club._updateOffscreenDancers();
+        assert.equal(held.group.isPlaying, true, 'another consumer restores the pose');
+        club.laserSheetActive = false;
+        club._laserSheetShadows = null;
+        club.restroomMirrorTexture = null;
+        club.gashouderGPUCrowdEnabled = false;
+        scene.customRenderTargets.length = 0;
+        scene.activeCameras = [];
+    }
+    npc.root.position.z = -3;
+    club._updateOffscreenDancers();
+    assert.equal(held.group.isPlaying, true, 'nearby dancers never pause');
+    npc.root.position.z = -10;
+    npc.dance = {};
+    club._updateOffscreenDancers();
+    assert.equal(held.group.isPlaying, true, 'the beat-driven choreographer remains active');
+    scene.dispose();
+    engine.dispose();
+});
+
 test('the road paint is biased toward the camera so it cannot depth-fight the asphalt it lies on', () => {
     const BABYLON = {
         PBRMaterial: { PBRMATERIAL_ALPHATEST: 1, PBRMATERIAL_OPAQUE: 0 }, Material: { AllDirtyFlag: 0xff },

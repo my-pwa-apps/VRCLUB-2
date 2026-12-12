@@ -293,6 +293,15 @@ when no longer needed, and pause while character-style replacement is in progres
 Warn that high counts may severely affect frame rate or exhaust memory; no Quest
 capacity or performance is guaranteed. The DJ and bystanders are not counted.
 
+With the GPU experiment off, Gashouder single-clip floor dancers more than 6 m away
+and over 150 degrees behind the player pause skeletal evaluation; they resume before
+115 degrees. Their clip phase advances on Babylon's animation clock, including speed
+changes. Roots, colliders and local simulation continue; repertoire dancers, guests,
+the DJ and network actors are unchanged. GPU crowd, any mirror, active laser sheets
+or projector targets, other custom render targets and multiple active cameras restore
+all held clips before use. Keep the real-Babylon phase and emulated-eye turn tests.
+The physical-headset benefit and behavior remain unmeasured.
+
 `js/gashouderGPUCrowd.js` is the optional personal GPU background-dancer experiment,
 loaded after `gashouderExperience.js`. It defaults off (`vrclub.gashouderGPUCrowd`),
 requires WebGL 2/half-float vertex textures, supports both casts, and leaves
@@ -382,7 +391,9 @@ mixes `window.LEDPatterns` into its prototype. `updateAnimations()` is a thin or
 
 Key lifecycle members:
 - `this.initPromise` — the constructor stores `init()`'s promise; failures surface a retry
-  splash via `_handleFatalInitError()`. **Never** drop this promise.
+  splash via `_handleFatalInitError()`. Synchronous constructor failures are reported by
+  `ui-init.js` on the splash before an instance exists; retry reloads the page. A WebGL
+  failure includes browser graphics guidance. **Never** drop this promise.
 - `this.ready` — `true` once `init()` resolves. The DJ console and PA GLBs keep loading after
   that (`this.modelLoadPromise`); `#vrButton` reads "Preparing VR…" until they settle and
   `scene.whenReadyAsync()` resolves (30 s ceiling), because their main-thread parsing stalls

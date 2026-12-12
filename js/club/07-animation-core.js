@@ -2170,6 +2170,7 @@ class VRClubAnimationCore extends VRClubEffects {
     /** Crowd avatars. */
     updateDancers(ctx) {
         const { time, audio: audioData } = ctx;
+        if (typeof this._updateOffscreenDancers === 'function') this._updateOffscreenDancers();
         if (typeof this._updateCrowdDance === 'function') this._updateCrowdDance(ctx.dt, audioData);
         if (this.npcAvatars && this.npcAvatars.length > 0) {
             this.updateDancingNPCs(time, audioData, ctx.dt);

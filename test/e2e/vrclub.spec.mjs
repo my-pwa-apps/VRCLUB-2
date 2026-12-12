@@ -3,6 +3,37 @@ import { browserFailures, enterClub, enterVR, expectHealthyRuntime, useQuestHarn
 
 useQuestHarness();
 
+test('a WebGL startup failure shows recovery guidance instead of an uncaught error', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+        if (sessionStorage.getItem('testWebGLAvailable') === '1') return;
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+            if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') return null;
+            return getContext.call(this, type, ...args);
+        };
+    });
+    await page.goto('/');
+    await page.locator('#enterClubBtn').click();
+    await expect(page.getByRole('alert')).toContainText('WebGL could not start');
+    await expect(page.getByRole('alert')).toContainText('hardware acceleration');
+    await expect(page.locator('#enterClubBtn')).toHaveText('RETRY');
+    await expect(page.locator('#splashScreen')).toBeVisible();
+    await expect(page.locator('#mainExperience')).toHaveAttribute('inert', '');
+    expect(errors).toEqual([]);
+    await page.evaluate(() => sessionStorage.setItem('testWebGLAvailable', '1'));
+    await Promise.all([
+        page.waitForEvent('load'),
+        page.locator('#enterClubBtn').click()
+    ]);
+    await expect(page.locator('#enterClubBtn')).toHaveText('ENTER CLUB');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    await expect(page.locator('#splashScreen')).toBeHidden();
+    expect(errors).toEqual([]);
+});
+
 test('spinning lasers retain their beams without surface-hit dots on desktop and in VR', async ({ page }) => {
     await enterClub(page);
     for (const immersive of [false, true]) {

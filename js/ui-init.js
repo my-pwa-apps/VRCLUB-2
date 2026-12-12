@@ -504,13 +504,15 @@ function startGashouderDemoMusic(club) {
     void play();
 }
 
+let clubConstructionFailed = false;
+
 // Enter Club Button
 if (enterClubBtn) {
     enterClubBtn.addEventListener('click', function() {
         // A previous init failed and left a dead instance behind. Reloading is the only
         // honest "retry": re-running the menu initialisers against the same DOM
         // double-binds every listener, and the rejected initPromise can never resolve.
-        if (window.vrClub) {
+        if (window.vrClub || clubConstructionFailed) {
             window.location.reload();
             return;
         }
@@ -523,7 +525,23 @@ if (enterClubBtn) {
         // Create and start audio directly inside the Enter click. Deferring either
         // operation loses the browser's transient user activation and audible
         // playback is then blocked by autoplay policy.
-        window.vrClub = new VRClub();
+        try {
+            window.vrClub = new VRClub();
+        } catch (error) {
+            clubConstructionFailed = true;
+            uiLog.error('Club construction failed:', error);
+            canvas.classList.add('hidden');
+            if (mainExperience) mainExperience.setAttribute('inert', '');
+            const message = document.createElement('p');
+            message.className = 'splash-hint';
+            message.setAttribute('role', 'alert');
+            message.textContent = error && error.message === 'WebGL not supported'
+                ? 'WebGL could not start. Enable hardware acceleration in your browser, restart it, and try again. You can also try another browser.'
+                : 'The club could not start. Reload the page to try again.';
+            enterClubBtn.insertAdjacentElement('afterend', message);
+            enterClubBtn.textContent = 'RETRY';
+            return;
+        }
         ensureMusicLibrary(window.vrClub);
 
         const pointAtAudioMenu = () => {
