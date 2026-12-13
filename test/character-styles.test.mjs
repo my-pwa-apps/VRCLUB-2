@@ -25,10 +25,11 @@ function fixture(saved = {}) {
     return { club, window, context, storage, warnings, messages, changed };
 }
 
-test('Quaternius is the default; only explicit saved values enable the detailed cast', () => {
-    assert.equal(fixture().club.getCharacterStyle(), 'quaternius');
+test('New visitors see the detailed cast and explicit lightweight choices take precedence', () => {
+    assert.equal(fixture().club.getCharacterStyle(), 'diverse');
+    assert.equal(fixture({ 'vrclub.characterStyle': 'quaternius' }).club.getCharacterStyle(), 'quaternius');
     assert.equal(fixture({ 'vrclub.characterStyle': 'diverse' }).club.getCharacterStyle(), 'diverse');
-    assert.equal(fixture({ 'vrclub.characterStyle': '__proto__' }).club.getCharacterStyle(), 'quaternius');
+    assert.equal(fixture({ 'vrclub.characterStyle': '__proto__' }).club.getCharacterStyle(), 'diverse');
     assert.equal(fixture({ 'vrclub.characterStyle': 'diverse', 'vrclub.lightweightCharacters': '1' }).club.getCharacterStyle(), 'quaternius');
 });
 
@@ -62,7 +63,7 @@ test('A host using the performance override still announces the detailed room st
 });
 
 test('A failed replacement is explicit, preserves the active cast and can be retried', async () => {
-    const { club, messages, warnings } = fixture();
+    const { club, messages, warnings } = fixture({ 'vrclub.characterStyle': 'quaternius' });
     club.getCharacterStyle();
     club._replaceCharacterStyle = async () => { throw new Error('Missing Malik'); };
     assert.equal(await club.setCharacterStyle('diverse'), false);
@@ -77,7 +78,7 @@ test('A failed replacement is explicit, preserves the active cast and can be ret
 });
 
 test('Returning to the active lightweight cast clears a failed detailed-style request', async () => {
-    const { club } = fixture();
+    const { club } = fixture({ 'vrclub.characterStyle': 'quaternius' });
     club.getCharacterStyle();
     club._replaceCharacterStyle = async () => { throw new Error('Offline'); };
     assert.equal(await club.setCharacterStyle('diverse'), false);
@@ -109,7 +110,7 @@ test('Shared appearance is sent in automatic, manual and legacy-off frames witho
 });
 
 test('Host promotion keeps room appearance; disconnection or losing the host restores the saved local style', async () => {
-    const { club, context, window } = fixture();
+    const { club, context, window } = fixture({ 'vrclub.characterStyle': 'quaternius' });
     vm.runInContext(readFileSync(join(root, 'js', 'multiplayer.js'), 'utf8'), context);
     const controller = Object.create(window.ClubMultiplayer.prototype);
     let following = true, host = false;
@@ -143,7 +144,7 @@ test('Host promotion keeps room appearance; disconnection or losing the host res
 });
 
 test('An old-style source completing late cannot populate the new crowd source array', async () => {
-    const { club, context, window } = fixture();
+    const { club, context, window } = fixture({ 'vrclub.characterStyle': 'quaternius' });
     context.VRClubUI = class {};
     context.BABYLON = { Color3: class {} };
     vm.runInContext(readClubSource(join(root, 'js', 'club', '11-audio-crowd.js')), context);
@@ -242,4 +243,52 @@ test('All 34 distinct licensed adults have bounded geometry, measured eyes and c
         }[id] || [];
         for (const clip of required) assert.ok(names.has(clip), `${id}: missing role ${clip}`);
     }
+});
+
+test('all fourteen floor variants carry named expressions and independent skinned facial detail', async () => {
+    const { club, window } = fixture();
+    const catalog = window.CharacterCatalog;
+    const ids = Object.keys(catalog.npcs).slice(0, 14);
+    window.VRClubAudioCrowd = { AVATAR_SOURCES: ids.map(id => ({ id })) };
+    const io = new NodeIO();
+    for (const [index, id] of ids.entries()) {
+        const source = club._characterSource(index);
+        const person = catalog.people[catalog.npcs[id]];
+        assert.equal(source.person, person);
+        assert.notEqual(source.url, person.url, 'player source is independent');
+        const doc = await io.read(join(root, source.url));
+        const [body, hair, detail] = doc.getRoot().listMeshes();
+        assert.equal(body.listPrimitives()[0].listTargets()[0].getName(), 'Greeting');
+        assert.equal(detail.listPrimitives()[0].getAttribute('WEIGHTS_0').getCount(),
+            detail.listPrimitives()[0].getAttribute('POSITION').getCount());
+        assert.ok(hair.listPrimitives().length);
+        assert.ok(doc.getRoot().listAnimations().some(a => a.getName() === 'Groove_Sway'));
+    }
+});
+
+test('one visible dancer returns a held look, then relaxes without greeting the next dancer immediately', () => {
+    const { context, window } = fixture();
+    window.VRClubAvatars = class {};
+    vm.runInContext(readFileSync(join(root, 'js/club/11-crowd.js'), 'utf8'), context);
+    const dancer = x => ({
+        root: { position: { x, y: 0, z: 2 }, rotation: { y: Math.PI }, isEnabled: () => true },
+        dance: { attentionYaw: 0 }, character: { eye: [0, 1.6, 0] },
+        expression: { smile: { influence: 0 }, warmth: .8, glance: 0, elapsed: 0, phase: 0, yaw: 0, tilt: 0, pitch: 0, nod: 0 }
+    });
+    const first = dancer(0), second = dancer(.35);
+    const club = Object.assign(Object.create(window.VRClubCrowd.prototype), { npcAvatars: [first, second] });
+    const cam = { getWorldMatrix: () => ({ m: [0,0,0,0,0,0,0,0,0,0,1] }) };
+    function look(x, frames) {
+        for (let i = 0; i < frames; i++) club._updateDancerExpressions(cam, { x, y: 1.6, z: 0 }, 1 / 60);
+    }
+    look(0, 10);
+    assert.equal(first.expression.glance, 0);
+    look(0, 45);
+    assert.ok(first.expression.smile.influence > .5 && first.expression.nod > .04);
+    assert.equal(second.expression.glance, 0);
+    look(.35, 100);
+    assert.ok(first.expression.smile.influence < .06);
+    assert.equal(second.expression.glance, 0);
+    look(.35, 600);
+    assert.ok(second.expression.glance > 0);
 });

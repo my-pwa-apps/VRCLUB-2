@@ -4,6 +4,7 @@ import { enterClub, useQuestHarness, browserFailures } from './support.mjs';
 useQuestHarness({ music: true });
 test('Detailed characters replace every role and player live; lightweight restores Quaternius without changing the room choice', async ({ page }) => {
     test.setTimeout(600_000);
+    await page.addInitScript(() => localStorage.setItem('vrclub.characterStyle', 'quaternius'));
     const detailedRequests = [];
     page.on('request', request => { if (request.url().includes('/models/characters/')) detailedRequests.push(request.url()); });
     await enterClub(page);
@@ -131,9 +132,8 @@ test('Detailed characters replace every role and player live; lightweight restor
     expect(browserFailures.get(page)).toEqual([]);
 });
 
-test('A saved detailed style starts correctly and the Club controls can recover a failed change', async ({ page }) => {
+test('The default detailed style starts correctly and the Club controls can recover a failed change', async ({ page }) => {
     test.setTimeout(600_000);
-    await page.addInitScript(() => localStorage.setItem('vrclub.characterStyle', 'diverse'));
     await enterClub(page);
     await page.waitForFunction(() => window.vrClub._mirrorDouble?.characterStyle === 'diverse'
         && window.vrClub.npcAvatars.some(npc => npc.name === 'bartender'));

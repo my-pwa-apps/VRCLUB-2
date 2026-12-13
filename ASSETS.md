@@ -114,10 +114,8 @@ the base assets are **CC0-1.0**, not GPL source code. Asha's dressed character
 and wardrobe additionally contain the attributed **CC BY 4.0** garment below;
 do not redistribute that derivative as CC0-only.
 Faces retain their source-neutral expressions in both base and wardrobe models.
-No smiles are painted, procedurally shaped or baked from generic face-shape sliders.
-Expression changes must use verified official expression options supplied for that
-avatar; none are currently integrated. Recipes and shipped model metadata record
-`source-neutral` with no expression targets. The lightweight cast keeps its authored faces.
+These original files retain `source-neutral` metadata. The separate dance-floor
+derivatives described below have a custom `Greeting` morph for cheeks and lip corners. The lightweight cast keeps its authored faces.
 Regenerate with Blender 5.2 using `scripts/characters/generate.py`,
 `VRCLUB_CHARACTER_TOOLS` pointing at the existing MPFB/assets tooling directory,
 and a separate `BLENDER_USER_RESOURCES` profile. Repeat with `AVATAR_WARDROBE=1`
@@ -776,3 +774,27 @@ These are tracked in `BACKLOG.md` and must be closed before any public release:
 `js/models/stage/metalwork.glb` is original geometry generated with Blender 4.3.
 Rebuild with `blender -b --factory-startup -P scripts/build-stage.py` from the project root.
 The riser, console fins, LED frame and copper wall lights use two primitives, including the opal diffusers, with no external textures.
+
+## Dance-floor variants
+
+These NPC-only derivatives of the corresponding MakeHuman characters above retain
+their licenses and credits, including Asha’s CC BY 4.0 garment. The Blender pass
+changes facial proportions, build, folds and hair volume and bakes short-range
+occlusion into vertex colours. Player and non-dance animations are omitted.
+Rebuild from the repository root with `node scripts/characters/portraits.mjs`
+using Blender 4.3 on PATH.
+
+`js/models/dancers/nia.glb`,
+`js/models/dancers/luca.glb`,
+`js/models/dancers/robin.glb`,
+`js/models/dancers/tao.glb`,
+`js/models/dancers/sofia.glb`,
+`js/models/dancers/asha.glb`,
+`js/models/dancers/diego.glb`,
+`js/models/dancers/iris.glb`,
+`js/models/dancers/eden.glb`,
+`js/models/dancers/ren.glb`,
+`js/models/dancers/felix.glb`,
+`js/models/dancers/kai.glb`,
+`js/models/dancers/jonas.glb`,
+`js/models/dancers/mara.glb`.

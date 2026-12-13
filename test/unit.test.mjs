@@ -4757,8 +4757,12 @@ test('the crowd is diverse at every tier: every slot has a file that dances, and
             assert.equal(new Set(dancers).size, dancers.length, `a dancer repeats within the first ${crowd}`);
             const needed = club._requiredCrowdSources(crowd, guests);
             assert.ok(needed.every(index => index >= 0 && index < sources.length));
-            // The player's body and the bartender are always needed; the rest follow the tier.
-            for (const id of ['dancerF', 'dancerM', 'bartender']) assert.ok(needed.includes(Crowd.sourceIndex(id)), `${id} is not loaded`);
+            assert.ok(needed.includes(Crowd.sourceIndex('bartender')));
+            for (const id of ['dancerF', 'dancerM']) assert.ok(!needed.includes(Crowd.sourceIndex(id)));
+            club._characterStyles.applied = 'quaternius';
+            const light = club._requiredCrowdSources(crowd, guests);
+            for (const id of ['dancerF', 'dancerM', 'bartender']) assert.ok(light.includes(Crowd.sourceIndex(id)));
+            club._characterStyles.applied = 'diverse';
         }
         const balanced = club._requiredCrowdSources(6, 2).length, ultra = club._requiredCrowdSources(14, 8).length;
         assert.ok(balanced < ultra, 'a lower tier must fetch fewer characters');
@@ -4789,7 +4793,7 @@ test('a higher quality tier fetches only the missing characters, then places the
     club._spawnGuestsTo = () => {};
 
     await club._loadCrowdSources([Crowd.sourceIndex('f1'), Crowd.sourceIndex('f2'), Crowd.sourceIndex('f1')]);
-    assert.deepEqual(requested, ['club-crowd-f1.glb', 'club-crowd-f2.glb'], 'a source was fetched twice');
+    assert.deepEqual(requested, ['nia.glb', 'asha.glb'], 'a source was fetched twice');
     club._spawnCrowdTo(3);
     assert.deepEqual(spawned.map(item => item[0]), ['dancer0', 'dancer1'], 'a dancer whose file is not loaded yet must wait, not be replaced');
 
@@ -4797,7 +4801,7 @@ test('a higher quality tier fetches only the missing characters, then places the
     club._applyCrowdSize();
     club._applyCrowdSize();
     await club._crowdTopUp;
-    assert.deepEqual(requested, ['club-crowd-f1.glb', 'club-crowd-f2.glb', 'club-crowd-f3.glb'], 'only the missing file is fetched, once');
+    assert.deepEqual(requested, ['nia.glb', 'asha.glb', 'sofia.glb'], 'only the missing file is fetched, once');
     assert.deepEqual(spawned.map(item => item[0]), ['dancer0', 'dancer1', 'dancer2']);
     assert.equal(club._crowdTopUp, null);
 });
@@ -9955,7 +9959,9 @@ test('a group of people can be sent home, and stays away across a tier change an
         { dancers: false, bystanders: false, dj: false },
         'the choice is what a reload reads back');
 
-    // A group nobody can see is never downloaded either.
+    // The detailed player uses a separate loader. The lightweight style preloads both body types.
+    assert.deepEqual([...club._requiredCrowdSources()], []);
+    club._characterStyles.applied = 'quaternius';
     assert.deepEqual([...club._requiredCrowdSources()], [0, 1], 'only the player\'s own body is still needed');
 
     // Everyone back in one press.
@@ -11638,6 +11644,7 @@ test('generic DJs: one load per DJ, a clean swap, queued switches and safe ids',
     const club = Object.create(Crowd.prototype);
     Object.assign(club, {
         npcAvatars: [{ name: 'dancer0' }],
+        getCharacterStyle: () => 'quaternius',
         _disposed: false,
         initPromise: new Promise(resolve => { initDone = resolve; }),
         async _loadAvatarSource(url, garment, hairColour) { loads.push([url, garment, hairColour]); return { url }; },
@@ -14530,7 +14537,7 @@ test('the street people wait for the street, load their files once in the backgr
     club._applyStreetPeople();
     club._applyStreetPeople();
     await club._streetTopUp;
-    assert.deepEqual(requested.sort(), ['club-crowd-bouncer.glb', 'club-crowd-vf6.glb', 'club-crowd-vm6.glb'], 'each file is fetched once');
+    assert.deepEqual(requested.sort(), ['idris.glb', 'kwame.glb', 'leila.glb'], 'each file is fetched once');
     assert.deepEqual(spawned.map(item => item[0]), ['bouncer', 'queue0', 'queue1']);
     assert.ok(lit.length === 6 && lit.every(([, count]) => count === 1), 'everyone outside takes the door lamp and the street fill');
     assert.equal(club._bouncer.name, 'bouncer');

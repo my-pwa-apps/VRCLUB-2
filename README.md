@@ -84,7 +84,7 @@ Japanese 音 (sound) and 光 (light). Tailored outfits stay plain.
 Rotate the 3D preview before saving; Cancel
 leaves your character unchanged. Reset removes customization and keeps the
 chosen base. This is a wardrobe editor, not a body/face sculpting tool.
-Faces keep their source-authored expressions; no custom smile shaping is applied.
+Player faces keep their source-authored expressions.
 Official expression controls are not currently integrated.
 
 Your choice is saved on this device and shared with guests in rooms. Sharing
@@ -317,11 +317,10 @@ masks; its pruning regression was fixed and checked with the full suite.
 No runtime IK/allocation is added;
 physical-headset appearance is unverified.
 
-### Optional detailed characters
+### Detailed characters
 
-In **Show → Club → Crowd**, choose **Character style → Diverse adults**. In VR the
-same choice is under **CROWD → CHARACTER STYLE**. Quaternius remains the default;
-the detailed models are not fetched until selected. The host chooses the room's
+In **Show → Club → Crowd**, choose **Crowd detail → Detailed cast**. In VR the
+same choice is under **CROWD → CHARACTER STYLE**. New visitors see the detailed cast by default. Explicit saved choices take precedence. The host chooses the room's
 style. **LIGHTWEIGHT CHARACTERS FOR ME** (VR: **LIGHTWEIGHT FOR ME**) forces
 Quaternius on this device without changing the room's choice, including when the
 host uses that override.
@@ -329,7 +328,9 @@ If a change cannot load, the active cast stays in place. Use **Retry loading
 characters** (VR: **RETRY CHARACTERS**) or switch to the personal lightweight
 override, which remains available while characters load.
 
-The 34 fictional CC0 adults include varied ages, builds, skin tones, genders,
+The fourteen dancers have independent Blender variants, fitted brows, irises and a greeting expression. Look toward one from about 0.8–3.3 metres away and hold briefly to see a nod and smile. This uses the camera direction locally with a cooldown between greetings. Rebuild the variants using `node scripts/characters/portraits.mjs` after rebuilding the base cast.
+
+The 34 fictional adults include varied ages, builds, skin tones, genders,
 hair, dresses, skirts and casual clothing. Existing tier counts are unchanged:
 Ultra has fourteen dancers, eight indoor guests, bartender, bouncer, eight people
 queueing and one selected DJ (33 placed people; the other DJ is an alternative).

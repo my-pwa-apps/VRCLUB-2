@@ -941,6 +941,106 @@ class VRClubCrowd extends window.VRClubAvatars {
     /** How many dancers may start a new clip in one frame (see _updateCrowdDance). */
     static get CROWD_STARTS_PER_FRAME() { return 2; }
 
+    // Keep procedural rotation separate from the authored pose. The mixer must
+    // see its own previous frame, even when a clip pauses or changes mid-blend.
+    _bindDancerExpression(npc) {
+        const nodes = npc.root.getChildTransformNodes(false);
+        const head = nodes.find(node => node.name.endsWith('_Head'));
+        const chest = nodes.find(node => node.name.endsWith('_Chest'));
+        const face = npc.meshes.find(mesh => mesh.morphTargetManager?.numTargets);
+        const smile = face?.morphTargetManager.getTarget(0);
+        if (!head?.rotationQuaternion || !chest?.rotationQuaternion || smile?.name !== 'Greeting') return;
+        const index = Number(npc.name.slice(6));
+        npc.expression = {
+            head, chest, smile, headBase: new BABYLON.Quaternion(), chestBase: new BABYLON.Quaternion(),
+            delta: new BABYLON.Quaternion(), applied: false, phase: index * 2.4,
+            warmth: .42 + .48 * ((index * 7 + 4) % 13) / 12,
+            yaw: 0, pitch: 0, nod: 0, glance: 0, breath: 0, tilt: 0, elapsed: 0
+        };
+        if (this._expressionObserver) return;
+        this._expressionRestore = this.scene.onBeforeAnimationsObservable.add(() => {
+            for (const actor of this.npcAvatars) {
+                const f = actor.expression;
+                if (!f?.applied) continue;
+                f.head.rotationQuaternion.copyFrom(f.headBase);
+                f.chest.rotationQuaternion.copyFrom(f.chestBase);
+                f.applied = false;
+            }
+        });
+        this._expressionObserver = this.scene.onAfterAnimationsObservable.add(() => {
+            for (const actor of this.npcAvatars) {
+                const f = actor.expression;
+                if (!f || !actor.root.isEnabled() || f.applied) continue;
+                f.headBase.copyFrom(f.head.rotationQuaternion);
+                f.chestBase.copyFrom(f.chest.rotationQuaternion);
+                BABYLON.Quaternion.RotationYawPitchRollToRef(.18 * f.yaw, f.breath, .18 * f.tilt, f.delta);
+                f.chestBase.multiplyToRef(f.delta, f.chest.rotationQuaternion);
+                BABYLON.Quaternion.RotationYawPitchRollToRef(.82 * f.yaw, f.pitch + f.nod - .7 * f.breath, f.tilt, f.delta);
+                f.headBase.multiplyToRef(f.delta, f.head.rotationQuaternion);
+                f.applied = true;
+            }
+        });
+    }
+
+    _updateDancerExpressions(cam, eye, dt) {
+        const forward = cam?.getWorldMatrix?.().m;
+        if (!forward || !eye) return;
+        const step = Math.min(.1, Math.max(0, dt));
+        this._greetingWait = Math.max(0, (this._greetingWait || 0) - step);
+        let closest = null, best = .94;
+        for (const npc of this.npcAvatars) {
+            const f = npc.expression;
+            if (!f || !npc.root.isEnabled()) continue;
+            const p = npc.root.position;
+            const x = eye.x - p.x, y = eye.y - p.y - npc.character.eye[1], z = eye.z - p.z;
+            const distance = Math.hypot(x, y, z);
+            if (distance < .8 || distance > 3.3) continue;
+            const facing = (x * Math.sin(npc.root.rotation.y) + z * Math.cos(npc.root.rotation.y)) / distance;
+            const aim = -(x * forward[8] + y * forward[9] + z * forward[10]) / distance;
+            if (facing > .72 && aim > best) { closest = npc; best = aim; }
+        }
+        // Only one dancer acknowledges a sustained look. No eye tracking or stored viewer data.
+        if (this._greetingCandidate !== closest) {
+            this._greetingCandidate = closest;
+            this._greetingDwell = 0;
+        }
+        if (closest && !this._greetingWait) {
+            this._greetingDwell += step;
+            const f = closest.expression;
+            if (this._greetingDwell > .75 - .4 * f.warmth) {
+                f.glance = 1.1 + f.warmth;
+                f.elapsed = 0;
+                this._greetingWait = 7 + f.warmth * 5;
+                this._greetingDwell = 0;
+            }
+        }
+        for (const npc of this.npcAvatars) {
+            const f = npc.expression;
+            if (!f) continue;
+            const active = npc === closest && f.glance > 0;
+            if (!active) f.glance = 0;
+            f.elapsed += step;
+            f.glance = Math.max(0, f.glance - step);
+            f.phase += step * (1.42 + .5 * f.warmth);
+            const p = npc.root.position;
+            const x = eye.x - p.x, z = eye.z - p.z;
+            const angle = Math.atan2(x, z) - npc.root.rotation.y;
+            const yaw = active ? Math.min(.53, Math.max(-.53, Math.atan2(Math.sin(angle), Math.cos(angle))))
+                : (npc.dance.attentionYaw || 0) * 1.25 + .042 * Math.sin(.62 * f.phase);
+            const pitch = active ? Math.max(-.24, Math.min(.24,
+                Math.atan2(p.y + npc.character.eye[1] - eye.y, Math.hypot(x, z)))) : 0;
+            const follow = 1 - Math.exp(-step * (active ? 8 : 3.4));
+            f.yaw += (yaw - f.yaw) * follow;
+            f.pitch += (pitch - f.pitch) * follow;
+            f.tilt += ((active ? .08 * f.warmth : .026 * Math.sin(.79 * f.phase)) - f.tilt) * follow;
+            f.breath = .013 * Math.sin(f.phase) + .004 * Math.sin(2 * f.phase);
+            const nod = active && f.elapsed < .75 ? Math.sin(Math.PI * f.elapsed / .75) ** 2 : 0;
+            f.nod += (.13 * nod - f.nod) * follow;
+            const target = active && f.elapsed > .16 ? f.warmth : .04;
+            f.smile.influence += (target - f.smile.influence) * (1 - Math.exp(-step * (active ? 5 : 2.6)));
+        }
+    }
+
     static _attentionRandom(dance) {
         dance.attentionSeed = (Math.imul(dance.attentionSeed, 1664525) + 1013904223) >>> 0;
         return dance.attentionSeed / 4294967296;
@@ -1026,6 +1126,7 @@ class VRClubCrowd extends window.VRClubAvatars {
         // XR. Every enabled character therefore keeps animating; tier and district visibility own explicit pausing.
         const cam = this.scene ? this.scene.activeCamera : null;
         const camPos = cam ? (cam.globalPosition || cam.position) : null;
+        if (this._expressionObserver) this._updateDancerExpressions(cam, camPos, dt);
 
         for (let i = 0; i < this.npcAvatars.length; i++) {
             const npc = this.npcAvatars[i];

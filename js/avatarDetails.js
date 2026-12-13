@@ -46,6 +46,8 @@ class AvatarDetails {
     }
 
     static applyNPC(meshes, character, factory, name, sourceId) {
+        // Keep eyes and the swept fringe visible on the individually styled dancers.
+        if (character && (sourceId === 'f2' || sourceId === 'm2') && name.startsWith('dancer')) return;
         const look = this.look(character, sourceId);
         if (!look) return;
         for (const mesh of meshes) if (look.bald || look.hat) {

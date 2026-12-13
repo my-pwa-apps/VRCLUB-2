@@ -272,6 +272,7 @@ class VRClubAvatars extends window.VRClubAudio {
             avoidYaw: 0
         };
         if (dance) npc.dance = dance;
+        if (dance && container.character && name.startsWith('dancer')) this._bindDancerExpression(npc);
         if (poses) npc.poses = poses;
         if (options.ambient) {
             npc.ambient = {
@@ -520,7 +521,7 @@ class VRClubAvatars extends window.VRClubAudio {
     }
 
     /** Load one avatar GLB into a container with its materials normalised. Null when it cannot be loaded. */
-    async _loadAvatarSource(url, garmentColor = null, hairColor = null) {
+    async _loadAvatarSource(url, garmentColor = null, hairColor = null, npcPerson = null) {
         let container = null;
         try {
             if (this._disposed) return null;
@@ -533,9 +534,27 @@ class VRClubAvatars extends window.VRClubAudio {
             // loops there for ever: every frame the scene evaluated ~2,200 animatables (about 17 source files) that no one could
             // see. The instantiated characters start their own cloned groups, so the sources' can simply be stopped.
             for (const group of container.animationGroups) group.stop();
-            const person = window.CharacterCatalog && Object.values(window.CharacterCatalog.people).find(item => item.url === url);
+            const person = npcPerson || window.CharacterCatalog && Object.values(window.CharacterCatalog.people).find(item => item.url === url);
             if (person) for (const material of container.materials) material._vrclubCharacterHair = material.name.endsWith('_hair');
             this._prepareAvatarMaterials(container.materials, garmentColor, hairColor);
+            // Warm front fill from the bar, cool edge from the overhead rig. Keep
+            // the face readable between cues without spending another light slot.
+            if (npcPerson && this._addSurfaceLight) {
+                for (const mat of container.materials) {
+                    if (!mat.name.endsWith('_opaque') && !mat.name.endsWith('_features') && !mat._vrclubCharacterHair) continue;
+                    this._addSurfaceLight(mat, 'ClubPortraitLight', `
+                        float edge = 1. - clamp(dot(viewDirectionW,normalW),0.,1.);
+                        float key = max(0.,dot(normalW,vec3(.69,.58,-.43)));
+                        float rim = max(0.,dot(normalW,vec3(-.72,.4,.56)));
+                        vec3 bounce = vec3(.15,.115,.105) + vec3(.67,.46,.34)*key
+                                    + vec3(.21,.42,.78)*rim*edge;
+                        // Soft bounce from the booth at conversational distance.
+                        float nearby = 1. - smoothstep(1.3, 3.8, length(vEyePosition.xyz - vPositionW));
+                        bounce += nearby * vec3(.58,.46,.40) * max(0.,dot(normalW,viewDirectionW));
+                        finalDiffuse += surfaceAlbedo * bounce;
+                    `);
+                }
+            }
             container.character = person || null;
             container.characterSourceId = person
                 ? Object.keys(window.CharacterCatalog.npcs).find(id => window.CharacterCatalog.people[window.CharacterCatalog.npcs[id]] === person)

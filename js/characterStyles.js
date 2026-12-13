@@ -1,11 +1,29 @@
 'use strict';
 
+// Independent skinned models. Player profiles and uploaded bodies keep their own geometry.
+const DANCER_MODELS = Object.freeze({
+    nia: './js/models/dancers/nia.glb',
+    luca: './js/models/dancers/luca.glb',
+    robin: './js/models/dancers/robin.glb',
+    tao: './js/models/dancers/tao.glb',
+    sofia: './js/models/dancers/sofia.glb',
+    asha: './js/models/dancers/asha.glb',
+    diego: './js/models/dancers/diego.glb',
+    iris: './js/models/dancers/iris.glb',
+    eden: './js/models/dancers/eden.glb',
+    ren: './js/models/dancers/ren.glb',
+    felix: './js/models/dancers/felix.glb',
+    kai: './js/models/dancers/kai.glb',
+    jonas: './js/models/dancers/jonas.glb',
+    mara: './js/models/dancers/mara.glb'
+});
+
 window.CharacterStyles = {
     _initCharacterStyles() {
         if (this._characterStyles) return this._characterStyles;
-        let preference = 'quaternius', lightweight = false;
+        let preference = 'diverse', lightweight = false;
         try {
-            if (localStorage.getItem('vrclub.characterStyle') === 'diverse') preference = 'diverse';
+            if (localStorage.getItem('vrclub.characterStyle') === 'quaternius') preference = 'quaternius';
             lightweight = localStorage.getItem('vrclub.lightweightCharacters') === '1';
         } catch (error) {
             log.warn('Character preferences could not be read:', error);
@@ -124,8 +142,10 @@ window.CharacterStyles = {
     _characterSource(index, style = this.getCharacterStyle()) {
         const source = window.VRClubAudioCrowd.AVATAR_SOURCES[index];
         if (!source) throw new RangeError(`Unknown character source ${index}.`);
-        const person = style === 'diverse' && window.CharacterCatalog.people[window.CharacterCatalog.npcs[source.id]];
-        return person ? { ...source, url: person.url, garmentColor: null } : source;
+        if (style !== 'diverse') return source;
+        const id = window.CharacterCatalog.npcs[source.id];
+        const person = window.CharacterCatalog.people[id];
+        return person ? { ...source, url: DANCER_MODELS[id] || person.url, person, garmentColor: null } : source;
     },
 
     _characterDJLook(id, style = this.getCharacterStyle()) {
@@ -138,7 +158,7 @@ window.CharacterStyles = {
         let record = state.sources.get(source.url);
         if (!record) {
             record = { style, retired: false, container: null };
-            record.promise = this._loadAvatarSource(source.url, source.garmentColor || source.garment, source.hair).then(container => {
+            record.promise = this._loadAvatarSource(source.url, source.garmentColor || source.garment, source.hair, source.person).then(container => {
                 record.container = container;
                 if (record.retired || this._disposed) {
                     if (container) {
@@ -292,7 +312,7 @@ window.CharacterStyles = {
         const phase = current && current.animatables[0] ? current.animatables[0].masterFrame : null;
         const speed = current ? current.speedRatio : npc.baseSpeed;
         if (npc.dance && next.dance) Object.assign(next.dance, { ...npc.dance, groups: next.dance.groups, current: next.dance.current });
-        const models = ['root', 'meshes', 'animations', 'rig', 'collider', 'character', 'characterEntry', 'characterSourceId', 'characterSpawn', 'dance', 'poses'];
+        const models = ['root', 'meshes', 'animations', 'rig', 'collider', 'character', 'characterEntry', 'characterSourceId', 'characterSpawn', 'dance', 'poses', 'expression'];
         this._disposeCharacterNPC(npc);
         for (const key of models) {
             if (key in next) npc[key] = next[key];
