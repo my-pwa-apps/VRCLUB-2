@@ -1,0 +1,462 @@
+{
+  "avatars/club-crowd-bouncer.glb": {
+    "output": "dcc13b4663edae79a2bcb21fd7287c16819bc4bfe551b4bb07f1a3531aab536a",
+    "source": "9170a04f3e03847fa79b3b000a1f74851c6749bff72273c1edc694af14a4b06b"
+  },
+  "avatars/club-crowd-f1.glb": {
+    "output": "34da6d41ea2ad30b41e2cb032b21f840921db0e28e6f10cde733fe68739ec457",
+    "source": "7c1d41e06efd3df5fdd7908afcced1317d4e4a583cf3d81debcb8a8e0c6001c4"
+  },
+  "avatars/club-crowd-f2.glb": {
+    "output": "234397a82f83a01bf2192b697f000e4cdadb7f49efa241db57f8bf9710d6bf0c",
+    "source": "632ee7cb7cddc38baf81a14d9ed72a9be69c88d7fb48ba1a10ca7682ccf15ab8"
+  },
+  "avatars/club-crowd-f3.glb": {
+    "output": "c86b69a3c128c0364aa9ce09cb9e5187004786dde883759bc2c8fe55973347b1",
+    "source": "b3d5f45264719c55d34cd59a712f45bbca3ce618a9072f94022b38d6099f3e1e"
+  },
+  "avatars/club-crowd-f4.glb": {
+    "output": "bef8bb8e795357975b4844a29cb90cd3fc87f043f7469abd64c8eead6ec3a923",
+    "source": "1153534d012c76a78ca7a2d02f737cd5f8600bc5fcdaacbc2c091cdd1219ef92"
+  },
+  "avatars/club-crowd-f5.glb": {
+    "output": "996062d3f08c29706ac58d805c7d23021c8f8959f26e50dcf6c2ee166b0b77c7",
+    "source": "cd70365e54d3c19a6b875ab72a01a674d52e362a18af2fc5e1ac9eeefdfafa31"
+  },
+  "avatars/club-crowd-f6.glb": {
+    "output": "0d250391396d343c95c3892f54b073ff0dfdc12c5ea58cbbcb74a83ec8bf2c91",
+    "source": "3cb4015b45d80f39cd088036b73a69747eb7b14de7c4a95342621e7cce63e87e"
+  },
+  "avatars/club-crowd-f7.glb": {
+    "output": "4401d2a4a32f554c545f5734026e1ffc12392b19292b3b38a38b51f651f424f6",
+    "source": "f04b2883e5e290813ded66a771fb2995cf493fff2448064eac18328c4a2145d7"
+  },
+  "avatars/club-crowd-f8.glb": {
+    "output": "78f946244a596c66e8b58eaf1de1b578c9cdd14798d23d9da274d0cf0ea8317d",
+    "source": "8780a9674010dea5a6c9e1384256650d253a8dea6a079bc0b32b7a157b356f30"
+  },
+  "avatars/club-crowd-m1.glb": {
+    "output": "3699d263f0a7185c17609c019828ab14d5e0d8c0c9ea33db8a3995800b8e9f2b",
+    "source": "b74a56aac7136d618609dadefb18b8799100e972c00bcfe87eaeb7c51ff5f43a"
+  },
+  "avatars/club-crowd-m2.glb": {
+    "output": "da76eed9ca23bf8fe91107df40996eabfe0e9258d79bda8955d0dc5177d71c05",
+    "source": "9b1d9387e68b02ec821aa66058c255b634f24ddd74a3315ad28fa0802c399025"
+  },
+  "avatars/club-crowd-m3.glb": {
+    "output": "20b17cf0768535f6495ab4937dbe1d17721c24530ed9d773aa31791261e32dd3",
+    "source": "a92e755b3278e51c7479e1777e979367e528309c256c9d95f44612ec581241d9"
+  },
+  "avatars/club-crowd-m4.glb": {
+    "output": "12c9eb7675b676442b31670b96c2857aa49e8d0b8ba15032acf365f3c0f53504",
+    "source": "733e923cedf63c8399a6987ebeaf8e1e5a1f2e609179b6c24fc2045a228c030f"
+  },
+  "avatars/club-crowd-m5.glb": {
+    "output": "b9b9b5031341ad6d6c197b39c0a3d915ee19de038536bbb51335f4201776a2a5",
+    "source": "699507cb6c5f661f88223f4bac10b4b66c4a95ced0c28a91adb837a9ed2d2272"
+  },
+  "avatars/club-crowd-m6.glb": {
+    "output": "0cab604be52d22187cdd2ca2eb86e8f8df073d6682c5e65918df51e9165afb8e",
+    "source": "37ae39bfc79e41641f65f16468a2d36c060af7e9fdb093241733f5012eaa63a5"
+  },
+  "avatars/club-crowd-m7.glb": {
+    "output": "0be68f18ca94c225fda3dc38eff6b1e5562291d5ca8594d44f914aac95c66d87",
+    "source": "face79596902f9dd40697c8a745ba4ac6f9450e65577e48b8c5ab4a55f85ca05"
+  },
+  "avatars/club-crowd-m8.glb": {
+    "output": "e67f663edab16d5425a494e99a49fbdcff44864232ec817a7961d5eeb70f22ff",
+    "source": "46229f6a35f731410bb9d69de4ffaef0b7fa72d0a31f5627b0fe24f0656cf7a5"
+  },
+  "avatars/club-crowd-m9.glb": {
+    "output": "efc19c228afed3216ce4ba5816f962a06fb9cd10243295c95a0a9ffe4d5e8a6f",
+    "source": "0a8c41b84be4dabf4529e1ba51ae5b298fd2189630d4fc7d2ae995df0d924a30"
+  },
+  "avatars/club-crowd-vf1.glb": {
+    "output": "8d6a0aa840280ca0a3e65c21726d847ab1736f79e88bc111c09797b3c1941646",
+    "source": "29824d40bc5d85f99d76ed1361383dee329caf958ea81ebed25c26330d41363b"
+  },
+  "avatars/club-crowd-vf2.glb": {
+    "output": "dcc0bf9d7416c683be11dcc5d52fd62d1eb67bc50c0b56aaf9b4ef9c2600aa33",
+    "source": "7da75e270fcbb744a82c9131550683b684359696b318f73a28fb36227e4afd52"
+  },
+  "avatars/club-crowd-vf3.glb": {
+    "output": "c4cb0478bb1eb3eb0c7f638f5d8d6b4c567f759f468157edf3bd293764ded3e6",
+    "source": "a1b7e33e4b3d8335e1c3eb49347d4db4c8aa593c0a3169a07285d205b5fd9e8e"
+  },
+  "avatars/club-crowd-vf5.glb": {
+    "output": "681bf20275c50cb02451c5c655d328eb0bf436c8a5326980dcee046f634da8d6",
+    "source": "8a8decf1d4854c6aca0085c91da737986eb8f846afe205646ff41497acd08181"
+  },
+  "avatars/club-crowd-vf6.glb": {
+    "output": "fc61918af213873ad741e01cb42b6bd5680a042bf7a7f1e489642d84b41fa083",
+    "source": "8d51815a80f819334f9de4744d1388d4a47c95d2ed68186b09061dfc9da559a8"
+  },
+  "avatars/club-crowd-vf7.glb": {
+    "output": "a47f2c0b0247ff8a61e4ad1bb974ac37be0641f4da55675c0aa029db11e4768d",
+    "source": "4480f92fce449bac79f67cb991e681a8b15739566de0999aa41470b5d651eae8"
+  },
+  "avatars/club-crowd-vm1.glb": {
+    "output": "84d588ec7dc70fe1d3f0bda279f3d6db8f9168e60d6b206421517da104e9a96a",
+    "source": "374d8dd4fc5e20dcf179e50d99713f3a5401d10e533776a0cec7a5e6f31645be"
+  },
+  "avatars/club-crowd-vm2.glb": {
+    "output": "ff865109b5e66f272d556f36046294f366defede9b8c463d01bcad025e2316b5",
+    "source": "1e208e45926f5ea5614dc0f4a2279004ff4e14f0920ae8c87335a77967a08d24"
+  },
+  "avatars/club-crowd-vm3.glb": {
+    "output": "8f10a8d134dbf4e358d53f3daeb2aa16172b89acf1c1d17ba50d2fd6875a328c",
+    "source": "dbafb1b8efb82ce0d687fd96839b7251b33db70460bca673345aa68907a53722"
+  },
+  "avatars/club-crowd-vm4.glb": {
+    "output": "a10026fe8c2f955a33bf99996319cae6b4908ab8acf5d33f0357ad702c9af901",
+    "source": "f175fe0d8722a3cce21d74f2371c0c29711c9ce6c3f54fd979ee8fb744219b3e"
+  },
+  "avatars/club-crowd-vm5.glb": {
+    "output": "3fc8884b8b6c9602a209f89fa9c1b28ca7c3c1b06284625f70f31c7122342756",
+    "source": "6a94fbcbede76c1d532d1966af6de0c51e810dc50434c8fb3a87b05738e86f9b"
+  },
+  "avatars/club-crowd-vm6.glb": {
+    "output": "82f99473b9c60f8877cb6ea073245ba8c0e40efc05b5910727b193687fb7c965",
+    "source": "ca381009b95ca448896480b1d14e1e71b7b32fc73809042603230529703a0cd2"
+  },
+  "avatars/club-crowd-vm7.glb": {
+    "output": "fc450878b34558fe67c3c3282dbc8d8e89db8995b36e49febaa7d0b279618136",
+    "source": "b4dd9e85a661efc06ac17e714c8f96448f955d376aa65e32d650c194d05d19e9"
+  },
+  "avatars/club-dancer-female.glb": {
+    "output": "83250a802f0e3ac99bce9b6abd09c55221340ccb3a4c11fff9537082d1e2365a",
+    "source": "659c5f5b1ea7fefeb9c279811cc689fd31d1d016bdcde9fad0a12b57dbfef541"
+  },
+  "avatars/club-dancer-male.glb": {
+    "output": "e5ee416d14b4c51f63efbefe6f293590c49466eeb27b4caab5e97dd0cc996dd1",
+    "source": "136364beccf036b25a5c681cbc1f48b2973ab2f1bfaa7c89b1e8a843c584ada0"
+  },
+  "avatars/club-dj-female.glb": {
+    "output": "258e0103dddc9333f646de2735e55ae2e676698b032c66d90d7af15bb51f6e96",
+    "source": "1695e58253f0c729aa664d53f0788e6d59f14bb92ddb55d473cfcd43f464d664"
+  },
+  "avatars/club-dj-male.glb": {
+    "output": "907beee30b08f815b08220fe71f31c9cd77399b69aa7846fbc343f49f5fddca2",
+    "source": "444092271d5d9665c411e3985d7e34c70cccdb821ea1104f1a85b0341e4dbc80"
+  },
+  "avatars/club-guest-female.glb": {
+    "output": "133f39698f98651cfbefa56838d3c1b7c08ab96e1dab9e297c79e87e47bb96aa",
+    "source": "ae99de8557470be2f9ee6c2fa575aef06ffb71c22c5204ca1b44ac5fc81b04a2"
+  },
+  "barstool/source/bar_stool.glb": {
+    "output": "39724db01d27fd42ffb3cf6f23229e0d115059226fbf3c638db569f895d439d1",
+    "source": "b647cc5b0acae58899cc74f10dec78296f2a5e64f393bff0d345e14ea41e7237"
+  },
+  "bassbin/source/bass_bin_3.glb": {
+    "output": "53d3b99363a8ed7fca1b26f71c8e2c3469fbfdf470c2b592aebab8852d5f88a8",
+    "source": "5ac2e7f975f2d99c30118e31be60f8c40261deacd5d43697882e607ca737d27c"
+  },
+  "characters/alex.glb": {
+    "output": "532a2ba3354e27729c5a7846b97769875fb87f46d1e69baef785a6948ba33124",
+    "source": "98e666a9533ad1cd2facfc69228aff94d6c61a88189308a15d94a8e5772d687a"
+  },
+  "characters/amara.glb": {
+    "output": "9c40493c39ed8ce2ea0d5776e502db9fea72100f55a9514962ff67354bfb82c3",
+    "source": "2c06397be1da5e58ef746bd3d6efa5fa1dbaac10cd3ec5a4b38a9acc9fc755ac"
+  },
+  "characters/ari.glb": {
+    "output": "dce8f911fb5f78af18c84fd779c54a58fa092c8ee661a7fde7790a37d3591c3c",
+    "source": "49896145e0f1d299dd46d19c3b63de6090414c265bf0a7e6a5a2f806f000be68"
+  },
+  "characters/asha.glb": {
+    "output": "4435a4de74f682f4793004b60b94de25f492d002b3907b3d476ac164f0a9a114",
+    "source": "e2e66f7ef1bf7c0f375d7f8b796b33c867081ee03f8a8ae4a121ff2d817276f9"
+  },
+  "characters/diego.glb": {
+    "output": "56075877d7e817bcd054d32396870a4c7e0976d367e90e3761691b73ae6f616a",
+    "source": "f5f56925bf35714eb566e8783cd9a1a38de36d28a5404cdd9e936e50eee107c6"
+  },
+  "characters/eden.glb": {
+    "output": "00ea5814f0a65f5990425ab748c6ed10d06bc8f0f1d4720b65f3def59b6ed803",
+    "source": "e0c5f1ac5135610722702372df23ca168ee64ba3f90525682c7aa89eb446db9e"
+  },
+  "characters/ellis.glb": {
+    "output": "300a64cdfbae36d3295dee611f5170b4d34cfa92d0093e759d13c4b72989ea82",
+    "source": "5633e6cbe50e1baaa0c5effa3dbdac0567f9a09ad9e159699a6477470ae46b3a"
+  },
+  "characters/felix.glb": {
+    "output": "4c1f1349f6021ce9626edb457488e9bb34172a234fbd96536d52819dde3f6291",
+    "source": "11d0f8cb21e9372bd1ce055aaa65634fcdcd92d7cb68986b049f00ea8bd35e82"
+  },
+  "characters/hana.glb": {
+    "output": "e124256af2800a2ce6873e3992c6f0230d2e16dac33e2e36eace376ff36d0456",
+    "source": "3f92eebf35a604d54bb347a2f2f6ed446389b0aeb372f76b545302a560dc279a"
+  },
+  "characters/idris.glb": {
+    "output": "baeec36e262d3d393a74dfb42b572d5d04c3eeeb23dd81f486e102458e429112",
+    "source": "6ca70aee4d07a3a0a3c83b5f8832fe5bdfa1babf749163210f4d68dd943d8827"
+  },
+  "characters/iris.glb": {
+    "output": "4d073758105828a55cf4e7746031a3c75f64bc184c5e61637cc97bf5b0624f17",
+    "source": "d572a6cea6777fcd7553f257bb71bad61c0c95ee5111d6c81c452c70874c108a"
+  },
+  "characters/jin.glb": {
+    "output": "64d8847008bb887c5a4283f8fe2bd36ad743e2a2dcd988895d2c69596d83f9d4",
+    "source": "247bf6d1f40160846189c2824d95b45e471bc401ea54ea87fd9dff07e0da053a"
+  },
+  "characters/jonas.glb": {
+    "output": "5b1fe22024c653d7c9a3e47a5db5f1853eac079aa47d873533b231e4b78efd7e",
+    "source": "4c8021ccc879ac8e50bb4f70b7b3fc63273f9a0f5a1187988bc270329e39c9d4"
+  },
+  "characters/kai.glb": {
+    "output": "aa8bd27b76d29f29505a78fea8f2b5ccbe6893ce542c444e5a8e571fb4efaed8",
+    "source": "87036ab34a37129e906fcd7fa31612d210a84f30642ff75cd864d1a528b902a8"
+  },
+  "characters/kwame.glb": {
+    "output": "b74821b1b9a76b2cd98a7f886a50fe39fab524d3afbbabe8bfe8242a58ec69ef",
+    "source": "33c23872d786ee6c43f5c7cc5671683cb74215b8da7a359b3055bcf67bc20c4e"
+  },
+  "characters/leila.glb": {
+    "output": "f1c2832469eb6a5683a8a244919092b5c0abe09143bbe2ab48122b0125b9601c",
+    "source": "3153fc71dd6ed84a5c16cc930601770aae8be512e7802f424dd69bf3777919d0"
+  },
+  "characters/luca.glb": {
+    "output": "289dfb9fe7105c64ad99966a545f81747733ff03376d732bb0aa2b0348b18d3f",
+    "source": "7e0e32f0636f1b71edc455db90a68e2d1b6271bc6e1636f72d64a74d407f2ee6"
+  },
+  "characters/luz.glb": {
+    "output": "a4bddf004aeec16400bd1d137d0f5e12ada6f7a29eae2e8eb36d8fefea7431b5",
+    "source": "33ad055b7af8fe5a2410169f0e3a375c7c26590b0218ef3dcd2121918861f931"
+  },
+  "characters/malik.glb": {
+    "output": "803f0d56094b886f079770e44933ce434540f06a4d9cc994fad54245327112ae",
+    "source": "9b5f49bbbb90f2961bd11d4f5caeca92c9c66aa6ba4192467b4e3ad5e328d7f8"
+  },
+  "characters/mara.glb": {
+    "output": "255cfc25347a100dbf03eaa4d2fef05a798d76898f34ca55ffb28306f714d3c7",
+    "source": "17141ef0a82e5611b1088a5a682fef6cd91afb6a2698d09466bcf68a46727e41"
+  },
+  "characters/mei.glb": {
+    "output": "27257909694713f74ca4743c7a4567a121dd30bc1a441e928276319cb64b1f1c",
+    "source": "86481a85c301f994c4b09787425efafad204a9880655fe4f3f13236af2901260"
+  },
+  "characters/nia.glb": {
+    "output": "418a31d6b37db7e1fe0ba7af358fef7ba380ee3ddcf37b5f8b47f96ad29efb13",
+    "source": "cba657a0677599889c47440ce5b7f8ff745b22d7c050759ede35742827ad0c90"
+  },
+  "characters/noah.glb": {
+    "output": "51dfdca92b95d32f8651632a35b1972bd6cc7da1b186fc80c62b9cd305dc0dd8",
+    "source": "74087e4b24a7bb7ceb5610123fe9ab88fb480713b087459a6f4117c27a2ad04c"
+  },
+  "characters/owen.glb": {
+    "output": "50df4e8760300b901ab73b54e3a07ee5831ef621fcf1eb9c924d751339c27b26",
+    "source": "7bfd0eeb051bc10759941186a78ae7c78f670b047bb36f5037dd3c3cae644786"
+  },
+  "characters/ren.glb": {
+    "output": "2edcc2b907e9c80f548dd55f3cfbfb916c033d7535c26311b1d1f1f76032c70b",
+    "source": "c8f30a599c8c941403055bade36b1078059ca6b15deee181ee72167027774999"
+  },
+  "characters/river.glb": {
+    "output": "9feecafbc61f8ce29d639c1939c97b12b8deb357be5cb46fe3f59024de8f43ce",
+    "source": "12e3bd6f5737aeb7ceec73bacedd2f1a03788f1cd7d4232fa41f24595852bc19"
+  },
+  "characters/robin.glb": {
+    "output": "3ccfdf556284d8ad632a3c9229ffda8de202cc9ecd02f260190f2d0cd22224b4",
+    "source": "e661de8e6c00b6fcc18f10dcca8fc3b9e9581cb8f609265b3942556bf919e102"
+  },
+  "characters/rosa.glb": {
+    "output": "0976c0d0b8a3e42b491e2ed033d3f75468ea20a673f718bc2f28ab7ea9ca15f4",
+    "source": "d6f5296537842a2f386127f0e9a6dbb19e4c331343bb8334a227ad7dbe999e60"
+  },
+  "characters/samir.glb": {
+    "output": "6b9b068d884a4e3fcddfeb28bb4d1f2812e335c2478fabeba655a4328df652d3",
+    "source": "bf8e5c3466a574f44d775b038290fb36b1c18ff32729cde50b250bff1a1e9789"
+  },
+  "characters/sana.glb": {
+    "output": "eda913c2cd85f9632501d1f6368361b9e99b33f6f7e7be849e566f4c919b38af",
+    "source": "b51a2305856e538ec68374a7af2b58d600bb13867101c420ea63318c94daab87"
+  },
+  "characters/sofia.glb": {
+    "output": "07d48a000b1520dd1531fafdede5f2bf9bb7c99ec161b2c02e2ab80e1908e52f",
+    "source": "b647b9067c493b1ed9b2b4e5f6e10fe98969ff76ef039277f43c0b29ee7f3cb7"
+  },
+  "characters/tao.glb": {
+    "output": "b46f72c3008bf5bb8839407b99be43f5ef56174d4d15d7f6eeecafe9985666eb",
+    "source": "de183458f047bee4e44963c3b6d1bb7a67c5cc8abfed996f99c19bf58124be8c"
+  },
+  "characters/vera.glb": {
+    "output": "70893427ea097f6337146119855842cbd4f684d0b975359d0ac93b60f05edefc",
+    "source": "ff98f4d8dbdb89617791e8319efb6629376839444f148d8e9b13616d26f3b036"
+  },
+  "characters/zara.glb": {
+    "output": "b9c8cd541f8b56223cfa55ab17095576dd404aa2bc68826aa6079d0be805c434",
+    "source": "fad18e626b75881f4fd7fd5aea21ea67067086afbe39bae516e5f948993f2dd6"
+  },
+  "city/downtown.glb": {
+    "output": "9cb27a24b2224572438ccb0c95454d04896fbb3e5da178aa770864a2354e73d7",
+    "source": "486286447b76bd5ee18ee69201e4ab85384c35ff3dbf159d8d780f50444b3b4a"
+  },
+  "dancers/asha.glb": {
+    "output": "41510c99bee4234b6912f56ff73fb316b0a471c1af958360f62ba60916c65431",
+    "source": "6f254cce33026ac8fe453ac2473601ac7cc13283b140281cba1803caec0df681"
+  },
+  "dancers/diego.glb": {
+    "output": "6ad822f13d31c81dcda14a9c9e489f5e105ca5f75e1c10171961f22bab911a4f",
+    "source": "8bef9cd1f91363739112b75403f813d67965a3d180c8060c5fd39d15b2ddb012"
+  },
+  "dancers/eden.glb": {
+    "output": "75121699f0a1c883d3d1a00fe5e83d3dcd4d09e524a44e05b7f4607af0674f87",
+    "source": "16b0129ec2012e7729f81757329ad562178f74490ec0085fccf24453eefbd261"
+  },
+  "dancers/felix.glb": {
+    "output": "ced5121640aa96a7621e38373ba6603d52bb70e69ca981f8908b03b09d51d0bc",
+    "source": "98992bfc254ad37283972dcfa14be081a84c34a228bd6bb3ea58af2dfb308acb"
+  },
+  "dancers/iris.glb": {
+    "output": "6d22bece5c58633a72dc4a82007812089321d2f08dc2e6b47985dc96db51637b",
+    "source": "3b9ce83fe4c8b8d410faa4a3ef68ac22f4c9bc1fd60ad5b7a17705ae4ccf4188"
+  },
+  "dancers/jonas.glb": {
+    "output": "eae608784200232f5bc99cb2204dd04793da893e905a22d9693c78cdefde7948",
+    "source": "0f5cb05ddf4ee2423f3487f90e77d10c1896b3adca29b49345f3740e3108258b"
+  },
+  "dancers/kai.glb": {
+    "output": "1ee380a550c18fefc84206f0471f6cd0ee178489b6880572359b779d126f5720",
+    "source": "8e0125fd12fd5b571e0a706bea32bdb929d7025223f5f755f95f6262e79e08bf"
+  },
+  "dancers/luca.glb": {
+    "output": "9a773d44fcf7ee77c6cfe98132cc043f68bad1d762d40b5e6720b46f8d9238f7",
+    "source": "eeebd78c0508abde347429c19506508e05717c2e5980d6524f545e00773f0f0d"
+  },
+  "dancers/mara.glb": {
+    "output": "4af3b054bd0c8f23452eccab718687a1fb98a79f572de595ce103088d9d9cd4c",
+    "source": "59c037c2cd7bcbcd78fb4c582914c651d5e24c2840681b2ce16000085812bf9e"
+  },
+  "dancers/nia.glb": {
+    "output": "4687c9874a473ccec2bc05d0675aff553a8c2e260c23defb3e4dca7a69f62058",
+    "source": "ba932aeb6efc01794f14d16a87ebdfe12e38512f940c03ff415bbfceba43a6a5"
+  },
+  "dancers/ren.glb": {
+    "output": "b481b066e421db102362567264fdf180f0c1f52dbe17a534d2e302846e9fe909",
+    "source": "bb259a57dc711b6b4a2cdd13ee9794078e668c199f318701e9eca317762490f3"
+  },
+  "dancers/robin.glb": {
+    "output": "bca6e0fd8db2201282e839e564be785e814a22cb083ef94d68e134fe3c63d97f",
+    "source": "3860d010a6a7c7ec20bfcdbfdf6b1e28296c752c2852225c4beaaf1b1dac0f91"
+  },
+  "dancers/sofia.glb": {
+    "output": "8818cfd885ec26a35f6be9322564d117a1edf3cdaf200ae0f1cb4bd0b79e1c38",
+    "source": "5786c688526d8aa70680b4c1686f4928a435992d0fa6ecf4e2539eea352be19c"
+  },
+  "dancers/tao.glb": {
+    "output": "21815fad5aca763eaf792b33a3d5f92c140d658fdbd0034b76629bb9b0d40005",
+    "source": "7e51d52d03816b7bf8982cef03e424e56b0350c30670cfa1ea653c1602145e7a"
+  },
+  "djgear/source/pioneer_DJ_console.glb": {
+    "output": "9622d755e51c62a71ed9cafaf947a6961419e2167f911697a3b9aa9457ddbced",
+    "source": "aeae8789b353b4f211725f55a3d113b480d1f671ca688e493ea271d829659943"
+  },
+  "lounge/source/old_couch.glb": {
+    "output": "f63e26c0622685b1d661b26299989f1d172b0d8e863222486504d4d2413622cf",
+    "source": "612e87c5d3f68259f7e01fcde59bcaf797e4292ada217fa512fbc36e3b5d47cd"
+  },
+  "monitors/source/monitor_speaker.glb": {
+    "output": "5b9691c3f7937b085eb99860c8f511bf738486fcaafa3f8a90714e8421842694",
+    "source": "49301c9f7a0e92b9b2bbb869d90a57365db0bd80bb23f04bd6b94965ecfe44cd"
+  },
+  "paspeakers/source/stage_speaker___black.glb": {
+    "output": "5858cc7a03a588b659e64618dd75f5012460edf4371fdd085277342a30cf5b16",
+    "source": "cca4e7fb0344ee687852203d557ccc37668f04b848c1c8131bc711915f9a07af"
+  },
+  "restroom/source/bathroom_sink.glb": {
+    "output": "43d10da8958a01371091eedbc8e0af7743cde803b894c3fd8b3c0e0687cedd5a",
+    "source": "4a3b234da1737c8245c94d6f6765f6a7fad7d318949b8b89c3a6189b5e61b6bc"
+  },
+  "restroom/source/door_handle_3.glb": {
+    "output": "3f15a79d27b0450c2c550e29606977c3c3e8d4452506fd82b2ce3795a0c24ff2",
+    "source": "35bdcb1368a49e0b7182a4652aefa71e8434c1c9615896c2d799f9ea50f6a388"
+  },
+  "restroom/source/metal_trash_can.glb": {
+    "output": "abbeab865ae887818ccca1444bd7e1158a603d251d4a4fbd6725a072fd1396c5",
+    "source": "7d685ba5e342641cabe6338c552b91fff294c183bb7186f89142ab27617d6fc0"
+  },
+  "restroom/source/plunger.glb": {
+    "output": "f3200475f6071fefcc6e1565c8a88e1c31b85659fa4c0ae07eaa5d1f0695d90a",
+    "source": "2841d1db50ec5ce7dc24ebd8e6fed3cba80436a747ed8ce0fd7ea55b8f43dc07"
+  },
+  "restroom/source/toilet.glb": {
+    "output": "6dfc310e3fbbe7d1848a667066cbdaf912d940ee6f9a09a7beec8cebf032280b",
+    "source": "1af9cc4ae30234bd301770003a56e48c3538428e845b6799590a4f1fb8f358fa"
+  },
+  "restroom/source/wet_floor_sign.glb": {
+    "output": "1500e304b566433a7dcbf95783494dc3dfb08574788d56b23fbd1a67142763da",
+    "source": "97aacc791efbab030203537736c2730cf49342991d26a8d26b6f3310dd4c9696"
+  },
+  "stage/metalwork.glb": {
+    "output": "351188e6c943bdf131be91eca7e4381759ec517e9cd23882998cd983977a4bc8",
+    "source": "c0e008dfeebd6a2fe32d22dad802e8c9c6169b6bcf5fe0cb7a246fa23fc05bfd"
+  },
+  "wardrobe/amara.glb": {
+    "output": "3765396db440fc6e300390cdf7c1292e72797f2ac505673eefdbdbbcefa2e950",
+    "source": "0876868d6ae420b99dad42c9f40a37e4f5b8df2609f7b1df808d31ae98a8a00f"
+  },
+  "wardrobe/asha.glb": {
+    "output": "ebd60f55e1c950f4a88f76d551645e381ac87eea8676097cc018f1ba9a210d78",
+    "source": "39da00e380313bc961f35b07f008ad13837a22b3425f18fc64f4025f4952b320"
+  },
+  "wardrobe/diego.glb": {
+    "output": "c28224de9d705ca5e53c4fda13ac61ae0a0d6cdfacf7b1a4460e8c4668684dba",
+    "source": "197f897367bedf80e49627791fa4f301d25860a747ccdf8dbf56f48adc42e577"
+  },
+  "wardrobe/ellis.glb": {
+    "output": "4111556178b7d319ab24dbb3a5025b0c1abbe5a7ecc87684a26dc03d60ded472",
+    "source": "2aad9503b468d6f58e18e0087bae5316d075b8c97b1ed2aa950a5e2347d6c6eb"
+  },
+  "wardrobe/felix.glb": {
+    "output": "13be877c489b3406c7f241729c173ade4525c21d6efcb287fd5f44ca0bfb8b33",
+    "source": "99fd3f9e7ded259385ab069ca6245ea8a8392d6d8f821899f70667f40154521e"
+  },
+  "wardrobe/idris.glb": {
+    "output": "0ae63134d9c3f48b91415e971f61c304cd338276b3aedc80b8f743a25eee6432",
+    "source": "756d77ba76b00c84826e427fc6808191336e4f7c4bbf312b4e949963dc9e6d5c"
+  },
+  "wardrobe/iris.glb": {
+    "output": "3889805fcedaecfba6e753107a29fa8a94268e0272ac6917ca11042e5b1900e6",
+    "source": "aaffd789e7ed1d0a4a899bbc0d998d33cf151b3802b429cbd970b6ea831af73a"
+  },
+  "wardrobe/leila.glb": {
+    "output": "015669a2d1c4ad220a8b91b57d832de398c69249bcb81e0d9ebb146083b55b75",
+    "source": "995f301af3d6fa6bacf362b3d39249e3ad85e936b0e72e797c03d0616a4668c2"
+  },
+  "wardrobe/luca.glb": {
+    "output": "7bd888993bbf92a494e196099f92014475df201be2c1244ca44e7f82bb0d2f9c",
+    "source": "f5cb30425977749578d96f4525f013b2c1c21c056bce1ac00d312e5a62b2d11a"
+  },
+  "wardrobe/malik.glb": {
+    "output": "ff626752cb555a1bf9ec5f6aa4a755bd776de1a32f4a79baaa6ebf875a01e72b",
+    "source": "b540b147a8901881b1328afa1892168995b2bf72cbb7affa0a796fb2377160f1"
+  },
+  "wardrobe/mei.glb": {
+    "output": "3adc78a464b57e38befb4ebf1ac4b264f5579fd9329c5c85128d6d4b9033b841",
+    "source": "bbed6b5e235d941587b9c00b114591380dd1f95282f742d8cab0efb89ebfe61a"
+  },
+  "wardrobe/nia.glb": {
+    "output": "58cad544eeb2ac29eee98e2ce90cfa5cb12e7564d1fb4748063e3616e5cb122a",
+    "source": "7df5d671e091c3961530aae136f30c7dbddb03943091166370e10d28278317ae"
+  },
+  "wardrobe/ren.glb": {
+    "output": "0ec31f4323ce887698d86a77422daed8e13fcd79ff873676176d0f4f78857aca",
+    "source": "b95b3c6e646fc806073a371e3d3a5cce9532c7e2afcb0cb825e455cb5aeeb38d"
+  },
+  "wardrobe/rosa.glb": {
+    "output": "b9e27efac704b452dedbf53631275d6b658d25a9ba97fedc7bdb11e278c20acc",
+    "source": "a74b419f1ee3383da51160d1e8aa8470545d32cda4fa6e1a8356b20f9e1a03ac"
+  },
+  "wardrobe/samir.glb": {
+    "output": "7997780a12d5632f20c99e903df3bc4f8828deea9329554c0a5c9ef84b84a543",
+    "source": "94f356909063f1b4374f2dc40a6a2b0fa4a02cae1b02a57452b0e70c6a20b274"
+  },
+  "wardrobe/sofia.glb": {
+    "output": "e70833796db4f161be0f585adffee07911f3880b9b9f363b869847d268d6dfeb",
+    "source": "f6de700146fa5ef426711999d45dd10bf72fd1278969197f83a63703e052683f"
+  },
+  "wardrobe/tao.glb": {
+    "output": "0170ed2e33a19acf7a829742791f28e83cd08f892a22d4319d78667380cacb94",
+    "source": "789b578eeb829371451e245d783aaac68c7a5a3473aabef5af49165c5cdaf6ee"
+  }
+}

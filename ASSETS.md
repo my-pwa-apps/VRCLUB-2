@@ -798,3 +798,13 @@ using Blender 4.3 on PATH.
 `js/models/dancers/kai.glb`,
 `js/models/dancers/jonas.glb`,
 `js/models/dancers/mara.glb`.
+
+## WebXR Blender editions
+
+The packed scenes in `design/webxr/` derive from the matching models credited
+above. Each shares the original asset's licence and attribution requirements.
+Blender 4.3.2 revised the surface normals and subtly reshaped hair geometry.
+This final pass follows the individual asset preparation steps, including the
+door handle bake. See `design/webxr/README.md` and `models.json` for the
+source version and per-file hashes. The Mixamo test fixture and unused male
+guest source are excluded from this library and the production build.
