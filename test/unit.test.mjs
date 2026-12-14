@@ -10129,6 +10129,21 @@ test('the lounge couch GLB is optimised: one draw with baked leather grain', () 
     assert.ok(source.includes('./js/models/nocturne/sofa.glb'));
 });
 
+test('Nocturne audio gear retains its authored width, height and depth in metres', () => {
+    for (const [id, dimensions] of Object.entries({
+        deck: [1.0734, 0.118, 0.4583],
+        monitor: [0.286, 0.452, 0.278],
+        array: [1.338, 1.4734, 0.42164],
+        sub: [1.34, 0.55, 0.719]
+    })) {
+        const json = readGlbJson(`js/models/nocturne/${id}.glb`);
+        const positions = json.accessors[json.meshes[0].primitives[0].attributes.POSITION];
+        dimensions.forEach((value, axis) => {
+            assert.ok(Math.abs(positions.max[axis] - positions.min[axis] - value) < 0.0002, id);
+        });
+    }
+});
+
 test('the five Nocturne originals are self-contained single draws with no legacy texture overrides', () => {
     const source = readFileSync(join(ROOT, 'js/modelLoader.js'), 'utf8');
     const html = readFileSync(join(ROOT, 'index.html'), 'utf8');

@@ -4,16 +4,22 @@ These are original designs. The generator reads no reference images, third-party
 meshes, fonts or material packs. No additional third-party model credits apply.
 The visual references below are review links only.
 
-| Reference | Detail checked | What to inspect in the build |
+These models use product dimensions and design cues. They carry Nocturne
+branding and original control layouts. They are visual approximations.
+The controls and waveform displays are static.
+
+| Reference | Authored dimensions in mm (W × H × D) | Club placement and inspection |
 | --- | --- | --- |
-| [Pioneer DJ XDJ-RX3](https://www.pioneerdj.com/en/product/all-in-one-dj-systems/xdj-rx3/) | Control hierarchy, separate display light and printed legends | From the booth, check that the light comes from the readouts and pads. The waveforms are decorative and static. |
-| [Genelec 8030C](https://www.genelec.com/8030c) | Cabinet curvature and driver surround | Rotate the monitor to inspect the back panel, feet and rim highlights. |
-| [L-Acoustics K2](https://www.l-acoustics.com/products/k2/) and [KS28](https://www.l-acoustics.com/products/ks28/) | Modular cabinets, hardware and ports | Check the side rails and rear sockets. These original cabinets have visible cones. |
-| [model+model Vol. 07](https://www.modelplusmodel.com/volumes/vol.07-sofasarmchairs.html) and [Chesterfield Sofa Company](https://www.chesterfieldsofacompany.com/) | Compression at cushion edges, rolled upholstery and seam depth | View the arm ends and seat seams at grazing angles. Check the two seat positions with avatars. |
+| [CDJ-3000](https://www.pioneerdj.com/en/product/player/cdj-3000/black/overview/) | 329 × 118 × 453 per player | Check jog wheels, transport rings and tilted displays. |
+| [DJM-A9](https://www.pioneerdj.com/en/product/mixer/djm-a9/black/overview/) | 407.4 × 107.9 × 458.3 | Four channels between players, with 4 mm clearance at each side. Combined width is 1073.4 mm. |
+| [Genelec 8050B](https://www.genelec.com/8050b) | 286 × 452 × 278 | Scaled to 300 mm high for booth clearance. Inspect the waveguide, foot and rear panel. |
+| [L-Acoustics K2](https://www.l-acoustics.com/products/k2/) | 1338 × 354 × 400 per module | Four splayed modules per side. Inspect the side rigging and split grilles. |
+| [L-Acoustics KS28](https://www.l-acoustics.com/products/ks28/) | 1340 × 550 × 719 | Inspect centre vent, handles and rear connectors. |
+| [Chesterfield Sofa Company](https://www.chesterfieldsofacompany.com/) | Approx. 2104 × 886 × 901 | Inspect the rolled arms and tufting. Check both seated poses. |
 
 ## Technical checks
 
-The comparison baseline is commit eb6dbf1. Compare both sets under the same
+The comparison baseline is commit acb4161. Compare both sets under the same
 light at the same camera position. Studio renders alone cannot establish
 quality parity in a headset. Observe the labels and high-frequency highlights
 while moving the head, especially under bright light cues. Measure frame time
@@ -21,11 +27,11 @@ on the target device at the intended crowd tier.
 
 | Mesh | Previous triangles | Updated triangles | Updated GLB bytes |
 | --- | ---: | ---: | ---: |
-| array | 16,770 | 20,130 | 2,766,604 |
-| deck | 29,822 | 27,062 | 3,370,088 |
-| monitor | 4,118 | 4,974 | 1,037,260 |
-| sofa | 22,292 | 29,788 | 2,864,368 |
-| sub | 9,030 | 11,830 | 1,832,880 |
+| array | 20,130 | 9,352 | 1,565,300 |
+| deck | 27,062 | 22,832 | 2,969,072 |
+| monitor | 4,974 | 5,552 | 1,112,592 |
+| sofa | 29,788 | 29,804 | 2,861,312 |
+| sub | 11,830 | 4,520 | 998,964 |
 
 Each GLB has one material and one mesh primitive. It carries a colour map,
 tangent-space normals, packed roughness and metalness, and contact shading in
@@ -39,4 +45,11 @@ Rebuild from the repository root with Blender 4.3.2 and Node dependencies instal
 blender -b -t 2 --factory-startup --python-exit-code 1 -P scripts/nocturne-objects.py
 npm run build
 blender -b -t 2 --factory-startup --python-exit-code 1 -P scripts/check-blender-library.py
+```
+
+For separate media players and mixer, run the following command from the
+repository root. Each output retains the shared console texture atlas.
+
+```sh
+blender -b -t 2 --factory-startup --python-exit-code 1 -P scripts/export-booth.py -- /tmp/nocturne-booth
 ```

@@ -298,10 +298,10 @@ finish maps are built from primitives and mathematical profiles by `scripts/noct
 font, texture or sample is imported. These assets have no third-party credit
 requirement. The editable files live under `design/webxr/nocturne/`.
 
-- `js/models/nocturne/deck.glb` — dual decks and a six-channel mixer
+- `js/models/nocturne/deck.glb` — two media players and a four-channel mixer
 - `js/models/nocturne/monitor.glb` — nearfield speaker with a rear connector
-- `js/models/nocturne/array.glb` — three flown modules per side
-- `js/models/nocturne/sub.glb` — dual-driver subwoofer
+- `js/models/nocturne/array.glb` — four flown modules per side
+- `js/models/nocturne/sub.glb` — centre-vented subwoofer
 - `js/models/nocturne/sofa.glb` — two-seat lounge sofa with a diamond back
 
 ### Third-party props and archive

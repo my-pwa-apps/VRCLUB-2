@@ -804,9 +804,9 @@ const VenueDressing = {
             const sign = side.x < 0 ? -1 : 1;
             // The monitor faces (sin yaw, cos yaw); its connector panel is on the opposite face.
             const bx = -Math.sin(side.yaw), bz = -Math.cos(side.yaw);
-            const reach = M.height * 0.42;
+            const reach = M.height * (0.139 / 0.452);
             const rear = { x: side.x + bx * reach, y: M.tableY + M.height * 0.28, z: side.z + bz * reach };
-            const jack = { x: sign * Math.min(0.24, bounds.halfX * 0.5), y: jackY, z: bounds.maxZ };
+            const jack = { x: sign * Math.min(0.151, bounds.halfX * 0.5), y: jackY, z: bounds.maxZ };
             const points = [
                 new BABYLON.Vector3(rear.x, rear.y, rear.z),
                 new BABYLON.Vector3(rear.x + bx * 0.05, rear.y - 0.05, rear.z + bz * 0.05),

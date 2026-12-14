@@ -75,7 +75,7 @@ class ModelLoader {
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: {
                     fitAxis: 'x',
-                    fitSize: 1.02,
+                    fitSize: 1.0734,
                     centerX: 0,      // Centred on the 4 m djTable (x -2 .. +2)
                     // Back half of the deck row (djTable spans z -19 .. -18). This puts the
                     // console within reach of the operator standing in the 1 m zone between
@@ -93,7 +93,7 @@ class ModelLoader {
                 scale: new BABYLON.Vector3(1, 1, 1), // Sign only — no mirroring needed
                 placement: {
                     fitAxis: 'y',
-                    fitSize: 1.45,
+                    fitSize: 1.4734,
                     centerX: CLUB_POSITIONS.paSpeakers.left.x,
                     centerZ: CLUB_POSITIONS.paSpeakers.left.z,
                     topY: CLUB_POSITIONS.paSpeakers.left.y
@@ -113,7 +113,7 @@ class ModelLoader {
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: {
                     fitAxis: 'y',
-                    fitSize: 1.45,
+                    fitSize: 1.4734,
                     centerX: CLUB_POSITIONS.paSpeakers.right.x,
                     centerZ: CLUB_POSITIONS.paSpeakers.right.z,
                     topY: CLUB_POSITIONS.paSpeakers.right.y
@@ -130,7 +130,7 @@ class ModelLoader {
                 hangGap: 0.42,
                 rotation: new BABYLON.Vector3(0, 0, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
-                placement: { fitAxis: 'x', fitSize: 1.2 },
+                placement: { fitAxis: 'x', fitSize: 1.34 },
                 emissiveFloor: 0.03,
                 albedoTint: 1,
                 attribution: 'Nocturne original'
@@ -142,7 +142,7 @@ class ModelLoader {
                 hangGap: 0.42,
                 rotation: new BABYLON.Vector3(0, 0, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
-                placement: { fitAxis: 'x', fitSize: 1.2 },
+                placement: { fitAxis: 'x', fitSize: 1.34 },
                 emissiveFloor: 0.03,
                 albedoTint: 1,
                 attribution: 'Nocturne original'

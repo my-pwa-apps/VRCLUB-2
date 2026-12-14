@@ -20,6 +20,8 @@ for key, entry in records.items():
     assert len(bpy.data.armatures) >= len(doc.get('skins', [])), key
     visible = [ob for ob in bpy.context.scene.objects if ob.type == 'MESH' and not ob.hide_render]
     assert visible, key
+    if key == 'nocturne/deck.glb':
+        assert {'Player A', 'Mixer', 'Player B'} <= set(bpy.data.objects['console_final'].vertex_groups.keys()), key
     if key.startswith('wardrobe/'):
         assert len(visible) >= 4, (key, [ob.name for ob in visible])
     if key.startswith('dancers/'):

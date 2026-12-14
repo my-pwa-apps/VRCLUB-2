@@ -276,10 +276,10 @@ class VRClubEnvironment extends VRClubRendering {
             // Flown PA cabinets under the rear truss
             { width: 2, height: 1.8, depth: 2,
                 pos: new BABYLON.Vector3(CLUB_POSITIONS.paSpeakers.left.x,
-                        CLUB_POSITIONS.paSpeakers.left.y - 0.725, CLUB_POSITIONS.paSpeakers.left.z) },
+                        CLUB_POSITIONS.paSpeakers.left.y - 0.7367, CLUB_POSITIONS.paSpeakers.left.z) },
             { width: 2, height: 1.8, depth: 2,
                 pos: new BABYLON.Vector3(CLUB_POSITIONS.paSpeakers.right.x,
-                        CLUB_POSITIONS.paSpeakers.right.y - 0.725, CLUB_POSITIONS.paSpeakers.right.z) }
+                        CLUB_POSITIONS.paSpeakers.right.y - 0.7367, CLUB_POSITIONS.paSpeakers.right.z) }
         ];
         
         boundaries.forEach((b, i) => {

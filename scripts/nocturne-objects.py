@@ -83,124 +83,259 @@ def button(x,y,z,r,h,c,front=False,n=16):
     lathe(x,y,z,[(r,0,tone(c,.4)),(r,h*.8,c),(.87*r,h,c),(.72*r,h,c)],front,n)
 
 
-def cone(x,y,z,r):
-    profile=[(1,0,ink),(.997,.04,steel),(.966,.06,copper),(.94,.06,brass),(.931,.038,ink),
-             (.89,.034,slate),(.87,.014,ink),(.825,.075,rubber),(.765,.078,slate),(.71,.02,ink),
-             (.65,.012,steel),(.38,.001,slate),(.32,.008,ink),(.29,.036,copper),(.25,.075,copper),
-             (.19,.109,brass),(.1,.127,copper),(.025,.132,copper)]
-    lathe(x,y,z,[(a*r,b*r,c) for a,b,c in profile],True,32 if r==.124 else 48)
+# All dimensions in metres. Front faces -Y in Blender, +Z in the glTF.
+charcoal=(.024,.029,.035)
+green=(.1,.98,.28)
+displays={}
+sections=[]
+
+
+def fit(start,width,depth,height,x=0):
+    points=verts[start:]
+    bounds=[(min(v),max(v)) for v in zip(*points)]
+    factors=[size/(hi-lo) for size,(lo,hi) in zip((width,depth,height),bounds)]
+    origins=[x-width/2,-depth/2,0]
+    verts[start:]=[tuple(o+(value-b[0])*scale for value,b,scale,o in zip(point,bounds,factors,origins))
+                   for point in points]
+
+
+def panel(x,y,z,w,h,track):
+    displays[len(faces)]=track
+    add([(x+i*w/2,y+j*h/2,z) for i,j in [(-1,-1),(1,-1),(1,1),(-1,1)]],[(0,1,2,3)],bone)
+
+
+def rotator(x,y,z,r,mark=bone,phase=0):
+    lathe(x,y,z,[(r,0,ink),(r,.013,rubber),(.87*r,.017,steel),(.78*r,.017,charcoal)],False,10)
+    box(x+.4*r*sin(phase),y+.4*r*cos(phase),z+.0174,.002,r,.0006,mark,angle=-phase)
+    for k in range(7):
+        a=(k-3)*.74
+        box(x+1.29*r*sin(a),y+1.29*r*cos(a),z+.00035,.001,.0028,.0006,steel if k!=3 else bone,angle=-a)
+
+
+def jack(x,y,z,r):
+    start=len(verts)
+    lathe(0,0,0,[(r,0,steel),(.98*r,.003,steel),(.76*r,.004,ink),(.44*r,.002,ink)],True,12)
+    verts[start:]=[(x-u,y-v,z+w) for u,v,w in verts[start:]]
+
+
+def base(x,width,depth):
+    for sign in (-1,1):
+        for end in (-1,1):
+            button(x+sign*(width/2-.034),end*(depth/2-.033),0,.024,.021,steel,False,12)
+    box(x,0,.043,width-.006,depth-.008,.061,ink,.008)
+    box(x,0,.074,width,depth,.016,charcoal,.005)
+    for s in (-1,1):
+        for k in range(10):
+            box(x+s*(width/2-.002),.025+k*.012,.047,.003,.006,.034,rubber)
+    plate(x,-depth/2-.0001,.047,'N O C T U R N E',.019,True)
+
+
+def player(x,side):
+    start=len(verts)
+    base(x,.329,.453)
+    # Tilt the display assembly together with its bezel and browse keys.
+    pivot=len(verts)
+    box(x,.143,.088,.251,.151,.012,ink,.004)
+    panel(x,.145,.0943,.222,.114,side)
+    plate(x,.21,.0944,'NOCTURNE  /  P3',.01)
+    for k in range(7):
+        box(x+(k-3)*.03,.078,.095,.023,.009,.003,slate)
+    for i in range(pivot,len(verts)):
+        u,v,w=verts[i]
+        verts[i]=(u,v,w+.148*(v-.067))
+    box(x,.147,.089,.242,.138,.014,rubber,.003)
+    box(x,.2,.098,.244,.04,.019,rubber,.003)
+    for k in range(5):
+        for s in (-1,1):
+            box(x+s*.145,.085+k*.022,.085,.023,.014,.006,slate)
+    rotator(x+.145,.2,.082,.014,ice)
+    box(x-.145,.201,.083,.019,.027,.003,ink)
+    box(x-.145,.201,.085,.009,.018,.002,steel)
+    # Hot cues, eight memory positions, and compact transport cluster.
+    for i in range(8):
+        u=x+(i-3.5)*.032
+        box(u,.049,.085,.029,.016,.006,ink)
+        box(u,.051,.0884,.022,.002,.0006,(ice,green,brass,red)[i%4])
+        plate(u,.045,.0885,str(i+1),.006)
+    for k in range(7):
+        box(x+(k-3)*.034,.022,.085,.026,.012,.006,slate)
+    for i in range(3):
+        button(x-.144,.028-.024*i,.082,.008,.006,brass if i<2 else steel,False,10)
+    # Raised knurled jog wheel with a recessed display and position ring.
+    y=-.103
+    lathe(x,y,.082,[(.108,0,ink),(.106,.003,steel),(.104,.005,rubber),(.099,.017,charcoal),
+                     (.095,.024,ink),(.093,.025,steel),(.09,.025,rubber),(.058,.025,ink),
+                     (.042,.025,charcoal),(.04,.025,steel),(.037,.025,ink)],False,64)
+    for k in range(40):
+        a=k*tau/40
+        box(x+.101*cos(a),y+.101*sin(a),.094,.005,.009,.012,rubber,angle=a)
+        box(x+.035*cos(a),y+.035*sin(a),.1074,.0016,.004,.0005,
+            (red if side<0 else ice) if k<25+side*7 else slate,angle=a)
+    plate(x,y,.1075,'A / 01' if side<0 else 'B / 02',.014)
+    for k in range(2):
+        cy=-.196+.051*k
+        lathe(x-.136,cy,.082,[(.022,0,ink),(.021,.005,green if not k else brass),
+            (.019,.006,green if not k else brass),(.018,.006,rubber),(.016,.008,slate)],False,28)
+        plate(x-.136,cy,.0904,'PLAY' if not k else 'CUE',.009)
+    for i in range(4):
+        box(x-.136,-.045-i*.019,.085,.028,.012,.006,slate)
+    for i in range(2):
+        rotator(x+.135,.02-i*.036,.082,.012,ice)
+    box(x+.137,-.132,.083,.006,.151,.002,ink)
+    for j in range(21):
+        box(x+.12,-.132+.007*(j-10),.0824,.007 if j%5 else .014,.001,.0006,steel if j%5 else bone)
+    box(x+.137,-.132+.019*side,.091,.034,.02,.014,rubber,.002,1)
+    box(x+.137,-.132+.019*side,.0982,.032,.002,.0004,bone)
+    plate(x+.136,-.046,.0824,'TEMPO',.009)
     for i in range(6):
-        a=tau*i/6
-        button(x+.9*r*cos(a),y-.034*r,z+.9*r*sin(a),.024*r,.012*r,ink,True,6)
+        jack(x+(i-2.5)*.035,.224,.046,.009)
+    fit(start,.329,.453,.118,x)
+
+
+def mixer():
+    start=len(verts)
+    base(0,.4074,.4583)
+    plate(0,.215,.0824,'NOCTURNE  /  M4',.013)
+    # Four mixer strips with gain, three EQ bands, filter, cue, metering and fader.
+    for ch in range(4):
+        x=(ch-1.5)*.049-.013
+        box(x+.024,.015,.0823,.0008,.37,.0005,slate)
+        plate(x,.191,.0824,'CH '+str(ch+1),.009)
+        for k in range(5):
+            y=.151-.042*k
+            rotator(x,y,.082,.011 if k<4 else .013,brass if k==4 else bone,.6*sin(k*2+ch))
+        for j in range(18):
+            box(x+.019,.006+j*.009,.0825,.004,.005,.0007,
+                (green if j<12 else brass if j<16 else red) if j<11+ch else slate)
+        box(x,-.052,.085,.031,.015,.006,brass if ch%2 else slate)
+        plate(x,-.052,.0884,'CUE',.009)
+        box(x,-.122,.083,.006,.099,.002,ink)
+        for j in range(11):
+            box(x-.012,-.122+.009*j,.0825,.009 if j%5==0 else .004,.0008,.0006,steel)
+        v=-.124+.03*cos(2*ch)
+        box(x,v,.09,.033,.02,.014,rubber,.002,1)
+        box(x,v,.0973,.032,.003,.0005,bone)
+        box(x,-.183,.084,.022,.006,.004,slate)
+    # Independent mic, headphone and beat effect sections.
+    for i in range(8):
+        rotator(-.17,.179-i*.049,.082,.011,ice if i==6 else bone)
+    for i in range(6):
+        for j in range(2):
+            box(-.145+j*.016,.124-.024*i,.085,.013,.012,.006,ice if i==3 else slate)
+    for x in (.094,.106):
+        for j in range(27):
+            box(x,.018+j*.006,.0824,.008,.004,.0005,green if j<16 else brass if j<22 else red)
+    plate(.1,.197,.0824,'MASTER',.008)
+    for i in range(4):
+        rotator(.101,-.019-.048*i,.082,.012)
+    for j in range(3):
+        rotator(.136+.024*j,.17,.082,.009)
+    box(.16,.095,.086,.073,.098,.008,ink,.003)
+    panel(.16,.099,.0905,.068,.07,0)
+    for i in range(5):
+        for j in range(3):
+            box(.135+.024*j,.027-i*.02,.085,.019,.011,.006,ice if i==1 else slate)
+    for j in range(2):
+        rotator(.161,-.088-.045*j,.082,.015)
+    button(.161,-.187,.082,.02,.007,ice,False,24)
+    plate(.161,-.187,.0895,'FX',.01)
+    box(-.013,-.209,.083,.136,.005,.002,ink)
+    box(-.009,-.209,.09,.016,.029,.014,rubber,.002,1)
+    box(-.009,-.209,.0973,.003,.024,.0006,bone)
+    for s in (-1,1):
+        jack(.151*s,.226,.069,.014)
+        for i in range(6):
+            for z in (.035,.059):
+                jack(s*(.012+i*.021),.226,z,.007)
+    fit(start,.4074,.4583,.1079)
+
+
+def deck():
+    for name,build in [('Player A',lambda:player(-.3722,-1)),('Mixer',mixer),('Player B',lambda:player(.3722,1))]:
+        start=len(verts)
+        build()
+        sections.append((name,start,len(verts)))
 
 
 def monitor():
-    box(0,.005,.15,.197,.238,.3,slate,.018,4)
-    box(0,-.108,.15,.181,.022,.284,rubber,.01,3)
-    cone(0,-.119,.102,.079)
-    lathe(0,-.119,.231,[(.052,0,ink),(.05,.003,steel),(.049,.004,slate),(.026,.001,ink),
-                         (.021,.002,copper),(.019,.004,brass),(.017,.001,ink),(.011,.009,steel),(.003,.011,bone)],True)
-    box(0,-.12,.016,.029,.003,.002,ice)
-    box(0,.124,.084,.085,.006,.097,ink,.002)
+    # A softly radiused die-cast cabinet with a shallow waveguide and suspension feet.
+    box(0,.009,.235,.286,.24,.425,charcoal,.064,7)
     for s in (-1,1):
-        box(.098*s,.012,.15,.003,.007,.264,copper,.001)
+        box(.062*s,0,.018,.042,.193,.036,rubber,.016,4)
+        box(.062*s,-.011,.032,.053,.141,.032,ink,.015,3)
+    lathe(0,-.111,.342,[(.089,0,charcoal),(.083,.005,charcoal),(.071,.011,slate),
+          (.056,.012,slate),(.04,.01,charcoal),(.024,.004,rubber),(.017,.003,ink),
+          (.014,.01,rubber),(.009,.014,slate),(.003,.016,steel)],True,48)
+    lathe(0,-.111,.162,[(.113,0,charcoal),(.109,.006,ink),(.105,.012,slate),(.101,.013,rubber),
+          (.099,.012,ink),(.096,.015,steel),(.094,.014,ink),(.087,.012,rubber),(.072,.009,charcoal),
+          (.04,.005,ink),(.035,.013,rubber),(.02,.02,slate),(.005,.021,slate)],True,56)
+    # Curved protective ribs follow the driver dome.
+    for i in range(-19,20):
+        x=i*.0046
+        span=(.094**2-x*x)**.5
+        for direction in (1,-1):
+            u,v=(x,0) if direction==1 else (0,x)
+            box(u,-.134,v+.162,.001 if direction==1 else 2*span,.001,
+                2*span if direction==1 else .001,rubber)
+    plate(0,-.112,.045,'NOCTURNE',.009,True)
+    button(.061,-.113,.059,.003,.002,ice,True)
+    rear_panel(0,.129,.143,.85)
+    for i in range(13):
+        box(.011*(i-6),.135,.3,.004,.012,.11,ink)
+    fit(0,.286,.278,.452)
 
 
 def array():
-    for k in range(3):
-        z=.245+.48*k
-        box(0,0,z,.65,.55,.47,slate,.024)
-        box(0,-.267,z,.62,.06,.445,ink,.018)
-        for s in (-1,1):
-            cone(.177*s,-.297,z,.124)
-            box(s*.32,0,z,.02,.312,.27,rubber,.009)
-            box(s*.33,0,z,.006,.179,.07,ink,.002)
-            for y in (-.21,.21):
-                box(s*.327,y,z,.02,.054,.4,steel,.008)
-                for off in (-.158,.158):
-                    box(s*.34,y,z+off,.01,.024,.024,copper,.004)
-        for i in range(12):
-            box(0,-.309,z+.023*(i-5.5),.084,.03,.008,steel)
-        for s in (-1,1):
-            box(.051*s,-.307,z,.007,.032,.29,copper,.002)
-            for i in range(5):
-                box(0,-.302,z+s*(.162+i*.012),.56,.014,.006,slate)
-        box(0,-.323,z-.16,.053,.005,.008,brass)
-    speaker_detail("array")
-    touring("array")
-    # The rig and its hanging sub use local -Z as the main speaker axis in glTF.
+    # Four splayed, twin-bay enclosures. Rigging expects local -Z in glTF.
+    for j in range(4):
+        start=len(verts)
+        z=.18+j*.366
+        box(0,0,z,1.30,.365,.346,charcoal,.014)
+        for side in (-1,1):
+            x=.331*side
+            box(x,-.18,z,.638,.019,.33,ink,.009)
+            for k in range(4):
+                grille(x,-.191,z+(k-1.5)*.076,.607,.076)
+            for h in (-.153,.153):
+                box(x,-.19,z+h,.614,.012,.006,rubber)
+            for k in range(3):
+                box(side*.656,(k-1)*.142,z,.017,.032,.31,steel,.004,1)
+                for h in (-.13,.13):
+                    box(side*.665,(k-1)*.142,z+h,.008,.019,.019,copper)
+            box(side*.662,0,z,.016,.31,.022,ink)
+            fasteners(x,-.194,z,.621,.313,.006)
+        box(0,-.194,z,.025,.02,.34,rubber)
+        plate(0,-.206,z-.092,'N / 12',.018,True,brass)
+        rear_panel(0,.181,z,1)
+        fit(start,1.338,.4,.354)
+        angle=(j-1.5)*.044
+        verts[start:]=[(x,y*cos(angle)-(v-.177)*sin(angle)+.008*(j-1.5)**2,
+                         z+y*sin(angle)+(v-.177)*cos(angle)) for x,y,v in verts[start:]]
     verts[:]=[(-x,-y,z) for x,y,z in verts]
 
 
 def sub():
-    box(0,0,.312,1.2,.72,.624,slate,.032,3)
-    box(0,-.36,.312,1.156,.04,.579,ink,.019)
+    box(0,0,.275,1.34,.69,.55,charcoal,.016)
+    box(0,-.342,.275,1.30,.02,.516,ink,.009)
     for s in (-1,1):
-        cone(.304*s,-.38,.312,.242)
-        for j in range(2):
-            box(.6*s,.18*(2*j-1),.312,.012,.18,.112,ink,.005)
-            box(.61*s,.18*(2*j-1),.312,.019,.19,.021,steel,.006)
-        for i in range(7):
-            box(.304*s,-.417,.312+.062*(i-3),.525,.014,.007,slate)
-        for z in (.057,.567):
-            box(.304*s,-.39,z,.503,.023,.011,copper,.004)
-    for i in range(14):
-        box(0,-.395,.312+.034*(i-6.5),.077,.033,.011,steel)
-    box(0,-.415,.312,.064,.014,.066,copper,.006)
-    for i in range(3):
-        box((i-1)*.014,-.425,.312,.007,.008,.02+.014*(i%2),ink)
-
-
-def deck():
-    box(0,0,.043,1.02,.52,.086,ink,.018,3)
-    for s in (-1,1):
-        x=.338*s
-        box(x,0,.085,.322,.506,.02,slate,.008)
-        box(.505*s,0,.066,.01,.459,.038,copper,.004)
-        box(x,.172,.097,.238,.137,.012,ink,.005)
-        # Dual spectral readouts, beat markers and playhead.
-        for j in range(60):
-            a=x+(j-29.5)*.0036
-            box(a,.184,.104,.0028,.006+.048*abs(sin(.3*j+s)*cos(j*1.52)),.002,ice if j<30 else copper)
-            box(a,.14,.104,.0028,.006+.022*abs(cos(.51*j)*sin(j*3.1)),.002,brass if j<30 else steel)
-        box(x,.174,.106,.0015,.094,.001,bone)
-        for j in range(10):
-            box(x+(j-4.5)*.022,.222,.104,.014,.003,.002,steel if j%4 else ice)
-        lathe(x,-.018,.095,[(.111,0,ink),(.109,.006,copper),(.107,.008,brass),(.105,.01,rubber),
-              (.101,.02,steel),(.098,.022,bone),(.096,.022,slate),(.092,.022,ink),(.089,.023,steel),
-              (.085,.023,rubber),(.055,.023,ink),(.05,.024,ice),(.048,.024,ink),(.023,.024,slate)],False,80)
-        for i in range(48):
-            a=tau*i/48
-            box(x+.093*cos(a),-.018+.093*sin(a),.118,.004 if i%4 else .009,.002,.001,brass if i%4==0 else steel,angle=a)
-        for j in range(2):
-            for i in range(4):
-                box(x+(i-1.5)*.039,-.214+j*.035,.1,.034,.027,.009,[ice,steel,red,brass][(i+j)%4],.003,1)
-            button(x-.12,-.211+.05*j,.096,.019,.009,[ice,copper][j])
-            button(x-.133,.159+.047*j,.096,.012,.02,steel)
-        for a in (-.135,.135):
-            box(x+a,-.02,.096,.005,.184,.003,ink)
-            box(x+a,-.02+s*a*.32,.102,.024,.018,.012,bone,.003,1)
-        for j in range(10):
-            box(x+.124,-.101+.018*j,.096,.008,.001,.002,bone)
-    box(0,0,.086,.341,.508,.022,rubber,.007)
-    for i in range(6):
-        x=(i-2.5)*.054
-        for j in range(5):
-            y=.197-j*.053
-            button(x,y,.098,.015,.022,ink)
-            button(x,y,.12,.014,.005,copper if j==0 else steel)
-            box(x,y+.008,.126,.0025,.011,.002,bone)
-        for j in range(13):
-            box(x+.021,.012+j*.013,.098,.004,.009,.002,(ice if j<9 else brass if j<11 else red) if j<(9+i%5) else slate)
-        box(x,-.126,.099,.006,.119,.003,ink)
-        y=-.15+.032*sin(2*i)
-        box(x,y,.107,.04,.019,.015,steel,.003,1)
-        box(x,y,.115,.033,.003,.001,bone)
-        box(x,-.049,.101,.027,.016,.006,copper if i%2 else ice)
-    box(0,-.217,.1,.148,.005,.003,ink)
-    box(.018,-.217,.107,.02,.033,.015,brass,.003)
-    for side in (-1,1):
-        box(side*.24,.26,.07,.042,.005,.031,steel,.002)
+        x=.39*s
+        for i in range(6):
+            grille(x,-.356,.275+.08*(i-2.5),.501,.08)
+        for edge in (-1,1):
+            box(x+.253*edge,-.356,.275,.012,.018,.49,slate)
+            for h in (.06,.49):
+                box(.659*s,.3*edge,h,.029,.086,.092,rubber,.009)
+            for h in (.15,.405):
+                box(.67*s,.143*edge,h,.006,.095,.176,ink,.003)
+                box(.678*s,.143*edge,h,.013,.023,.175,slate,.004)
+        fasteners(x,-.361,.275,.501,.491,.007)
+        box(.129*s,-.356,.275,.015,.024,.511,rubber)
+        plate(x,-.361,.087,'NOCTURNE',.016,True,brass)
+    # Black central reflex slot with internal splitters.
+    for i in range(-4,5):
+        box(.024*i,-.354,.275,.005,.016,.485,rubber)
+    rear_panel(0,.347,.275,1.7)
+    fit(0,1.34,.719,.55)
 
 
 def roll(x,side,wine):
@@ -247,57 +382,6 @@ def rear_panel(x,y,z,scale):
     verts[start:]=[(x-u,y-v,z+w) for u,v,w in verts[start:]]
 
 
-def touring(name):
-    if name=='monitor':
-        rear_panel(0,.127,.09,.55)
-        for side in (-1,1):
-            box(side*.052,0,.005,.044,.185,.011,ink,.005)
-    elif name=='array':
-        for k in range(3):
-            z=.245+.48*k
-            rear_panel(0,.278,z,1.15)
-            for s in (-1,1):
-                for i in range(6):
-                    box(.334*s,0,z+.086+.012*i,.009,.17,.005,ink)
-                box(.333*s,0,z,.011,.158,.024,steel,.004)
-                for off in (-.208,.208):
-                    box(s*.337,off,z,.008,.03,.225,ink)
-        for s in (-1,1):
-            box(s*.322,0,.724,.025,.528,.024,rubber,.005)
-    elif name=='sub':
-        rear_panel(0,.361,.31,1.55)
-        for s in (-1,1):
-            for t in (-1,1):
-                for h in (.036,.588):
-                    box(.566*s,.311*t,h,.077,.102,.069,rubber,.011)
-                for h in (.19,.435):
-                    box(.6*s,.182*t,h,.009,.121,.043,ink,.004)
-            for h in (.126,.498):
-                box(.45*s,.363,h,.185,.013,.067,ink,.006)
-
-
-def rear_deck():
-    for s in (-1,1):
-        for i in range(5):
-            x=s*(.038+i*.038)
-            start=len(verts)
-            lathe(0,0,0,[(.014,0,rubber),(.013,.006,steel),(.011,.009,steel),
-                           (.009,.009,copper),(.007,.005,ink)],True,14)
-            verts[start:]=[(x-u,.26-v,.047+w) for u,v,w in verts[start:]]
-        for k in range(24):
-            box(s*(.29+k*.008),.261,.047,.003,.003,.046,slate)
-        for i in range(4):
-            x=(.203+.087*i)*s
-            for y in (-.238,.238):
-                button(x,y,.095,.003,.0015,ink,False,8)
-        for i in range(4):
-            for j in range(2):
-                x=.338*s+(i-1.5)*.039
-                y=-.214+j*.035
-                box(x,y,.1046,.026,.018,.0007,rubber,.0003,1)
-                box(x,y,.1052,.009,.0015,.0006,ice if not j else brass)
-
-
 def pillow(side):
     # A compressed knife-edge cushion with a piped perimeter and biased corner folds.
     from mathutils import Euler, Vector
@@ -315,7 +399,7 @@ def pillow(side):
                           .198*v*(.945+.055*u*u)))
                 p=tilt@p+Vector((side*.704,-.037,.585+.016*side))
                 pts.append(tuple(p))
-                c=(.034,.112,.117) if side>0 else (.103,.044,.024)
+                c=(.46,.29,.135) if side>0 else (.29,.19,.105)
                 shades.append(tone(c,.56+.52*bulge+.22*wrinkles))
                 if i and j:
                     t=len(pts)-1
@@ -332,15 +416,17 @@ def pillow(side):
 
 
 def sofa():
-    wine=(.169,.027,.014)
-    piping=(.26,.072,.022)
+    wine=(.081,.136,.107)
+    piping=(.103,.179,.126)
     for s in (-1,1):
         for y in (-.35,.35):
-            box(.92*s,y,.064,.081,.081,.127,ink,.011)
-            box(.92*s,y,.026,.084,.084,.042,copper,.006)
+            lathe(.92*s,y,0,[(.033,0,ink),(.042,.014,copper),(.037,.028,ink),
+                (.055,.058,(.1,.036,.014)),(.044,.094,rubber),(.047,.127,ink)],False,16)
     box(0,0,.176,2.064,.867,.177,wine,.055,4)
     box(0,-.432,.139,1.99,.008,.008,copper)
     box(0,.335,.54,2.084,.227,.645,wine,.109,6)
+    box(0,.288,.804,1.874,.206,.164,wine,.081,6)
+    box(0,.194,.829,1.71,.017,.013,piping,.005,2)
     for s in (-1,1):
         x=.416*s
         box(x,-.087,.317,.826,.708,.166,tone(wine,1.13),.082,6)
@@ -356,7 +442,7 @@ def sofa():
             button(s*(.025+i*.05),-.434,.178,.004,.004,brass,True,6)
     # Continuous diamond tufting: intersecting diagonal seams with pinched wells.
     pts,quads,shades=[],[],[]
-    nx,nz=112,32
+    nx,nz=104,32
     for j in range(nz+1):
         for i in range(nx+1):
             u,v=i/nx,j/nz
@@ -428,7 +514,7 @@ def finish_map(geo,mat,paint,name):
     a[:256,:,:3]=.015
     gy,gx=np.mgrid[0:96,0:512]
     dist=np.hypot((gx+4*(gy//8))%8-4,gy%8-4)
-    a[:96,:,:3]=np.where(dist<3,.024,np.where(dist<3.6,.37,.72))[:,:,None]
+    a[:96,:,:3]=np.where(dist<2.8,.042,np.where(dist<3.6,.44,.64))[:,:,None]
     slots={}
     px,py=2,98
     for text in sorted(dict.fromkeys(labels.values()),key=len,reverse=True):
@@ -462,13 +548,38 @@ def finish_map(geo,mat,paint,name):
             orm[start:start+84,:,2]=metal
         # Reserve small swatches for LEDs, distinct from printed markings.
         assert py+22<=240
-        for i,c in enumerate((ice,copper,red,brass)):
+        for i,c in enumerate((ice,green,red,brass)):
             sl=np.s_[240:256,i*64:i*64+64,:3]
             emission[sl]=np.array(c)*(.62 if i==0 else .44)
             a[sl]=.95
         orm[:96,:,1]=.61
         orm[:96,:,2]=.44
 
+    if name=='deck':
+        # Two independent raster traces, a time ruler and a four-band FX readout.
+        for region in range(3):
+            start=region*170+2
+            tile=a[2:94,start:start+166,:3]
+            tile[:]=(.014,.019,.032)
+            tile[::11,:]=(.025,.075,.105)
+            tile[:,::12]=(.032,.068,.084)
+            for i in range(4,162):
+                if region<2:
+                    v=abs(sin(i*.095+region)*cos(i*.54+region))
+                    h=int(3+22*v+4*sin(1.7*i)**2)
+                    tile[48-h:48+h,i]=(.08,.72,1.) if i<81 else (.99,.42,.045)
+                    tile[48-h//3:48+h//3,i]=(.86,.95,1.)
+                    tile[13:13+int(4+v*11),i]=(.54,.42,.9)
+                else:
+                    for k in range(4):
+                        if i<60+31*k:
+                            tile[17+16*k:26+16*k,i]=(.19,.62,.98) if i<94 else (.97,.54,.07)
+            tile[6:85,82:84]=(.96,.11,.08)
+            tile[84:87,6:98]=(.95,.83,.44)
+            for j in range(12):
+                tile[74:78,7+j*13:11+j*13]=(.77,.85,.93)
+            emission[2:94,start:start+166,:3]=tile*.92
+            orm[2:94,start:start+166,1:3]=(.26,0)
     uv=geo.uv_layers.new(name='Surface')
     for f in geo.polygons:
         axis=max(range(3),key=lambda j:abs(f.normal[j]))
@@ -476,18 +587,18 @@ def finish_map(geo,mat,paint,name):
         metal=color in (copper,brass,steel) or (color[0]>.25 and color[1]>.11 and color[2]<.2)
         band=2 if metal else 1 if color in (rubber,ink) else 0
         led=None
-        if name=='deck' and color in (ice,copper,red,brass) and f.normal.z>.75:
-            x,y,z=f.center
-            if (abs(x)>.2 and (.112<y<.238 and abs(z-.105)<.002 or y<-.152 or color==ice)) or (
-                    abs(x)<.17 and (abs(z-.099)<.001 or abs(z-.104)<.001)):
-                led=(ice,copper,red,brass).index(color)
+        if name=='deck' and color in (ice,green,brass,red) and f.normal.z>.75:
+            led=(ice,green,red,brass).index(color)
         if name=='monitor' and color==ice:
             led=0
         j=1 if axis==2 else 2
         span=max(.0001,max(abs(geo.vertices[i].co[j]-f.center[j]) for i in f.vertices))
         for k,idx in enumerate(f.loop_indices):
             xyz=geo.vertices[geo.loops[idx].vertex_index].co
-            if f.index in labels:
+            if f.index in displays:
+                x0={-1:2,1:172,0:342}[displays[f.index]]
+                u,v=[(x0,3),(x0+165,3),(x0+165,93),(x0,93)][k]
+            elif f.index in labels:
                 u,v=slots[labels[f.index]][k]
             elif f.index in grilles:
                 u,v=[(0,2),(512,2),(512,93),(0,93)][k]
@@ -524,7 +635,7 @@ def finish_map(geo,mat,paint,name):
     # Shallow textile pores, machined surfaces and recessed grille perforations.
     relief=a[:,:,0].copy()
     if name!='sofa':
-        relief[96:256]=.78
+        relief[0 if name=='deck' else 96:256]=.78
         relief[256:]*=.38
     dv,du=np.gradient(relief)
     normal=np.ones_like(a)
@@ -581,75 +692,6 @@ def fasteners(x,y,z,w,h,r):
             button(a,y-.32*r,b,.46*r,.05*r,ink,True,6)
 
 
-def console_detail():
-    plate(0,.239,.0973,'N O C T U R N E    /    MX 6',.015)
-    for i in range(6):
-        x=(i-2.5)*.054
-        plate(x,-.073,.0974,'CH 0'+str(i+1),.008)
-        for j in range(5):
-            y=.197-j*.053
-            for k in range(11):
-                a=tau*(.63-k*.076)
-                box(x+.019*cos(a),y+.019*sin(a),.0974,.0025,.001,.0005,bone if k%5==0 else steel,angle=a)
-        for j in range(10):
-            box(x-.011,-.085-.01*j,.0974,.008 if j%3==0 else .004,.00075,.0006,steel)
-    for s in (-1,1):
-        x=.338*s
-        plate(x,.241,.104,'A   /   128.0 BPM     03.42' if s<0 else 'B   /   128.0 BPM     05.18',.012,False,ice)
-        plate(x,-.018,.12,'A / 01' if s<0 else 'B / 02',.018)
-        plate(x,-.147,.0956,'CUE    LOOP    ROLL    FX',.009)
-        plate(x-.12,-.211,.1056,'PLAY',.01)
-        plate(x-.12,-.161,.1056,'CUE',.01)
-        plate(x+.114,-.143,.0956,'TEMPO',.008)
-        plate(x+.11,-.198,.0956,'SYNC',.01,False,ice)
-        for j in range(26):
-            box(x+.11,-.068+.006*j,.096,.008 if j%5==0 else .004,.0008,.0006,bone)
-        for j in range(3):
-            button(x+.132,.129+j*.043,.096,.013,.012,rubber)
-            box(x+.132,.129+j*.043,.109,.002,.013,.002,brass)
-        for i in range(48):
-            a=tau*i/48
-            box(x+.103*cos(a),-.018+.103*sin(a),.111,.004,.002,.007,steel if i%2 else ink,angle=a)
-        for i in range(3):
-            button(s*(.097+.024*i),-.217,.097,.009,.006,[ice,red,steel][i])
-        for i in range(7):
-            box(x+.095,-.144-.012*i,.096,.014,.003,.001,steel)
-    plate(0,-.243,.0976,'CROSSFADER',.007)
-    grille(0,-.2603,.043,.31,.043)
-    for s in (-1,1):
-        plate(.33*s,-.2605,.044,'N O C T U R N E',.023,True)
-        fasteners(.33*s,-.2604,.044,.28,.044,.003)
-
-
-def speaker_detail(name):
-    if name=='monitor':
-        fasteners(0,-.119,.15,.15,.254,.0036)
-        plate(0,-.120,.189,'N / 6',.009,True,brass)
-        for s in (-1,1):
-            for i in range(9):
-                box(.098*s,-.078+.007*i,.15,.002,.003,.247,ink)
-        for i in range(4):
-            box(0,.123,.19+i*.012,.102,.008,.006,ink)
-    elif name=='array':
-        for k in range(3):
-            z=.245+.48*k
-            fasteners(0,-.299,z,.582,.393,.008)
-            for s in (-1,1):
-                grille(0,-.302,z+.171*s,.551,.072)
-            plate(0,-.329,z-.161,'NX / 12',.018,True,brass)
-    elif name=='sub':
-        fasteners(0,-.384,.312,1.103,.53,.012)
-        for s in (-1,1):
-            for j in range(5):
-                box(s*.586,0,.312+(j-2)*.103,.046,.68,.014,rubber,.005)
-            grille(s*.303,-.392,.057,.43,.037)
-            grille(s*.303,-.392,.567,.43,.037)
-            for i in range(20):
-                a=tau*i/20
-                button(.304*s+.232*cos(a),-.396,.312+.232*sin(a),.003,.003,steel,True,6)
-        plate(0,-.415,.234,'LOW / 18',.017,True,brass)
-
-
 def save(name,build):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.save_version = 0
@@ -657,13 +699,9 @@ def save(name,build):
         buf.clear()
     labels.clear()
     grilles.clear()
+    displays.clear()
+    sections.clear()
     build()
-    if name=='deck':
-        console_detail()
-        rear_deck()
-    if name in ('monitor','sub'):
-        speaker_detail(name)
-        touring(name)
     geo=bpy.data.meshes.new(name)
     geo.from_pydata(verts,[],faces)
     geo.update()
@@ -684,6 +722,8 @@ def save(name,build):
     geo.materials.append(mat)
     obj=bpy.data.objects.new('console_final' if name=='deck' else name,geo)
     bpy.context.collection.objects.link(obj)
+    for label,start,end in sections:
+        obj.vertex_groups.new(name=label).add(list(range(start,end)),1,'REPLACE')
     triangulate=obj.modifiers.new('Triangulate end caps','TRIANGULATE')
     triangulate.min_vertices=5
     bpy.context.scene['WebXR']='nocturne/'+name+'.glb'
