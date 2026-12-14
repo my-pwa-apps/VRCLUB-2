@@ -155,6 +155,10 @@ if __name__ == '__main__':
     assert paths, 'Run npm run build first'
     for rel in paths:
         path = runtime / rel
+        if rel.parts[0] == 'nocturne':
+            # Authored from primitives. Never overwrite the source blend via glTF import.
+            assert digest(path.read_bytes()) == records[str(rel)]['output'], rel
+            continue
         if source:
             raw = source / rel
             before = digest(raw.read_bytes())

@@ -10097,17 +10097,22 @@ test('credits stay one click away and the splash names every CC BY creator', () 
     const credits = html.match(/<details id="modelCredits">([\s\S]*?)<\/details>/);
     assert.ok(credits, '#modelCredits must be a <details> disclosure');
     assert.match(credits[1], /<summary[^>]*>[^<]*Credits/, 'the disclosure needs a visible Credits summary');
-    const creators = [...credits[1].matchAll(/by <a [^>]*>([^<]+)<\/a>\s*—\s*<a [^>]*>CC BY 4\.0<\/a>/g)].map(m => m[1].trim());
-    assert.ok(creators.length >= 4, `expected the CC BY creators in the credits, found ${creators.join(', ')}`);
+    const creators = ['karlwirbelwind', 'punkduck'];
+    for (const creator of creators) {
+        const block = credits[1].split('</div>').find(part => part.includes(creator));
+        assert.ok(block, `missing credit for ${creator}`);
+        assert.match(block, /creativecommons\.org\/licenses\/by\/4\.0\//);
+    }
     const splash = html.match(/<p class="splash-hint splash-credits">([\s\S]*?)<\/p>/);
     assert.ok(splash, 'the splash must carry the credits line');
     for (const creator of creators) assert.ok(splash[1].includes(creator), `${creator} is not named on the splash`);
 });
 
-test('the lounge couch GLB is optimised: one mesh, 512 px WebP maps, and its CC BY credit is in the product', () => {
-    const json = readGlbJson('js/models/lounge/source/old_couch.glb');
+test('the lounge couch GLB is optimised: one draw with baked leather grain', () => {
+    const json = readGlbJson('js/models/nocturne/sofa.glb');
     assert.equal(json.meshes.reduce((sum, mesh) => sum + mesh.primitives.length, 0), 1, 'the couch must cost one draw');
-    assert.ok(json.images.length <= 3 && json.images.every(image => image.mimeType === 'image/webp'));
+    assert.equal(json.images.length, 1);
+    assert.ok(json.meshes[0].primitives[0].attributes.COLOR_0 !== undefined);
     const source = readFileSync(join(ROOT, 'js/modelLoader.js'), 'utf8');
     assert.match(source, /lounge_couch:\s*\{[\s\S]*?emissiveFloor:\s*0\b[\s\S]*?disableEmission:\s*true\b[\s\S]*?metallicFactor:\s*0\b[\s\S]*?matte:\s*true\b[\s\S]*?disableNormalMap:\s*true\b/,
         'the couch must be non-emissive, dielectric, fully matte and free of the tiny-scale tangent-space normal map that breaks on medium precision');
@@ -10117,28 +10122,39 @@ test('the lounge couch GLB is optimised: one mesh, 512 px WebP maps, and its CC 
         'disableNormalMap must actually remove the normal texture');
     assert.match(source, /if \(config\.disableEmission\)[\s\S]*?emissiveColor\.set\(0, 0, 0\)[\s\S]*?ambientColor\.set\(0, 0, 0\)/,
         'disableEmission must clear both emission and the generic ambient floor');
-    const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
-    assert.match(html, /"Old Couch"[\s\S]{0,400}Oliver Triplett[\s\S]{0,300}CC BY 4\.0/, 'the credit must name title, creator and licence');
-    assert.match(readFileSync(join(ROOT, 'ASSETS.md'), 'utf8'), /old_couch\.glb/);
+    assert.ok(source.includes('./js/models/nocturne/sofa.glb'));
 });
 
-test('the bass bin GLB is optimised: six draws, 512 px maps, and its credit is in the product', () => {
-    const json = readGlbJson('js/models/bassbin/source/bass_bin_3.glb');
-    assert.equal(json.meshes.reduce((sum, mesh) => sum + mesh.primitives.length, 0), 6, 'a bin must cost six draws');
-    assert.equal(json.materials.length, 6);
-    assert.ok(json.images.length <= 3 && json.images.every(image => image.mimeType === 'image/webp'));
+test('the five Nocturne originals are self-contained single draws with no legacy texture overrides', () => {
+    const source = readFileSync(join(ROOT, 'js/modelLoader.js'), 'utf8');
     const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
-    assert.match(html, /Bass Bin 3 - Subwoofer[\s\S]{0,400}darksoundlab[\s\S]{0,300}CC BY 4\.0/, 'the CC BY credit must name title, creator and licence');
-    assert.match(readFileSync(join(ROOT, 'ASSETS.md'), 'utf8'), /bass_bin_3\.glb/);
+    assert.doesNotMatch(html, /TwoPixels|Sousinho|Oliver Triplett|Ivan_WSK|darksoundlab/i);
+    assert.match(html, /karlwirbelwind/);
+    assert.match(html, /punkduck/);
+    assert.doesNotMatch(source, /applyExternalTextures:\s*true|authored\/textures\//);
+    for (const id of ['deck', 'monitor', 'array', 'sub', 'sofa']) {
+        const path = `js/models/nocturne/${id}.glb`;
+        assert.ok(source.includes('./' + path));
+        const json = readGlbJson(path);
+        assert.equal(json.meshes.length, 1);
+        assert.equal(json.meshes[0].primitives.length, 1);
+        const prim = json.meshes[0].primitives[0];
+        assert.ok(prim.attributes.COLOR_0 !== undefined);
+        assert.ok(json.accessors[prim.indices].count <= 30000 * 3);
+        assert.equal(json.materials.length, 1);
+        assert.equal(prim.attributes.COLOR_1, undefined);
+        assert.ok(prim.attributes.TEXCOORD_0 !== undefined);
+        assert.equal(json.materials[0].pbrMetallicRoughness.baseColorTexture.index, 0);
+        assert.ok(json.images[0].bufferView !== undefined);
+        assert.equal(json.images[0].uri, undefined);
+        assert.equal(json.images.length, 1);
+        if (id === 'deck') assert.equal(json.nodes[0].name, 'console_final');
+    }
 });
 
 test('the DJ monitors and restroom fixtures are bounded vertex-coloured GLBs, preserving movable toilet parts', () => {
-    const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
-    assert.match(html, /"Yamaha HS8 Studio Monitor"[\s\S]{0,400}Ivan_WSK[\s\S]{0,300}CC BY 4\.0/,
-        'the Yamaha HS8 CC BY 4.0 credit must name title, creator and licence');
-
     for (const file of [
-        'js/models/monitors/source/monitor_speaker.glb',
+        'js/models/nocturne/monitor.glb',
         'js/models/restroom/source/toilet.glb',
         'js/models/restroom/source/bathroom_sink.glb'
     ]) {
@@ -10146,7 +10162,7 @@ test('the DJ monitors and restroom fixtures are bounded vertex-coloured GLBs, pr
         assert.equal(json.meshes.reduce((sum, mesh) => sum + mesh.primitives.length, 0),
             file.endsWith('/toilet.glb') ? 3 : 1, `${file} has only its required body/hinge draws`);
         assert.equal(json.materials.length, 1, `${file} must use one material`);
-        assert.equal((json.images || []).length, 0, `${file} should use vertex colours rather than extra textures`);
+        assert.equal((json.images || []).length, file.endsWith('/monitor.glb') ? 1 : 0, `${file} texture budget`);
         assert.ok(json.meshes[0].primitives[0].attributes.COLOR_0 !== undefined, `${file} must carry COLOR_0 vertex colours`);
     }
 

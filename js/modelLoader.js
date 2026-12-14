@@ -51,10 +51,6 @@ class ModelLoader {
     }
 
     getModelConfigs() {
-        // Real 3D models from Sketchfab (CC BY license - attribution required)
-        // Pioneer DJ Console by TwoPixels.studio: https://sketchfab.com/twopixels.studio
-        // PA Speakers: https://sketchfab.com (to be credited)
-        //
         // === SIZING / PLACEMENT CONTRACT ===
         // Do NOT hand-tune `scale` and `position` against a rendered frame. Both are
         // derived at load time by _fitAndPlace() from the `placement` block:
@@ -70,17 +66,14 @@ class ModelLoader {
         // exported flipped); its magnitude is ignored.
         return {
             dj_console: {
-                name: 'Pioneer DJ Console',
-                url: './js/models/djgear/source/pioneer_DJ_console.glb',
+                name: 'Nocturne DJ Console',
+                emissiveFloor: 0.016,
+                url: './js/models/nocturne/deck.glb',
                 rotation: new BABYLON.Vector3(0, Math.PI, 0), // Rotated 180° to face the DJ
                 // No sign flip: _fitAndPlace() now preserves the glTF loader's handedness
                 // conversion, which is what the former scale.x = -1 "unmirror" replaced.
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: {
-                    // 2× CDJ-3000 (329 mm) + DJM-900NXS2 (333 mm) side by side is 991 mm;
-                    // 1.02 m leaves a few mm of gap between units. The model's own
-                    // proportions (1 : 0.120 : 0.530) match real gear (1 : 0.119 : 0.457)
-                    // apart from a slightly deeper mounting plate.
                     fitAxis: 'x',
                     fitSize: 1.02,
                     centerX: 0,      // Centred on the 4 m djTable (x -2 .. +2)
@@ -90,17 +83,15 @@ class ModelLoader {
                     centerZ: -18.62,
                     bottomY: 1.42    // djTable top surface: the gear SITS on the plinth
                 },
-                attribution: 'Pioneer DJ Console by TwoPixels.studio (CC BY 4.0)'
+                attribution: 'Nocturne original'
             },
             pa_speaker_left: {
                 name: 'PA Speaker (Left)',
-                url: './js/models/paspeakers/source/stage_speaker___black.glb',
+                url: './js/models/nocturne/array.glb',
                 // Face the floor with a 30° down-tilt/inward toe, keeping the horn on top.
                 rotation: new BABYLON.Vector3(-Math.PI / 6, Math.PI + Math.PI / 6, 0),
                 scale: new BABYLON.Vector3(1, 1, 1), // Sign only — no mirroring needed
                 placement: {
-                    // Cabinet height of a large-format flown club main (Funktion-One Res 4
-                    // class: 1.42 × 0.68 × 0.57 m). Yields 1.45 × 0.60 × 0.61 m here.
                     fitAxis: 'y',
                     fitSize: 1.45,
                     centerX: CLUB_POSITIONS.paSpeakers.left.x,
@@ -111,15 +102,13 @@ class ModelLoader {
                 // truss chord centre-line; the chain length is derived from the measured
                 // cabinet, so moving the speaker re-rigs it automatically.
                 rigging: { anchorY: 8.0, yaw: Math.PI / 6 },
-                makeBlack: false, // Disable black override to use textures
-                applyExternalTextures: true, // Enable external textures
-                textureBasePath: './js/models/paspeakers/source/authored/textures/',
+                emissiveFloor: 0.014,
                 hangFromTruss: true,
-                attribution: 'Stage Speaker - black by Sousinho (CC BY 4.0; optimized textures)'
+                attribution: 'Nocturne original'
             },
             pa_speaker_right: {
                 name: 'PA Speaker (Right)',
-                url: './js/models/paspeakers/source/stage_speaker___black.glb',
+                url: './js/models/nocturne/array.glb',
                 rotation: new BABYLON.Vector3(-Math.PI / 6, Math.PI - Math.PI / 6, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: {
@@ -130,38 +119,33 @@ class ModelLoader {
                     topY: CLUB_POSITIONS.paSpeakers.right.y
                 },
                 rigging: { anchorY: 8.0, yaw: -Math.PI / 6 },
-                makeBlack: false, // Disable black override to use textures
-                applyExternalTextures: true, // Enable external textures
-                textureBasePath: './js/models/paspeakers/source/authored/textures/',
+                emissiveFloor: 0.014,
                 hangFromTruss: true,
-                attribution: 'Stage Speaker - black by Sousinho (CC BY 4.0; optimized textures)'
+                attribution: 'Nocturne original'
             },
-            // Bass Bin 3 by darksoundlab (CC BY 4.0), one under each flown PA. Placed from the speaker's real underside
-            // (_resolveHangPlacement); its mouth faces the way the speaker does.
             bass_bin_left: {
                 name: 'Bass Bin (Left)',
-                url: './js/models/bassbin/source/bass_bin_3.glb',
+                url: './js/models/nocturne/sub.glb',
                 hangFrom: 'pa_speaker_left',
                 hangGap: 0.42,
                 rotation: new BABYLON.Vector3(0, 0, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
-                // A real folded-horn bass bin is about 1.2 m wide; the model is 12.6 x 6.2 x 8.1 units.
                 placement: { fitAxis: 'x', fitSize: 1.2 },
                 emissiveFloor: 0.03,
-                albedoTint: 0.55,
-                attribution: 'Bass Bin 3 - Subwoofer by darksoundlab (CC BY 4.0; optimized textures)'
+                albedoTint: 1,
+                attribution: 'Nocturne original'
             },
             bass_bin_right: {
                 name: 'Bass Bin (Right)',
-                url: './js/models/bassbin/source/bass_bin_3.glb',
+                url: './js/models/nocturne/sub.glb',
                 hangFrom: 'pa_speaker_right',
                 hangGap: 0.42,
                 rotation: new BABYLON.Vector3(0, 0, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: { fitAxis: 'x', fitSize: 1.2 },
                 emissiveFloor: 0.03,
-                albedoTint: 0.55,
-                attribution: 'Bass Bin 3 - Subwoofer by darksoundlab (CC BY 4.0; optimized textures)'
+                albedoTint: 1,
+                attribution: 'Nocturne original'
             },
             // Bar stool: Poly Haven "Metal Stool 03" (CC0, Flo Tasser). Only the first stool is placed here; the
             // club instantiates the rest along the counter (VRClubEnvironment._furnishBarStools).
@@ -173,11 +157,10 @@ class ModelLoader {
                 placement: { fitAxis: 'y', fitSize: 1.12, centerX: 9.2, centerZ: -12.9, bottomY: 0 },
                 attribution: 'Metal Stool 03 by Flo Tasser, Poly Haven (CC0)'
             },
-            // "Old Couch" by Oliver Triplett (CC BY 4.0): a worn two-seat sofa against the entrance wall.
             // Its front is local +z; the yaw turns it toward the DJ (-z). Keep in step with VenueLayout.lounge.
             lounge_couch: {
                 name: 'Lounge Couch',
-                url: './js/models/lounge/source/old_couch.glb',
+                url: './js/models/nocturne/sofa.glb',
                 rotation: new BABYLON.Vector3(0, Math.PI, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: { fitAxis: 'x', fitSize: 2.1, centerX: 7.1, centerZ: -0.72, bottomY: 0 },
@@ -188,26 +171,18 @@ class ModelLoader {
                 matte: true,
                 environmentIntensity: 0.3,
                 specularIntensity: 0,
-                // Lit by the lounge's own accent light (VenueDressing._furnishLoungeCouch), not by emission. The club's grade
-                // (ACES, contrast, vignette) crushes a dim scene, so the dark leather needs both that light and a brighter albedo
-                // to read as a rust-brown sofa; measured in the real pipeline, highlights stay well under the bloom threshold.
-                albedoTint: 2.0,
-                // The headset runs medium-precision shaders and this import is scaled 0.0089 (mirrored) with mesh tangents,
-                // which puts its tangent-space normal map on a precision-sensitive path (white-hot edges under bloom).
+                albedoTint: 1.35,
                 disableNormalMap: true,
-                attribution: 'Old Couch by Oliver Triplett (CC BY 4.0; optimized textures)'
+                attribution: 'Nocturne original'
             },
-            // Nearfield DJ booth monitor speakers: Ivan_WSK "Yamaha HS8 Studio Monitor" (CC BY 4.0). Only the left
-            // monitor is placed here; the right monitor is instantiated on the opposite side of the DJ controller
-            // (VenueDressing._furnishDJMonitors).
             dj_monitor: {
                 name: 'DJ Booth Monitor Speaker',
-                url: './js/models/monitors/source/monitor_speaker.glb',
+                url: './js/models/nocturne/monitor.glb',
                 rotation: new BABYLON.Vector3(0, Math.PI - 0.6, 0),
                 scale: new BABYLON.Vector3(1, 1, 1),
                 placement: { fitAxis: 'y', fitSize: 0.3, centerX: -0.72, centerZ: -18.22, bottomY: 1.42 },
                 emissiveFloor: 0.02,
-                attribution: 'Yamaha HS8 Studio Monitor by Ivan_WSK (CC BY 4.0; optimized textures)'
+                attribution: 'Nocturne original'
             },
             // Club restroom porcelain toilet: Quaternius "Toilet" (CC0). The first stall's toilet is placed here;
             // the second stall's toilet is instantiated in VenueDressing._furnishRestroom.
@@ -769,7 +744,6 @@ class ModelLoader {
                 ), { intensity: 0.8, range: 8, group: 'speakers' });
                 speakerLight.renderPriority = 1;
                 speakerLight.includedOnlyMeshes = result.meshes.slice();
-                this._addPASpeakerInnerBacking(modelKey, result.meshes, speakerLight);
                 // Priority sorts scene.lights, not existing meshes' cached light lists.
                 speakerLight.includedOnlyMeshes.forEach(mesh => mesh._resyncLightSources && mesh._resyncLightSources());
                 this.log.info(`   💡 Added light for ${config.name} (${config.hangFromTruss ? 'truss-flown' : 'floor-standing'})`);
@@ -852,47 +826,6 @@ class ModelLoader {
             
             return result;
             
-        }
-    }
-
-    /**
-     * Internal opaque backing plate inside each flown PA cabinet (`stage_speaker___black.glb`),
-     * ported from VRCLUB-UNITY (`ConfigureSpeakerOcclusionAndLighting`): blocks the bright LED
-     * wall behind the speaker from showing through subtle openings in the horn/grill geometry.
-     */
-    _addPASpeakerInnerBacking(modelKey, meshes, speakerLight) {
-        if (!this.scene || !BABYLON.MeshBuilder || typeof BABYLON.MeshBuilder.CreateBox !== 'function') return;
-        const primary = meshes && meshes.find(m => m && typeof m.getTotalVertices === 'function' && m.getTotalVertices() > 0 && typeof m.getBoundingInfo === 'function');
-        const bb = primary && primary.getBoundingInfo && primary.getBoundingInfo()?.boundingBox;
-        if (!bb || !bb.maximum || !bb.minimum || !bb.center || !bb.extendSize) return;
-        const size = bb.maximum.subtract(bb.minimum);
-        if (!(size.x > 0 && size.y > 0 && size.z > 0)) return;
-        const backing = BABYLON.MeshBuilder.CreateBox(`paCabinetBacking_${modelKey}`, {
-            width: size.x * 0.94,
-            height: size.y * 0.94,
-            depth: size.z * 0.04
-        }, this.scene);
-        backing.parent = primary;
-        backing.position = new BABYLON.Vector3(bb.center.x, bb.center.y, bb.center.z - bb.extendSize.z * 0.6);
-        backing.isPickable = false;
-        backing.renderingGroupId = 0;
-        if (this.materialFactory) {
-            const mat = this.materialFactory.createPBRMaterial('paCabinetBackingShared', {
-                baseColor: [0.012, 0.012, 0.014],
-                metallic: 0.0,
-                roughness: 0.9,
-                environmentIntensity: 0.0
-            }, true);
-            mat.maxSimultaneousLights = this.maxLights;
-            mat.alpha = 1.0;
-            mat.transparencyMode = 0;
-            mat.needAlphaBlending = () => false;
-            mat.needAlphaTesting = () => false;
-            mat.disableDepthWrite = false;
-            backing.material = mat;
-        }
-        if (speakerLight && Array.isArray(speakerLight.includedOnlyMeshes)) {
-            speakerLight.includedOnlyMeshes.push(backing);
         }
     }
 

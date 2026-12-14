@@ -727,12 +727,12 @@ fallback — the critical path is deliberately same-origin, and a contract test 
 
 See **[ASSETS.md](ASSETS.md)** for the licence and provenance of every shipped binary.
 
-- Pioneer DJ Console by TwoPixels.studio — CC BY 4.0
-- Stage Speaker — Black — CC BY 4.0
+- Nocturne deck, monitors, arrays, subs and sofa — original geometry and vertex colours, generated with [Blender](scripts/nocturne-objects.py)
+- Graffiti by karlwirbelwind and High Neck Crop Top by punkduck — CC BY 4.0
 - Surface textures from Poly Haven — CC0
 - Built with Babylon.js (Apache-2.0) and the Web Audio API
 
 ## License
 
-MIT — see [LICENSE](LICENSE). The licence covers the source code only; bundled 3D models,
-textures and animations are third-party works under their own terms (see ASSETS.md).
+MIT — see [LICENSE](LICENSE). The licence covers the source code only; third-party 3D models,
+textures and animations remain under their own terms (see ASSETS.md).

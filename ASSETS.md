@@ -291,18 +291,34 @@ applies them too. Headphone geometry and bind matrices remain unchanged,
 and the lightweight DJ stays at seven draws.
 Reference provenance is recorded in `design/characters/provenance.json`.
 
-All table entries are **CC0-1.0**, credited in-app as a courtesy. Quaternius
-remains the default; the detailed cast is opt-in and has a personal lightweight
-override. Existing room identity IDs and capacities are unchanged.
+### Nocturne originals in production
+
+These five meshes, vertex colours, hand-coded glyphs and embedded 512 px
+finish maps are built from primitives and mathematical profiles by `scripts/nocturne-objects.py`. No external model,
+font, texture or sample is imported. These assets have no third-party credit
+requirement. The editable files live under `design/webxr/nocturne/`.
+
+- `js/models/nocturne/deck.glb` — dual decks and a six-channel mixer
+- `js/models/nocturne/monitor.glb` — nearfield speaker with a rear connector
+- `js/models/nocturne/array.glb` — three flown modules per side
+- `js/models/nocturne/sub.glb` — dual-driver subwoofer
+- `js/models/nocturne/sofa.glb` — two-seat lounge sofa with a diamond back
+
+### Third-party props and archive
+
+The following five CC BY models, their packed Blender conversions and the PA
+texture set remain in the source repository only. Their original credits and
+modification history below apply to these archived copies. The WebXR build
+excludes them. Redistributing those files separately still requires attribution.
 
 | File | Title | Creator | Licence | Attribution shown in-app |
 |------|-------|---------|---------|--------------------------|
-| `js/models/djgear/source/pioneer_DJ_console.glb` | [Pioneer DJ Console](https://sketchfab.com/3d-models/pioneer-dj-console-0ba527fa6b164c34aa050dcecbaa2ffb) | TwoPixels.studio (<https://sketchfab.com/twopixels.studio>) | CC BY 4.0 | Yes, with source and modification notice |
-| `js/models/paspeakers/source/stage_speaker___black.glb` | [Stage Speaker — Black](https://sketchfab.com/3d-models/stage-speaker-black-f3209a6a45b844df92560099f982a508) | Sousinho (<https://sketchfab.com/sousinho>) | CC BY 4.0 | Yes, including source and derivative notice |
-| `js/models/bassbin/source/bass_bin_3.glb` | [Bass Bin 3 - Subwoofer](https://sketchfab.com/3d-models/bass-bin-3-subwoofer-0f5b16da5e704357aa94fbf632a88455) | darksoundlab (<https://sketchfab.com/darksoundlab>) | CC BY 4.0 | Yes, including source and derivative notice |
+| `js/models/djgear/source/pioneer_DJ_console.glb` | [Pioneer DJ Console](https://sketchfab.com/3d-models/pioneer-dj-console-0ba527fa6b164c34aa050dcecbaa2ffb) | TwoPixels.studio (<https://sketchfab.com/twopixels.studio>) | CC BY 4.0 | Archived only |
+| `js/models/paspeakers/source/stage_speaker___black.glb` | [Stage Speaker — Black](https://sketchfab.com/3d-models/stage-speaker-black-f3209a6a45b844df92560099f982a508) | Sousinho (<https://sketchfab.com/sousinho>) | CC BY 4.0 | Archived only |
+| `js/models/bassbin/source/bass_bin_3.glb` | [Bass Bin 3 - Subwoofer](https://sketchfab.com/3d-models/bass-bin-3-subwoofer-0f5b16da5e704357aa94fbf632a88455) | darksoundlab (<https://sketchfab.com/darksoundlab>) | CC BY 4.0 | Archived only |
 | `js/models/barstool/source/bar_stool.glb` | [Metal Stool 03](https://polyhaven.com/a/metal_stool_03) | Flo Tasser, Poly Haven | CC0 1.0 | Credited as courtesy |
-| `js/models/lounge/source/old_couch.glb` | [Old Couch](https://sketchfab.com/3d-models/old-couch-8da7e0d122f544e2862b4e592988e183) | Oliver Triplett (<https://sketchfab.com/OliverTriplett>) | CC BY 4.0 | Yes, with source and modification notice |
-| `js/models/monitors/source/monitor_speaker.glb` | [Yamaha HS8 Studio Monitor](https://sketchfab.com/3d-models/yamaha-hs8-studio-monitor-d82ed6ea096c40358229fc0c31b0e8e8) | Ivan_WSK (<https://sketchfab.com/ivan-wsk>) | CC BY 4.0 | Yes, with source and modification notice |
+| `js/models/lounge/source/old_couch.glb` | [Old Couch](https://sketchfab.com/3d-models/old-couch-8da7e0d122f544e2862b4e592988e183) | Oliver Triplett (<https://sketchfab.com/OliverTriplett>) | CC BY 4.0 | Archived only |
+| `js/models/monitors/source/monitor_speaker.glb` | [Yamaha HS8 Studio Monitor](https://sketchfab.com/3d-models/yamaha-hs8-studio-monitor-d82ed6ea096c40358229fc0c31b0e8e8) | Ivan_WSK (<https://sketchfab.com/ivan-wsk>) | CC BY 4.0 | Archived only |
 | `js/models/restroom/source/toilet.glb` | [Toilet](https://poly.pizza/m/WAu50yGFVt) | Quaternius (<https://quaternius.com>) | CC0 1.0 | Credited as courtesy |
 | `js/models/restroom/source/door_handle_3.glb` | [Door Handle 3](https://sketchfab.com/3d-models/cc0-door-handle-3-0f4459df86af469dad41c5d025973d87) | plaggy | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Courtesy credit; transforms baked, rosette recentered, maps replaced by shared steel |
 | `js/models/restroom/source/bathroom_sink.glb` | [Bathroom Sink](https://poly.pizza/m/OMCJDgMUui) | Quaternius (<https://quaternius.com>) | CC0 1.0 | Credited as courtesy |
@@ -411,7 +427,7 @@ Fit under every pose and physical-headset performance are not certified.
 | `textures/steelDeck/` | Poly Haven [Metal Plate](https://polyhaven.com/a/metal_plate) by Rob Tuytel (1K, same three maps): mezzanine deck and stair treads | CC0 1.0 |
 | `textures/steelPanel/` | Poly Haven [Metal Plate 02](https://polyhaven.com/a/metal_plate_02) by Rob Tuytel (resized to 512 px, same three maps): mezzanine fascia, columns and stringers | CC0 1.0 |
 
-### The bass bins
+### Archived bass bins
 
 One *Bass Bin 3 - Subwoofer* (CC BY 4.0, darksoundlab; 20,561 triangles) hangs under each flown PA speaker. It is an **optimised derivative**,
 produced by `npm run optimize:models`: its three 1024 px maps become 512 px WebP and its 12 meshes are flattened and joined to 6 (one per
@@ -427,7 +443,7 @@ two stools. Textures are the two Poly Haven sets above; the rails use the projec
 the bar's *Metal Stool 03* instances (no extra download). Everything else is procedural. `node scripts/build-mezzanine-assets.mjs`
 regenerates both texture sets.
 
-### The lounge couch
+### Archived lounge couch
 
 A worn two-seat sofa stands against the entrance wall, centred between the doorway and the bar-side wall and facing the DJ. It is
 *Old Couch* by Oliver Triplett (CC BY 4.0), downloaded from Sketchfab while signed in. It is an **optimised derivative**,
@@ -439,7 +455,7 @@ run time the loader sizes it to 2.1 m wide and turns it toward the DJ; the two c
 
 Two nearfield studio monitor speakers stand on the DJ table behind the console, one either side of it (`VenueLayout.monitors`, 0.30 m
 tall), facing the DJ and toed in toward the middle of the booth. A pair of balanced signal cables (one merged mesh) runs from each
-cabinet's rear connector across the table to the console's rear jacks. They use *Yamaha HS8 Studio Monitor* by Ivan_WSK (CC BY 4.0,
+cabinet's rear connector across the table to the console's rear jacks. The archived monitors used *Yamaha HS8 Studio Monitor* by Ivan_WSK (CC BY 4.0,
 Sketchfab), a one-off derivative: the geometry was simplified to 5,614 triangles and its 4096 px base-colour atlas (one-pixel
 strips per polygon, which turn to noise when downscaled) was sampled into vertex colour, so the GLB carries no textures
 (`js/models/monitors/source/monitor_speaker.glb`, 1 draw, 0.2 MB; the right monitor is an instance of the left).
@@ -510,7 +526,7 @@ The bar and entrance are built from these third-party pieces plus procedural geo
 
 `node scripts/build-bar-assets.mjs` regenerates the wood textures and the stool from their Poly Haven sources.
 
-### Derived files
+### Archived console and speaker preparation
 
 Both models are **optimised derivatives** of the originals, produced by
 `npm run optimize:models` (`scripts/optimize-models.mjs`, idempotent; `npm test` fails if a
@@ -762,7 +778,7 @@ These are tracked in `BACKLOG.md` and must be closed before any public release:
 1. **Mixamo characters (excluded from Quest)**: redistribution clearance for the three raw GLBs remains
    unconfirmed; see the character section above. The Stage Speaker creator/source
    gap is resolved: the user supplied the original listing, identifying Sousinho
-   and CC BY 4.0, and the in-app credit includes both links and the derivative notice.
+   and CC BY 4.0, and the archive documentation retains the source and derivative notice.
 2. **Provenance evidence**: retain the original graffiti licence metadata/download records and identify
    the exact Poly Haven wall/ceiling sets before a commercial release. Their recorded licences permit
    commercial use; this is an evidence gap, not a finding that they require payment.

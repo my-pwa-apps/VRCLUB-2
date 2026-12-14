@@ -41,7 +41,7 @@ const VENUE_LOUNGE = {
 };
 
 // Nearfield DJ booth monitor speakers on the DJ table (y 1.42), either side of the console and behind it (crowd side),
-// aimed back at the DJ. The Yamaha HS8 GLB's woofer baffle is local +z and Babylon's glTF root only mirrors X, so
+// aimed back at the DJ. The Nocturne monitor's woofer baffle is local +z and Babylon's glTF root only mirrors X, so
 // yaw 0 faces the dance floor (+z): yaw PI faces the DJ (-z), and +-0.6 rad toes each cabinet in toward x = 0.
 // A model faces (sin yaw, cos yaw).
 const VENUE_MONITORS = {

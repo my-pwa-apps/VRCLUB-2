@@ -147,10 +147,6 @@
     "output": "39724db01d27fd42ffb3cf6f23229e0d115059226fbf3c638db569f895d439d1",
     "source": "b647cc5b0acae58899cc74f10dec78296f2a5e64f393bff0d345e14ea41e7237"
   },
-  "bassbin/source/bass_bin_3.glb": {
-    "output": "53d3b99363a8ed7fca1b26f71c8e2c3469fbfdf470c2b592aebab8852d5f88a8",
-    "source": "5ac2e7f975f2d99c30118e31be60f8c40261deacd5d43697882e607ca737d27c"
-  },
   "characters/alex.glb": {
     "output": "532a2ba3354e27729c5a7846b97769875fb87f46d1e69baef785a6948ba33124",
     "source": "98e666a9533ad1cd2facfc69228aff94d6c61a88189308a15d94a8e5772d687a"
@@ -347,21 +343,25 @@
     "output": "21815fad5aca763eaf792b33a3d5f92c140d658fdbd0034b76629bb9b0d40005",
     "source": "7e51d52d03816b7bf8982cef03e424e56b0350c30670cfa1ea653c1602145e7a"
   },
-  "djgear/source/pioneer_DJ_console.glb": {
-    "output": "9622d755e51c62a71ed9cafaf947a6961419e2167f911697a3b9aa9457ddbced",
-    "source": "aeae8789b353b4f211725f55a3d113b480d1f671ca688e493ea271d829659943"
+  "nocturne/array.glb": {
+    "output": "4f1418f837969c935b2b671c7ad0adf3ca98ea1696195ef044a7c329ab8898ed",
+    "source": "scripts/nocturne-objects.py"
   },
-  "lounge/source/old_couch.glb": {
-    "output": "f63e26c0622685b1d661b26299989f1d172b0d8e863222486504d4d2413622cf",
-    "source": "612e87c5d3f68259f7e01fcde59bcaf797e4292ada217fa512fbc36e3b5d47cd"
+  "nocturne/deck.glb": {
+    "output": "4d38af4ca6e00cb326f8df63046b7b1f76db6627a3a907e0728ca7e8a268cd4b",
+    "source": "scripts/nocturne-objects.py"
   },
-  "monitors/source/monitor_speaker.glb": {
-    "output": "5b9691c3f7937b085eb99860c8f511bf738486fcaafa3f8a90714e8421842694",
-    "source": "49301c9f7a0e92b9b2bbb869d90a57365db0bd80bb23f04bd6b94965ecfe44cd"
+  "nocturne/monitor.glb": {
+    "output": "a6fed93a7a3863e0209664ea97c8e181de32922e0120ce5d529bd98f0fe68f07",
+    "source": "scripts/nocturne-objects.py"
   },
-  "paspeakers/source/stage_speaker___black.glb": {
-    "output": "5858cc7a03a588b659e64618dd75f5012460edf4371fdd085277342a30cf5b16",
-    "source": "cca4e7fb0344ee687852203d557ccc37668f04b848c1c8131bc711915f9a07af"
+  "nocturne/sofa.glb": {
+    "output": "ddd421a0f9d292d495da0c94099c60b9ededeb3b8b7765791062ea0816305cf3",
+    "source": "scripts/nocturne-objects.py"
+  },
+  "nocturne/sub.glb": {
+    "output": "a21de01d791fb24eb1f10f6a3f2e8c36e3e446209673f001fef0f37f6a58e2e4",
+    "source": "scripts/nocturne-objects.py"
   },
   "restroom/source/bathroom_sink.glb": {
     "output": "43d10da8958a01371091eedbc8e0af7743cde803b894c3fd8b3c0e0687cedd5a",
