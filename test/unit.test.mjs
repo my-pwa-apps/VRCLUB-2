@@ -10111,11 +10111,15 @@ test('credits stay one click away and the splash names every CC BY creator', () 
 test('the lounge couch GLB is optimised: one draw with baked leather grain', () => {
     const json = readGlbJson('js/models/nocturne/sofa.glb');
     assert.equal(json.meshes.reduce((sum, mesh) => sum + mesh.primitives.length, 0), 1, 'the couch must cost one draw');
-    assert.equal(json.images.length, 1);
+    assert.equal(json.images.length, 3);
     assert.ok(json.meshes[0].primitives[0].attributes.COLOR_0 !== undefined);
     const source = readFileSync(join(ROOT, 'js/modelLoader.js'), 'utf8');
-    assert.match(source, /lounge_couch:\s*\{[\s\S]*?emissiveFloor:\s*0\b[\s\S]*?disableEmission:\s*true\b[\s\S]*?metallicFactor:\s*0\b[\s\S]*?matte:\s*true\b[\s\S]*?disableNormalMap:\s*true\b/,
-        'the couch must be non-emissive, dielectric, fully matte and free of the tiny-scale tangent-space normal map that breaks on medium precision');
+    const config = source.slice(source.indexOf('lounge_couch: {'), source.indexOf('dj_monitor: {'));
+    assert.match(config, /emissiveFloor: 0,/);
+    assert.match(config, /disableEmission: true/);
+    assert.match(config, /metallicFactor: 0,/);
+    assert.doesNotMatch(config, /matte: true|disableNormalMap: true|roughnessFactor:/);
+    assert.match(config, /specularIntensity: 0\.[1-6]/);
     assert.match(source, /config\.matte[\s\S]*?metallicTexture = null[\s\S]*?specularIntensity = 0/,
         'matte must remove the packed gloss map and every specular term');
     assert.match(source, /if \(config\.disableNormalMap && mesh\.material\.bumpTexture\)[\s\S]*?bumpTexture = null/,
@@ -10144,10 +10148,18 @@ test('the five Nocturne originals are self-contained single draws with no legacy
         assert.equal(json.materials.length, 1);
         assert.equal(prim.attributes.COLOR_1, undefined);
         assert.ok(prim.attributes.TEXCOORD_0 !== undefined);
-        assert.equal(json.materials[0].pbrMetallicRoughness.baseColorTexture.index, 0);
-        assert.ok(json.images[0].bufferView !== undefined);
-        assert.equal(json.images[0].uri, undefined);
-        assert.equal(json.images.length, 1);
+        const material = json.materials[0], pbr = material.pbrMetallicRoughness;
+        const maps = [pbr.baseColorTexture, pbr.metallicRoughnessTexture, material.normalTexture];
+        if (id === 'deck' || id === 'monitor') maps.push(material.emissiveTexture);
+        const images = maps.map(map => json.textures[map.index].source);
+        assert.equal(new Set(images).size, maps.length);
+        assert.equal(json.images.length, maps.length);
+        for (const index of images) {
+            assert.ok(json.images[index].bufferView !== undefined);
+            assert.equal(json.images[index].uri, undefined);
+        }
+        assert.equal(json.accessors[prim.attributes.TANGENT].count, json.accessors[prim.attributes.POSITION].count);
+        assert.equal(json.accessors[prim.attributes.TANGENT].type, 'VEC4');
         if (id === 'deck') assert.equal(json.nodes[0].name, 'console_final');
     }
 });
@@ -10162,7 +10174,7 @@ test('the DJ monitors and restroom fixtures are bounded vertex-coloured GLBs, pr
         assert.equal(json.meshes.reduce((sum, mesh) => sum + mesh.primitives.length, 0),
             file.endsWith('/toilet.glb') ? 3 : 1, `${file} has only its required body/hinge draws`);
         assert.equal(json.materials.length, 1, `${file} must use one material`);
-        assert.equal((json.images || []).length, file.endsWith('/monitor.glb') ? 1 : 0, `${file} texture budget`);
+        assert.equal((json.images || []).length, file.endsWith('/monitor.glb') ? 4 : 0, `${file} texture budget`);
         assert.ok(json.meshes[0].primitives[0].attributes.COLOR_0 !== undefined, `${file} must carry COLOR_0 vertex colours`);
     }
 

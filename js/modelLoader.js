@@ -167,12 +167,11 @@ class ModelLoader {
                 emissiveFloor: 0,
                 disableEmission: true,
                 metallicFactor: 0,
-                roughnessFactor: 0.92,
-                matte: true,
-                environmentIntensity: 0.3,
-                specularIntensity: 0,
-                albedoTint: 1.35,
-                disableNormalMap: true,
+                // Metre-scale leather with baked pores. Preserve the authored
+                // roughness while limiting highlights under the lounge light.
+                environmentIntensity: 0.55,
+                specularIntensity: 0.48,
+                albedoTint: 1.25,
                 attribution: 'Nocturne original'
             },
             dj_monitor: {
@@ -604,7 +603,7 @@ class ModelLoader {
                     // tuned by applyPASpeakerTextures(). Adding a uniform emissive/ambient
                     // here would flatten the texture detail and produce a hazy washed-out
                     // single-color appearance under bloom. Skip the cosmetic override.
-                    if (!mesh.material._isExternallyTextured) {
+                    if (!mesh.material._isExternallyTextured && !mesh.material.emissiveTexture) {
                         // Add subtle ambient brightness - reduced to avoid washed-out VR appearance
                         if (mesh.material.emissiveColor !== undefined) {
                             const glow = Math.min(0.1, config.emissiveFloor ?? 0.1);
@@ -619,7 +618,7 @@ class ModelLoader {
                     // Show cues deliberately extinguish the moving fixtures for several
                     // bars. Keep imported subjects above the headset display's black level
                     // so a lighting blackout does not read as unloaded geometry.
-                    if (!mesh.material._isExternallyTextured && mesh.material.emissiveColor !== undefined) {
+                    if (!mesh.material._isExternallyTextured && !mesh.material.emissiveTexture && mesh.material.emissiveColor !== undefined) {
                         // Black carpet and plastic turn pale grey under the generic floor, so a model can lower it.
                         const visibilityFloor = config.emissiveFloor ?? 0.12;
                         mesh.material.emissiveColor.r = Math.max(mesh.material.emissiveColor.r, visibilityFloor);

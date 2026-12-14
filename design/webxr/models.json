@@ -344,23 +344,23 @@
     "source": "7e51d52d03816b7bf8982cef03e424e56b0350c30670cfa1ea653c1602145e7a"
   },
   "nocturne/array.glb": {
-    "output": "4f1418f837969c935b2b671c7ad0adf3ca98ea1696195ef044a7c329ab8898ed",
+    "output": "fa6f728f24805ce97a9d069dd6d4367fe73eee72945b95b007b88fcd2ee13efa",
     "source": "scripts/nocturne-objects.py"
   },
   "nocturne/deck.glb": {
-    "output": "4d38af4ca6e00cb326f8df63046b7b1f76db6627a3a907e0728ca7e8a268cd4b",
+    "output": "6cce369a938d9600f4d326e6a1831d8cdcd32620734dabb98928f0c8d5820716",
     "source": "scripts/nocturne-objects.py"
   },
   "nocturne/monitor.glb": {
-    "output": "a6fed93a7a3863e0209664ea97c8e181de32922e0120ce5d529bd98f0fe68f07",
+    "output": "08254ce374edccb594a9163cc6c97f9deb0a5eb3b29acb4d0c36f723aee603fa",
     "source": "scripts/nocturne-objects.py"
   },
   "nocturne/sofa.glb": {
-    "output": "ddd421a0f9d292d495da0c94099c60b9ededeb3b8b7765791062ea0816305cf3",
+    "output": "53419f9da0bef8f8884f548d58c8cae2fcf94d7e60b1b879282c1716da44e04d",
     "source": "scripts/nocturne-objects.py"
   },
   "nocturne/sub.glb": {
-    "output": "a21de01d791fb24eb1f10f6a3f2e8c36e3e446209673f001fef0f37f6a58e2e4",
+    "output": "08c7258ca57027503f558c8f33af442f86147f43f0f19fdb3796d13daf8d3d96",
     "source": "scripts/nocturne-objects.py"
   },
   "restroom/source/bathroom_sink.glb": {
