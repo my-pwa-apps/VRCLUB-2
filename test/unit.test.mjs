@@ -10417,6 +10417,23 @@ test('mirror-ball pinspot housings, lenses, trusses and incident cones align opt
         'facet brightness must reach the ray mesh through its thin-instance color buffer');
     assert.equal(club.mirrorReflectionBatch.spots.hasVertexAlpha, true);
     assert.equal(club.mirrorReflectionBatch.rays.hasVertexAlpha, true);
+    assert.equal(club.mirrorBallFacetCount, 512);
+    assert.ok(club.mirrorTileBatch, 'mirror ball needs visible tile instances');
+    assert.equal(club.mirrorTileBatch.count, 288);
+    assert.equal(club.mirrorTileBatch.mesh.thinInstanceCount, 288);
+    for (let i = 0; i < club.mirrorTileBatch.count; i++) {
+        const o = i * 16;
+        const m = club.mirrorTileBatch.matrices;
+        const ux = m[o], uy = m[o + 1], uz = m[o + 2];
+        const vx = m[o + 4], vy = m[o + 5], vz = m[o + 6];
+        const nx = m[o + 8], ny = m[o + 9], nz = m[o + 10];
+        const cx = uy * vz - uz * vy;
+        const cy = uz * vx - ux * vz;
+        const cz = ux * vy - uy * vx;
+        const cl = Math.hypot(cx, cy, cz);
+        assert.ok(cl > 1e-6 && (cx * nx + cy * ny + cz * nz) / cl > 0.999,
+            `mirror tile ${i} has inward or reversed winding`);
+    }
     assert.ok(scene.getMeshByName('mirrorSpotTrussClamps'), 'pinspots must clamp to the front/rear trusses');
     assert.ok(scene.getMeshByName('mirrorSpotRiggingMounts'), 'pinspots must hang from drop pipes and yokes');
     const bezels = scene.getMeshByName('mirrorSpotBezelMerged');
