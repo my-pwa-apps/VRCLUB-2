@@ -2263,7 +2263,19 @@ class VRClubAnimationCore extends VRClubEffects {
             if (this.mirrorBall) {
                 const speedMultiplier = this.mirrorBallSpeed || 1.0;
                 this.mirrorBallRotation -= 0.003 * speedMultiplier * dtScale * (1 + (this.kickPulse || 0) * 1.2); // the ball lurches on the kick
+                this._mirrorSuspensionPhase = (this._mirrorSuspensionPhase || 0) + dtScale * 0.012;
+                const phase = this._mirrorSuspensionPhase;
+                const kickLean = (this.kickPulse || 0) * 0.018;
+                const wobbleX = Math.sin(phase * 1.37) * 0.018 + kickLean;
+                const wobbleZ = Math.sin(phase * 0.91 + 1.1) * 0.022;
+                this.mirrorBall.rotation.x = wobbleX;
                 this.mirrorBall.rotation.y = this.mirrorBallRotation;
+                this.mirrorBall.rotation.z = wobbleZ;
+                if (this.mirrorBallCable) {
+                    this.mirrorBallCable.rotation.x = wobbleX * 0.25;
+                    this.mirrorBallCable.rotation.y = 0;
+                    this.mirrorBallCable.rotation.z = wobbleZ * 0.25;
+                }
                 const ballMat = this.mirrorBall.material;
                 if (ballMat && ballMat.emissiveColor && color) {
                     const master = this.masterIntensity ?? 1;
@@ -2272,6 +2284,15 @@ class VRClubAnimationCore extends VRClubEffects {
                         0.08 * master + color.r * m,
                         0.08 * master + color.g * m,
                         0.10 * master + color.b * m
+                    );
+                }
+                if (this.mirrorTileBatch) {
+                    const master = this.masterIntensity ?? 1;
+                    this.mirrorTileBatch.mesh.setEnabled(true);
+                    this.mirrorTileBatch.material.emissiveColor.set(
+                        0.10 * master + color.r * master * 0.22,
+                        0.10 * master + color.g * master * 0.22,
+                        0.12 * master + color.b * master * 0.22
                     );
                 }
             }
@@ -2311,6 +2332,19 @@ class VRClubAnimationCore extends VRClubEffects {
             if (this.mirrorReflectionBatch) {
                 this.mirrorReflectionBatch.spots.setEnabled(false);
                 this.mirrorReflectionBatch.rays.setEnabled(false);
+            }
+            if (this.mirrorTileBatch) {
+                this.mirrorTileBatch.mesh.setEnabled(false);
+            }
+            if (this.mirrorBall) {
+                this.mirrorBall.rotation.x = 0;
+                this.mirrorBall.rotation.y = this.mirrorBallRotation || 0;
+                this.mirrorBall.rotation.z = 0;
+            }
+            if (this.mirrorBallCable) {
+                this.mirrorBallCable.rotation.x = 0;
+                this.mirrorBallCable.rotation.y = 0;
+                this.mirrorBallCable.rotation.z = 0;
             }
             this._mirrorReflectionReady = false;
             this._mirrorReflectionClock = 0;

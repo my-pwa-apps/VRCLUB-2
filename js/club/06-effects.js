@@ -2046,6 +2046,81 @@ class VRClubEffects extends VRClubFixtures {
         
         mirrorBall.material = mirrorBallMat;
         mirrorBall.isPickable = false;
+
+        // Actual tile highlights: 24 x 12 thin-instance mirror squares follow the ball's
+        // rotation and sit slightly outside the flat-shaded sphere. This keeps the sphere
+        // inexpensive while giving the hardware visible silver/colour tile boundaries.
+        const mirrorTileMat = new BABYLON.PBRMetallicRoughnessMaterial("mirrorBallTileMat", this.scene);
+        mirrorTileMat.baseColor = new BABYLON.Color3(0.82, 0.84, 0.88);
+        mirrorTileMat.metallic = 1.0;
+        mirrorTileMat.roughness = 0.08;
+        mirrorTileMat.reflectivityColor = new BABYLON.Color3(1, 1, 1);
+        mirrorTileMat.emissiveColor = new BABYLON.Color3(0.12, 0.12, 0.14);
+        mirrorTileMat.environmentIntensity = 6.0;
+        mirrorTileMat.maxSimultaneousLights = this.maxLights;
+
+        const mirrorTileColumns = 24;
+        const mirrorTileRows = 12;
+        const mirrorTileCount = mirrorTileColumns * mirrorTileRows;
+        const mirrorTileMatrices = new Float32Array(mirrorTileCount * 16);
+        const mirrorTiles = BABYLON.MeshBuilder.CreatePlane("mirrorBallTiles", { size: 1 }, this.scene);
+        mirrorTiles.parent = mirrorBall;
+        mirrorTiles.position.setAll(0);
+        mirrorTiles.material = mirrorTileMat;
+        mirrorTiles.isPickable = false;
+        mirrorTiles.alwaysSelectAsActiveMesh = true;
+        mirrorTiles.thinInstanceSetBuffer('matrix', mirrorTileMatrices, 16, false);
+        mirrorTiles.thinInstanceCount = mirrorTileCount;
+        mirrorTiles.setEnabled(false);
+
+        for (let row = 0; row < mirrorTileRows; row++) {
+            const phi = ((row + 0.5) / mirrorTileRows) * Math.PI;
+            const sinPhi = Math.sin(phi);
+            const cosPhi = Math.cos(phi);
+            const tileHeight = (Math.PI * 0.6 / mirrorTileRows) * 0.82;
+            const tileWidth = (Math.PI * 2 * 0.6 * Math.max(0.12, sinPhi) / mirrorTileColumns) * 0.82;
+            for (let column = 0; column < mirrorTileColumns; column++) {
+                const theta = ((column + 0.5) / mirrorTileColumns) * Math.PI * 2;
+                const cosTheta = Math.cos(theta);
+                const sinTheta = Math.sin(theta);
+                const nx = sinPhi * cosTheta;
+                const ny = cosPhi;
+                const nz = sinPhi * sinTheta;
+                const ux = cosPhi * cosTheta;
+                const uy = -sinPhi;
+                const uz = cosPhi * sinTheta;
+                const vx = sinTheta;
+                const vy = 0;
+                const vz = -cosTheta;
+                const cx = nx * 0.606;
+                const cy = ny * 0.606;
+                const cz = nz * 0.606;
+                const offset = (row * mirrorTileColumns + column) * 16;
+                mirrorTileMatrices[offset] = ux * tileWidth;
+                mirrorTileMatrices[offset + 1] = uy * tileWidth;
+                mirrorTileMatrices[offset + 2] = uz * tileWidth;
+                mirrorTileMatrices[offset + 3] = 0;
+                mirrorTileMatrices[offset + 4] = vx * tileHeight;
+                mirrorTileMatrices[offset + 5] = vy * tileHeight;
+                mirrorTileMatrices[offset + 6] = vz * tileHeight;
+                mirrorTileMatrices[offset + 7] = 0;
+                mirrorTileMatrices[offset + 8] = nx;
+                mirrorTileMatrices[offset + 9] = ny;
+                mirrorTileMatrices[offset + 10] = nz;
+                mirrorTileMatrices[offset + 11] = 0;
+                mirrorTileMatrices[offset + 12] = cx;
+                mirrorTileMatrices[offset + 13] = cy;
+                mirrorTileMatrices[offset + 14] = cz;
+                mirrorTileMatrices[offset + 15] = 1;
+            }
+        }
+        mirrorTiles.thinInstanceBufferUpdated('matrix');
+        this.mirrorTileBatch = {
+            mesh: mirrorTiles,
+            material: mirrorTileMat,
+            matrices: mirrorTileMatrices,
+            count: mirrorTileCount
+        };
         
         // === HANGING CABLE/CHAIN ===
         const cableTop = this.gashouderLighting ? window.GASHOUDER_VENUE.dimensions.centreHeight - 0.35 : ballY + 1.5;
@@ -2064,9 +2139,7 @@ class VRClubEffects extends VRClubFixtures {
         });
         cable.material = cableMat;
         cable.isPickable = false;
-        // UPGRADE: Freeze static cable
-        cable.freezeWorldMatrix();
-        cable.doNotSyncBoundingInfo = true;
+        this.mirrorBallCable = cable;
         
         // === MULTIPLE VISUAL SPOTLIGHTS FOR MIRROR BALL ===
         // These remain emissive optics only. Enabling a real SpotLight when the cue starts
