@@ -837,6 +837,13 @@ the front and rear trusses via merged `mirrorSpotTrussClamps` and `mirrorSpotRig
 Bases join the rigging batch and all four rims share `mirrorSpotBezelMerged`
 (seven fewer geometry draws than separate bases/rims). The ball's facet emission
 obeys the whole-show master, including zero; do not restore an unscaled emission floor.
+Reflected spots and rays sample the centres and normals of the 288 visible tiles,
+including the ball's tilt, with a stable independent path per sampled tile/pinspot.
+Three candidates per tier slot restore reflection density without raising draw
+budgets. Illuminated paths retain their slots, and replacements fade in rather
+than displacing bright paths. Smoke samples the rendered rays within its existing
+budget. Surface intersections remain analytic approximations; headset appearance
+and the extra tracing cost are unmeasured.
 Production never pre-seeds saved music, even on a development hostname.
 
 Keep the ambient preset's small nonzero specular contribution. Babylon's (observed on 8.30.5;

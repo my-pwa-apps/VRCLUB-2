@@ -11,6 +11,7 @@ const CLUB_OPTICAL_SLABS = (() => {
     ];
 })();
 window.VRClubOpticalSlabs = CLUB_OPTICAL_SLABS;
+const MIRROR_CANDIDATES_PER_DRAW = 3;
 
 /**
  * A ray that has reached the left wall's club face (x -12.25): if it goes through the restroom doorway it does not
@@ -1976,32 +1977,6 @@ class VRClubEffects extends VRClubFixtures {
         this.laserSheetSource.rotation.y = this._laserSheetBaseYaw;
     }
 
-    _buildMirrorReflectionFacets(radius) {
-        const facetCount = 512;
-        const facetNormals = new Float32Array(facetCount * 3);
-        const facetCenters = new Float32Array(facetCount * 3);
-        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-        for (let facet = 0; facet < facetCount; facet++) {
-            let latitude = 0.5 / facetCount, weight = 0.5;
-            for (let index = facet; index > 0; index = Math.floor(index / 2)) {
-                latitude += (index % 2) * weight;
-                weight *= 0.5;
-            }
-            const ny = 1 - 2 * latitude;
-            const horizontal = Math.sqrt(Math.max(0, 1 - ny * ny));
-            const theta = goldenAngle * facet;
-            const nx = horizontal * Math.cos(theta), nz = horizontal * Math.sin(theta);
-            const offset = facet * 3;
-            facetNormals[offset] = nx;
-            facetNormals[offset + 1] = ny;
-            facetNormals[offset + 2] = nz;
-            facetCenters[offset] = nx * radius;
-            facetCenters[offset + 1] = ny * radius;
-            facetCenters[offset + 2] = nz * radius;
-        }
-        return { facetNormals, facetCenters, facetCount };
-    }
-
     createMirrorBall() {
         // === DRAMATIC MIRROR/DISCO BALL EFFECT ===
         // Professional mirror ball suspended from center truss with dedicated spotlight
@@ -2009,7 +1984,6 @@ class VRClubEffects extends VRClubFixtures {
         const ballY = this.gashouderLighting ? this.gashouderLighting.mountY - 1.5 : 6.5;
         const ballZ = this.gashouderLighting ? 0 : -12;
         const ballPosition = new BABYLON.Vector3(0, ballY, ballZ);
-        const facets = this._buildMirrorReflectionFacets(0.6);
         
         // === MIRROR BALL SPHERE ===
         const mirrorBall = BABYLON.MeshBuilder.CreateSphere("mirrorBall", {
@@ -2063,6 +2037,8 @@ class VRClubEffects extends VRClubFixtures {
         const mirrorTileRows = 12;
         const mirrorTileCount = mirrorTileColumns * mirrorTileRows;
         const mirrorTileMatrices = new Float32Array(mirrorTileCount * 16);
+        const facetNormals = new Float32Array(mirrorTileCount * 3);
+        const facetCenters = new Float32Array(mirrorTileCount * 3);
         const mirrorTiles = BABYLON.MeshBuilder.CreatePlane("mirrorBallTiles", { size: 1 }, this.scene);
         mirrorTiles.parent = mirrorBall;
         mirrorTiles.position.setAll(0);
@@ -2096,13 +2072,13 @@ class VRClubEffects extends VRClubFixtures {
                 const cy = ny * 0.606;
                 const cz = nz * 0.606;
                 const offset = (row * mirrorTileColumns + column) * 16;
-                mirrorTileMatrices[offset] = ux * tileWidth;
-                mirrorTileMatrices[offset + 1] = uy * tileWidth;
-                mirrorTileMatrices[offset + 2] = uz * tileWidth;
+                mirrorTileMatrices[offset] = ux * tileHeight;
+                mirrorTileMatrices[offset + 1] = uy * tileHeight;
+                mirrorTileMatrices[offset + 2] = uz * tileHeight;
                 mirrorTileMatrices[offset + 3] = 0;
-                mirrorTileMatrices[offset + 4] = vx * tileHeight;
-                mirrorTileMatrices[offset + 5] = vy * tileHeight;
-                mirrorTileMatrices[offset + 6] = vz * tileHeight;
+                mirrorTileMatrices[offset + 4] = vx * tileWidth;
+                mirrorTileMatrices[offset + 5] = vy * tileWidth;
+                mirrorTileMatrices[offset + 6] = vz * tileWidth;
                 mirrorTileMatrices[offset + 7] = 0;
                 mirrorTileMatrices[offset + 8] = nx;
                 mirrorTileMatrices[offset + 9] = ny;
@@ -2112,6 +2088,13 @@ class VRClubEffects extends VRClubFixtures {
                 mirrorTileMatrices[offset + 13] = cy;
                 mirrorTileMatrices[offset + 14] = cz;
                 mirrorTileMatrices[offset + 15] = 1;
+                const facetOffset = (row * mirrorTileColumns + column) * 3;
+                facetNormals[facetOffset] = nx;
+                facetNormals[facetOffset + 1] = ny;
+                facetNormals[facetOffset + 2] = nz;
+                facetCenters[facetOffset] = cx;
+                facetCenters[facetOffset + 1] = cy;
+                facetCenters[facetOffset + 2] = cz;
             }
         }
         mirrorTiles.thinInstanceBufferUpdated('matrix');
@@ -2131,6 +2114,7 @@ class VRClubEffects extends VRClubFixtures {
             tessellation: 8
         }, this.scene);
         cable.position = new BABYLON.Vector3(0, ballY + cableHeight / 2, ballZ);
+        cable.setPivotPoint(new BABYLON.Vector3(0, cableHeight / 2, 0));
         
         const cableMat = this.materialFactory.createPBRMaterial("cableMat", {
             baseColor: [0.1, 0.1, 0.1],
@@ -2265,7 +2249,9 @@ class VRClubEffects extends VRClubFixtures {
         sharedMirrorBeamMat.opacityTexture = this._mirrorBeamGradientTexture;
         sharedMirrorBeamMat.alpha = 0.07;
         sharedMirrorBeamMat.transparencyMode = BABYLON.PBRMaterial.PBRMATERIAL_ALPHABLEND;
+        sharedMirrorBeamMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
         sharedMirrorBeamMat.disableDepthWrite = true;
+        sharedMirrorBeamMat.fogEnabled = false;
         sharedMirrorBeamMat.opacityFresnel = new BABYLON.FresnelParameters();
         sharedMirrorBeamMat.opacityFresnel.leftColor = new BABYLON.Color3(0.04, 0.04, 0.04);
         sharedMirrorBeamMat.opacityFresnel.rightColor = new BABYLON.Color3(0.95, 0.95, 0.95);
@@ -2563,6 +2549,8 @@ class VRClubEffects extends VRClubFixtures {
         spotMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
         spotMat.opacityTexture = spotTexture;
         spotMat.disableLighting = true;
+        spotMat.disableDepthWrite = true;
+        spotMat.fogEnabled = false;
         spotMat.backFaceCulling = false;
         const spots = BABYLON.MeshBuilder.CreatePlane('mirrorReflectionSpots', { size: 1 }, this.scene);
         spots.material = spotMat;
@@ -2584,10 +2572,12 @@ class VRClubEffects extends VRClubFixtures {
         rayMat.alphaMode = BABYLON.Engine.ALPHA_ADD;
         rayMat.opacityTexture = this._mirrorBeamGradientTexture;
         rayMat.disableLighting = true;
+        rayMat.disableDepthWrite = true;
+        rayMat.fogEnabled = false;
         rayMat.backFaceCulling = false;
         const rays = BABYLON.MeshBuilder.CreateCylinder('mirrorOutgoingRays', {
-            diameterTop: 0.03,
-            diameterBottom: 0.25,
+            diameterTop: 0.25,
+            diameterBottom: 0.03,
             height: 1,
             tessellation: 4,
             cap: BABYLON.Mesh.NO_CAP
@@ -2624,24 +2614,31 @@ class VRClubEffects extends VRClubFixtures {
             rayMat,
             rayMatrices,
             rayColors,
-            rayOrigins: new Float32Array(maxRays * 3),
-            rayDirections: new Float32Array(maxRays * 3),
-            rayLengths: new Float32Array(maxRays),
-            rayStrengths: new Float32Array(maxRays),
+            rayOrigins: new Float32Array(maxRays * MIRROR_CANDIDATES_PER_DRAW * 3),
+            rayDirections: new Float32Array(maxRays * MIRROR_CANDIDATES_PER_DRAW * 3),
+            rayLengths: new Float32Array(maxRays * MIRROR_CANDIDATES_PER_DRAW),
+            rayStrengths: new Float32Array(maxRays * MIRROR_CANDIDATES_PER_DRAW),
             rayCount: 0,
             directions,
-            facetNormals: facets.facetNormals,
-            facetCenters: facets.facetCenters,
-            facetCount: facets.facetCount,
-            facetIndices: new Uint16Array(maxSpots),
+            facetNormals,
+            facetCenters,
+            facetCount: mirrorTileCount,
+            facetIndices: new Uint16Array(maxSpots * MIRROR_CANDIDATES_PER_DRAW),
+            sourceIndices: new Uint8Array(maxSpots * MIRROR_CANDIDATES_PER_DRAW),
+            spotFade: new Float32Array(maxSpots * MIRROR_CANDIDATES_PER_DRAW),
+            rayFade: new Float32Array(maxRays * MIRROR_CANDIDATES_PER_DRAW),
+            rotation: BABYLON.Matrix.Identity(),
             trace: { source: -1, strength: 0, dx: 0, dy: 0, dz: 0 },
             hit: { t: 0, px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0 }
         };
-        this.mirrorBallFacetNormals = facets.facetNormals;
-        this.mirrorBallFacetCenters = facets.facetCenters;
-        this.mirrorBallFacetCount = facets.facetCount;
-        for (let i = 0; i < maxSpots; i++) {
-            this.mirrorReflectionBatch.facetIndices[i] = Math.floor(i * facets.facetCount / maxSpots);
+        this.mirrorBallFacetNormals = facetNormals;
+        this.mirrorBallFacetCenters = facetCenters;
+        this.mirrorBallFacetCount = mirrorTileCount;
+        // Keep each sampled tile paired with every pinspot; a source never steals another's path.
+        const sourceCount = this.mirrorBallBeams.length;
+        for (let i = 0; i < this.mirrorReflectionBatch.facetIndices.length; i++) {
+            this.mirrorReflectionBatch.facetIndices[i] = (Math.floor(i / sourceCount) * 137) % mirrorTileCount;
+            this.mirrorReflectionBatch.sourceIndices[i] = i % sourceCount;
         }
         
         // Store references for animation and color updates
@@ -2950,41 +2947,35 @@ class VRClubEffects extends VRClubFixtures {
         buf[o + 12] = ax + dx * length * 0.5; buf[o + 13] = ay + dy * length * 0.5; buf[o + 14] = az + dz * length * 0.5; buf[o + 15] = 1;
     }
 
-    _traceMirrorFacet(px, py, pz, nx, ny, nz, out) {
+    _traceMirrorFacet(px, py, pz, nx, ny, nz, out, sourceIndex = 0) {
         const beams = this.mirrorBallBeams;
         out.source = -1;
         out.strength = 0;
         if (!beams) return false;
-        let best = 0;
-        for (let i = 0; i < beams.length; i++) {
-            const beam = beams[i];
-            if (!beam || !beam.origin || !beam.direction || !(beam.length > 0)) continue;
-            const vx = px - beam.origin.x, vy = py - beam.origin.y, vz = pz - beam.origin.z;
-            const distanceSq = vx * vx + vy * vy + vz * vz;
-            const distance = Math.sqrt(distanceSq) || 1;
-            const ix = vx / distance, iy = vy / distance, iz = vz / distance;
-            const facing = -(ix * nx + iy * ny + iz * nz);
-            if (facing <= 0.015) continue;
+        const beam = beams[sourceIndex];
+        if (!beam || !beam.origin || !beam.direction || !(beam.length > 0)) return false;
+        const vx = px - beam.origin.x, vy = py - beam.origin.y, vz = pz - beam.origin.z;
+        const distanceSq = vx * vx + vy * vy + vz * vz;
+        const distance = Math.sqrt(distanceSq) || 1;
+        const ix = vx / distance, iy = vy / distance, iz = vz / distance;
+        const facing = -(ix * nx + iy * ny + iz * nz);
+        if (facing <= 0.015) return false;
 
-            const along = vx * beam.direction.x + vy * beam.direction.y + vz * beam.direction.z;
-            if (along <= 0 || along > beam.length * 1.12) continue;
-            const radialSq = Math.max(0, distanceSq - along * along);
-            const beamRadius = 0.15 + 0.5 * Math.min(1, along / beam.length);
-            const q = radialSq / (beamRadius * beamRadius);
-            if (q >= 1.2) continue;
-            const edge = Math.max(0, Math.min(1, (1.2 - q) / 0.45));
-            const coverage = edge * edge * (3 - 2 * edge);
-            const strength = coverage * Math.pow(facing, 1.35) / (1 + distanceSq * 0.015);
-            if (strength <= best) continue;
-            best = strength;
-            const dot = ix * nx + iy * ny + iz * nz;
-            out.source = i;
-            out.strength = strength;
-            out.dx = ix - 2 * dot * nx;
-            out.dy = iy - 2 * dot * ny;
-            out.dz = iz - 2 * dot * nz;
-        }
-        if (out.source < 0) return false;
+        const along = vx * beam.direction.x + vy * beam.direction.y + vz * beam.direction.z;
+        if (along <= 0 || along > beam.length * 1.12) return false;
+        const radialSq = Math.max(0, distanceSq - along * along);
+        const beamRadius = 0.15 + 0.5 * Math.min(1, along / beam.length);
+        const q = radialSq / (beamRadius * beamRadius);
+        if (q >= 1.2) return false;
+        const edge = Math.max(0, Math.min(1, (1.2 - q) / 0.45));
+        const coverage = edge * edge * (3 - 2 * edge);
+        const strength = coverage * Math.pow(facing, 1.35) / (1 + distanceSq * 0.015);
+        const dot = ix * nx + iy * ny + iz * nz;
+        out.source = sourceIndex;
+        out.strength = strength;
+        out.dx = ix - 2 * dot * nx;
+        out.dy = iy - 2 * dot * ny;
+        out.dz = iz - 2 * dot * nz;
         const reflectedLength = Math.hypot(out.dx, out.dy, out.dz) || 1;
         out.dx /= reflectedLength;
         out.dy /= reflectedLength;
@@ -2992,7 +2983,7 @@ class VRClubEffects extends VRClubFixtures {
         return true;
     }
 
-    _updateMirrorReflectionBatch() {
+    _updateMirrorReflectionBatch(dt = 1 / 60) {
         const batch = this.mirrorReflectionBatch;
         if (!batch || !this.mirrorBall) return;
         const questBalanced = this.isInVRMode && this.venueId === 'gashouder' && this.graphicsTier === 'balanced';
@@ -3008,23 +2999,45 @@ class VRClubEffects extends VRClubFixtures {
             this.mirrorBallBeams && this.mirrorBallBeams.length);
         let visibleSpots = 0;
         let visibleRays = 0;
+        let sampledRays = rayCount;
         if (useFacets) {
-            const yaw = this.mirrorBallRotation || 0;
-            const cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
+            const candidateCount = Math.min(batch.facetIndices.length, spotCount * MIRROR_CANDIDATES_PER_DRAW);
+            sampledRays = Math.min(candidateCount, rayCount * MIRROR_CANDIDATES_PER_DRAW);
+            if (!batch.spotFade) batch.spotFade = new Float32Array(batch.facetIndices.length);
+            if (!batch.rayFade) batch.rayFade = new Float32Array(sampledRays);
+            // Keep illuminated paths when the budget is full; replacements use only free slots.
+            let selectedSpots = 0, selectedRays = 0;
+            for (let i = 0; i < batch.spotFade.length; i++) {
+                if (i >= candidateCount || (batch.spotFade[i] && selectedSpots >= spotCount)) batch.spotFade[i] = 0;
+                else if (batch.spotFade[i]) selectedSpots++;
+            }
+            for (let i = 0; i < batch.rayFade.length; i++) {
+                if (i >= sampledRays || (batch.rayFade[i] && selectedRays >= rayCount)) batch.rayFade[i] = 0;
+                else if (batch.rayFade[i]) selectedRays++;
+            }
+            const fadeStep = Math.min(1, Math.max(0.001, Number.isFinite(dt) ? dt : 1 / 60) / 0.18);
+            const rotation = this.mirrorBall.rotation;
+            if (!batch.rotation) batch.rotation = BABYLON.Matrix.Identity();
+            BABYLON.Matrix.RotationYawPitchRollToRef(this.mirrorBallRotation || 0,
+                rotation?.x || 0, rotation?.z || 0, batch.rotation);
+            const m = batch.rotation.m;
             const trace = batch.trace;
-            for (let i = 0; i < spotCount; i++) {
+            for (let i = 0; i < candidateCount; i++) {
+                if (i >= sampledRays && !batch.spotFade[i] && selectedSpots >= spotCount) continue;
                 const facet = batch.facetIndices[i];
                 const offset = facet * 3;
-                const nx0 = batch.facetNormals[offset], ny = batch.facetNormals[offset + 1];
+                const nx0 = batch.facetNormals[offset], ny0 = batch.facetNormals[offset + 1];
                 const nz0 = batch.facetNormals[offset + 2];
-                const cx0 = batch.facetCenters[offset], cy = batch.facetCenters[offset + 1];
+                const cx0 = batch.facetCenters[offset], cy0 = batch.facetCenters[offset + 1];
                 const cz0 = batch.facetCenters[offset + 2];
-                const nx = nx0 * cosYaw + nz0 * sinYaw;
-                const nz = -nx0 * sinYaw + nz0 * cosYaw;
-                const px = ox + cx0 * cosYaw + cz0 * sinYaw;
-                const py = oy + cy;
-                const pz = oz - cx0 * sinYaw + cz0 * cosYaw;
-                let valid = this._traceMirrorFacet(px, py, pz, nx, ny, nz, trace);
+                const nx = nx0 * m[0] + ny0 * m[4] + nz0 * m[8];
+                const ny = nx0 * m[1] + ny0 * m[5] + nz0 * m[9];
+                const nz = nx0 * m[2] + ny0 * m[6] + nz0 * m[10];
+                const px = ox + cx0 * m[0] + cy0 * m[4] + cz0 * m[8];
+                const py = oy + cx0 * m[1] + cy0 * m[5] + cz0 * m[9];
+                const pz = oz + cx0 * m[2] + cy0 * m[6] + cz0 * m[10];
+                const sourceIndex = batch.sourceIndices ? batch.sourceIndices[i] : 0;
+                let valid = this._traceMirrorFacet(px, py, pz, nx, ny, nz, trace, sourceIndex);
                 const hit = batch.hit;
                 if (valid) {
                     valid = this._intersectRoomInterior(
@@ -3033,26 +3046,37 @@ class VRClubEffects extends VRClubFixtures {
                     ) && hit.t > 0;
                 }
 
-                let attenuation = 0;
-                if (valid) {
+                const attenuation = valid ? 1 / (1 + (hit.t / 16) ** 2) : 0;
+                if (!valid && batch.spotFade[i]) {
+                    batch.spotFade[i] = 0;
+                    selectedSpots--;
+                }
+                if (valid && (batch.spotFade[i] || selectedSpots < spotCount)) {
+                    if (!batch.spotFade[i]) selectedSpots++;
+                    batch.spotFade[i] = Math.min(1, batch.spotFade[i] + fadeStep);
                     const drawOffset = visibleSpots * 4;
                     const matrixOffset = visibleSpots * 16;
-                    const size = Math.min(0.42, 0.18 + hit.t * 0.012) * spotScale;
+                    const size = Math.min(0.28, 0.12 + hit.t * 0.006) * spotScale;
                     const incidence = Math.abs(trace.dx * hit.nx + trace.dy * hit.ny + trace.dz * hit.nz);
                     const stretch = Math.min(2.5, 1 / Math.max(0.4, incidence));
-                    attenuation = 1 / (1 + (hit.t / 16) ** 2);
                     batch.spotColors[drawOffset] = 1;
                     batch.spotColors[drawOffset + 1] = 1;
                     batch.spotColors[drawOffset + 2] = 1;
                     batch.spotColors[drawOffset + 3] =
-                        Math.min(1, trace.strength * 2.4) * attenuation / stretch;
+                        Math.min(1, trace.strength * 2.4) * attenuation / stretch * batch.spotFade[i];
                     this._writeMirrorSpotMatrix(batch.spotMatrices, matrixOffset, hit,
                         trace.dx, trace.dy, trace.dz, size);
                     visibleSpots++;
                 }
 
-                if (i < rayCount) {
-                    if (valid) {
+                if (i < sampledRays) {
+                    if (!valid && batch.rayFade[i]) {
+                        batch.rayFade[i] = 0;
+                        selectedRays--;
+                    }
+                    if (valid && (batch.rayFade[i] || selectedRays < rayCount)) {
+                        if (!batch.rayFade[i]) selectedRays++;
+                        batch.rayFade[i] = Math.min(1, batch.rayFade[i] + fadeStep);
                         const drawRayOffset = visibleRays * 4;
                         const drawMatrixOffset = visibleRays * 16;
                         const sx = px + nx * 0.008, sy = py + ny * 0.008, sz = pz + nz * 0.008;
@@ -3062,7 +3086,7 @@ class VRClubEffects extends VRClubFixtures {
                         batch.rayColors[drawRayOffset + 1] = 1;
                         batch.rayColors[drawRayOffset + 2] = 1;
                         batch.rayColors[drawRayOffset + 3] =
-                            Math.min(1, trace.strength * 1.5) * attenuation;
+                            Math.min(1, trace.strength * 1.5) * attenuation * batch.rayFade[i];
                         visibleRays++;
                         if (batch.rayOrigins && batch.rayDirections && batch.rayLengths && batch.rayStrengths) {
                             const vectorOffset = i * 3;
@@ -3073,7 +3097,7 @@ class VRClubEffects extends VRClubFixtures {
                             batch.rayDirections[vectorOffset + 1] = trace.dy;
                             batch.rayDirections[vectorOffset + 2] = trace.dz;
                             batch.rayLengths[i] = hit.t;
-                            batch.rayStrengths[i] = trace.strength;
+                            batch.rayStrengths[i] = trace.strength * batch.rayFade[i];
                         }
                     } else {
                         if (batch.rayOrigins && batch.rayDirections && batch.rayLengths && batch.rayStrengths) {
@@ -3097,7 +3121,7 @@ class VRClubEffects extends VRClubFixtures {
                 const dy = Math.cos(phi);
                 const dz = sinPhi * Math.sin(theta);
                 const hit = this._intersectRoomInterior(ox, oy, oz, dx, dy, dz, batch.hit) || batch.hit;
-                this._writeMirrorSpotMatrix(batch.spotMatrices, i * 16, hit, dx, dy, dz, (0.24 + (i % 7) * 0.025) * spotScale);
+                this._writeMirrorSpotMatrix(batch.spotMatrices, i * 16, hit, dx, dy, dz, (0.14 + (i % 7) * 0.012) * spotScale);
                 if (batch.spotColors) batch.spotColors.fill(1, i * 4, i * 4 + 4);
                 if (i < rayCount) {
                     this._writeMirrorRayMatrix(batch.rayMatrices, i * 16, ox, oy, oz, dx, dy, dz, hit.t || 0);
@@ -3117,7 +3141,7 @@ class VRClubEffects extends VRClubFixtures {
                 }
             }
         }
-        batch.rayCount = rayCount;
+        batch.rayCount = sampledRays;
         batch.spots.thinInstanceCount = visibleSpots;
         batch.rays.thinInstanceCount = visibleRays;
         // Zero thin instances otherwise fall back to drawing the source geometry.
@@ -3133,10 +3157,14 @@ class VRClubEffects extends VRClubFixtures {
     _updateMirrorReflectionColors() {
         const batch = this.mirrorReflectionBatch;
         const master = this.masterIntensity == null ? 1 : Math.min(1, Math.max(0, this.masterIntensity));
+        const brightness = Number.isFinite(this.mirrorBallBrightness)
+            ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.mirrorBallBrightness))
+            : 1;
         const spotBoost = this.venueId === 'gashouder' ? 1.55 : 1.2;
-        this.mirrorBallSpotlightColor.scaleToRef(spotBoost * master * (1 + (this.kickPulse || 0) * 0.35), batch.spotMat.emissiveColor);
-        this.mirrorBallSpotlightColor.scaleToRef(master, batch.rayMat.emissiveColor);
-        const haze = this.smokeActive ? Math.min(1, (this.fogIntensity || 0) / 1.5) : 0;
+        this.mirrorBallSpotlightColor.scaleToRef(spotBoost * master * brightness * (1 + (this.kickPulse || 0) * 0.35), batch.spotMat.emissiveColor);
+        this.mirrorBallSpotlightColor.scaleToRef(master * brightness, batch.rayMat.emissiveColor);
+        const smoke = Number.isFinite(this._smokeLevel) ? this._smokeLevel : (this.smokeActive ? 1 : 0);
+        const haze = Math.min(1, smoke);
         // Reflected shafts are the mirror ball's signature; they need to hold their own against the room.
         batch.rayMat.alpha = (this.venueId === 'gashouder' ? 0.22 : 0.14) + 0.26 * haze;
     }

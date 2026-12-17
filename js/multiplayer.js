@@ -108,6 +108,7 @@ class ClubMultiplayer {
         spotlightSpeed: [0, 10], laserSpeed: [0, 10], mirrorBallSpeed: [0, 10],
         laserSheetSpeed: [0.25, 2],         laserSheetBrightness: [0, 3],
         spotBrightness: [0, 2],
+        mirrorBallBrightness: [0, 2],
         laserBrightness: [0, 2],
         ledWallBrightness: [0, 2], fogImmersion: [0, 1],
         gashouderRoofActive: 'b', gashouderRoofBrightness: [0, 2],
@@ -1523,7 +1524,8 @@ class ClubMultiplayer {
                 ...Object.fromEntries(Object.entries(ClubMultiplayer.CANOPY_DEFAULTS).map(([key, value]) => [key, club[key] ?? value])),
                 laserSheetSpeed: club.laserSheetSpeed ?? 1, laserSheetBrightness: club.laserSheetBrightness ?? 1,
                 spotBrightness: club.spotBrightness ?? 1, laserBrightness: club.laserBrightness ?? 1,
-                ledWallBrightness: club.ledWallBrightness ?? 1
+                ledWallBrightness: club.ledWallBrightness ?? 1,
+                mirrorBallBrightness: club.mirrorBallBrightness ?? 1
             };
             this._savedSpotRig = {};
             for (const key of Object.keys(ClubMultiplayer.SPOT_RIG_FIXTURES)) {
@@ -1634,6 +1636,7 @@ class ClubMultiplayer {
         frame.fx.spotBrightness = club.spotBrightness ?? 1;
         frame.fx.laserBrightness = club.laserBrightness ?? 1;
         frame.fx.ledWallBrightness = club.ledWallBrightness ?? 1;
+        frame.fx.mirrorBallBrightness = club.mirrorBallBrightness ?? 1;
         for (const [key, value] of Object.entries(ClubMultiplayer.ROOF_DEFAULTS)) frame.fx[key] = club[key] ?? value;
         frame.fx.laserCanopyColorIndex = club.laserCanopyColorIndex ?? -1;
         frame.fx.laserCanopyPattern = club.laserCanopyPattern ?? -1;
@@ -1763,7 +1766,7 @@ class ClubMultiplayer {
             club._spotMotionPhase = fx.spotMotionPhase;
         }
         for (const key of Object.keys(ClubMultiplayer.MANUAL_FIXTURES)) {
-            if (rigOnly && !Object.hasOwn(ClubMultiplayer.ROOF_DEFAULTS, key) && !['laserCanopyColorIndex', 'laserCanopyPattern'].includes(key) && !(key === 'laserCanopyActive' && fx.laserCanopyActive === false) && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
+            if (rigOnly && !Object.hasOwn(ClubMultiplayer.ROOF_DEFAULTS, key) && !['laserCanopyColorIndex', 'laserCanopyPattern'].includes(key) && !(key === 'laserCanopyActive' && fx.laserCanopyActive === false) && !['vjMaster', 'laserSheetSpeed', 'laserSheetBrightness', 'spotBrightness', 'laserBrightness', 'ledWallBrightness', 'mirrorBallBrightness'].includes(key) && !Object.prototype.hasOwnProperty.call(ClubMultiplayer.SPOT_RIG_FIXTURES, key)) continue;
             if (!Object.prototype.hasOwnProperty.call(fx, key)) continue;
             const spec = ClubMultiplayer.MANUAL_FIXTURES[key];
             let value = fx[key];

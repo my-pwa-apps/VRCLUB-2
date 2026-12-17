@@ -38,6 +38,7 @@ class LightingPresets {
         delete preBrightnessSchema.spotBrightness;
         delete preBrightnessSchema.laserBrightness;
         delete preBrightnessSchema.ledWallBrightness;
+        delete preBrightnessSchema.mirrorBallBrightness;
         const previousSchema = { ...preBrightnessSchema };
         delete previousSchema.fogBurstMode;
         for (const preset of data.slots) {
@@ -82,6 +83,7 @@ class LightingPresets {
                 preset.fx.spotBrightness = 1;
                 preset.fx.laserBrightness = 1;
                 preset.fx.ledWallBrightness = 1;
+                preset.fx.mirrorBallBrightness = 1;
             }
         }
         return data;
