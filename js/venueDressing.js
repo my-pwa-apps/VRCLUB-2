@@ -1487,6 +1487,13 @@ const VenueDressing = {
         };
         if (this._restroomMeshes) this._restroomMeshes.forEach(add);
         if (this._restroomFixtures) this._restroomFixtures.forEach(add);
+        if (this.mirrorBall) add(this.mirrorBall);
+        if (this.mirrorTileBatch?.mesh) add(this.mirrorTileBatch.mesh);
+        if (this.mirrorReflectionBatch) {
+            add(this.mirrorReflectionBatch.spots);
+            add(this.mirrorReflectionBatch.rays);
+        }
+        for (const beam of this.mirrorBallBeams || []) if (beam?.mesh) add(beam.mesh);
         this._sessionExperience?.cups.forEach(add);
         const double = this._mirrorDouble;
         const wardrobe = this._wardrobeMirrorPreview;

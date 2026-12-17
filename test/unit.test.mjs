@@ -9479,6 +9479,37 @@ test('smoke samples reflected mirror-ball rays and respects the ray toggle', () 
     assert.equal(out.lit, 0, 'disabling mirror-ball rays must remove their smoke contribution');
 });
 
+test('mirror-ray smoke sampling covers the pinspots within the existing budget', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
+    const sample = window.VRClubAnimationCore.prototype._sampleAirMirrorRays;
+    for (const [rayCount, isInVRMode, venueId, budget] of [
+        [64, false, 'nocturne', 8], [52, false, 'nocturne', 8],
+        [32, false, 'nocturne', 8], [64, true, 'gashouder', 4], [24, true, 'gashouder', 4]
+    ]) {
+        const visited = [];
+        const lengths = new Proxy(new Float32Array(rayCount), {
+            get(target, key) {
+                if (/^\d+$/.test(String(key))) visited.push(Number(key));
+                return Reflect.get(target, key, target);
+            }
+        });
+        const club = {
+            isInVRMode, venueId, mirrorBallActive: true,
+            mirrorBallBeams: [{}, {}, {}, {}],
+            mirrorBallSpotlightColor: { r: 1, g: 1, b: 1 },
+            mirrorReflectionBatch: {
+                rayCount, rayLengths: lengths, rayStrengths: new Float32Array(rayCount),
+                rayOrigins: new Float32Array(rayCount * 3),
+                rayDirections: new Float32Array(rayCount * 3),
+                sourceIndices: Uint8Array.from({ length: rayCount }, (_, i) => i % 4)
+            }
+        };
+        sample.call(club, { x: 0, y: 0, z: 0 }, 0, null, 1, false, {});
+        assert.ok(visited.length <= budget);
+        assert.deepEqual([...new Set(visited.map(i => i % 4))].sort(), [0, 1, 2, 3]);
+    }
+});
+
 test('small dust catches the LED wall, mirror ball, strobes and laser sheets on desktop', () => {
     const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {} });
     const proto = window.VRClubAnimationCore.prototype;
@@ -10126,8 +10157,10 @@ test('mirror-ball incident beams, housings and reflections follow in-place colou
     club.mirrorBallActive = false;
     tick();
     const offWrites = visibilityWrites;
+    const offRotation = club.mirrorBallRotation;
     tick();
     assert.equal(visibilityWrites, offWrites, 'idle mirror optics repeated their shutdown work');
+    assert.ok(club.mirrorBallRotation < offRotation, 'the unlit ball must keep rotating after shutdown');
     club.masterIntensity = 1;
     club.mirrorBallActive = true;
     tick();
@@ -10364,6 +10397,127 @@ test('mirror reflections trace illuminated facets and reflect only the incident 
     assert.equal(batch.rays.thinInstanceCount, 1);
 });
 
+test('mirror tiles retain separate continuous paths as pinspot strengths cross', () => {
+    const BABYLON = require('../js/vendor/babylon.js');
+    const effects = loadClassic('js/club/06-effects.js', {
+        BABYLON, VRClubFixtures: class {}
+    }).window.VRClubEffects.prototype;
+    const mesh = () => ({ thinInstanceBufferUpdated() {} });
+    const batch = {
+        spots: mesh(), rays: mesh(),
+        spotMat: { emissiveColor: new BABYLON.Color3() },
+        rayMat: { emissiveColor: new BABYLON.Color3() },
+        spotMatrices: new Float32Array(32), spotColors: new Float32Array(8),
+        rayMatrices: new Float32Array(32), rayColors: new Float32Array(8),
+        rayOrigins: new Float32Array(6), rayDirections: new Float32Array(6),
+        rayLengths: new Float32Array(2), rayStrengths: new Float32Array(2),
+        facetNormals: new Float32Array([0, 1, 0]),
+        facetCenters: new Float32Array([0, 0.606, 0]),
+        facetIndices: new Uint16Array([0, 0]), sourceIndices: new Uint8Array([0, 1]),
+        trace: {}, hit: {}
+    };
+    const club = Object.assign(Object.create(effects), {
+        mirrorBall: { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, z: 0 } },
+        mirrorBallRotation: 0,
+        mirrorBallBeams: [],
+        mirrorBallSpotlightColor: new BABYLON.Color3(1, 1, 1),
+        tierSettings: { mirrorSpots: 2, mirrorRays: 2 },
+        mirrorReflectionBatch: batch,
+        _intersectRoomInterior(ox, oy, oz, dx, dy, dz, out) {
+            const t = (4 - oy) / dy;
+            Object.assign(out, { t, px: ox + dx * t, py: 4, pz: oz + dz * t, nx: 0, ny: -1, nz: 0 });
+            return out;
+        }
+    });
+    let previousLeft, previousRight;
+    for (let frame = 0; frame <= 20; frame++) {
+        const progress = frame / 20;
+        club.mirrorBallBeams = [-0.2 - 0.2 * progress, 0.4 - 0.2 * progress].map(x => ({
+            origin: new BABYLON.Vector3(x, 2, 0),
+            direction: new BABYLON.Vector3(-x, -1.394, 0).normalize(),
+            length: 2
+        }));
+        club._updateMirrorReflectionBatch();
+        assert.equal(batch.spots.thinInstanceCount, 2);
+        assert.equal(batch.rays.thinInstanceCount, 2);
+        const left = batch.spotMatrices[12], right = batch.spotMatrices[28];
+        assert.ok(left > 0 && right < 0, 'each source must project on its own side');
+        assert.ok(batch.spotColors[3] > 0 && batch.spotColors[7] > 0);
+        if (previousLeft !== undefined) {
+            assert.ok(Math.abs(left - previousLeft) < 0.05 && Math.abs(right - previousRight) < 0.05,
+                'a strength crossover must not make either reflection jump');
+        }
+        assert.ok(batch.rayDirections[0] > 0 && batch.rayDirections[3] < 0);
+        previousLeft = left;
+        previousRight = right;
+    }
+});
+
+test('mirror reflection capacity keeps existing paths and fades in replacements', () => {
+    const BABYLON = require('../js/vendor/babylon.js');
+    const effects = loadClassic('js/club/06-effects.js', {
+        BABYLON, VRClubFixtures: class {}
+    }).window.VRClubEffects.prototype;
+    const mesh = () => ({ thinInstanceBufferUpdated() {} });
+    const batch = {
+        spots: mesh(), rays: mesh(),
+        spotMat: { emissiveColor: new BABYLON.Color3() },
+        rayMat: { emissiveColor: new BABYLON.Color3() },
+        spotMatrices: new Float32Array(32), spotColors: new Float32Array(8),
+        rayMatrices: new Float32Array(32), rayColors: new Float32Array(8),
+        rayOrigins: new Float32Array(12), rayDirections: new Float32Array(12),
+        rayLengths: new Float32Array(4), rayStrengths: new Float32Array(4),
+        facetNormals: new Float32Array([0, 1, 0]),
+        facetCenters: new Float32Array([0, 0, 0]),
+        facetIndices: new Uint16Array(4), sourceIndices: new Uint8Array([0, 1, 2, 3]),
+        trace: {}, hit: {}
+    };
+    const available = [false, false, true, true];
+    const club = Object.assign(Object.create(effects), {
+        mirrorBall: { position: { x: 0, y: 0, z: 0 }, rotation: {} },
+        mirrorBallBeams: [{}, {}, {}, {}],
+        mirrorBallSpotlightColor: new BABYLON.Color3(1, 1, 1),
+        tierSettings: { mirrorSpots: 2, mirrorRays: 2 },
+        mirrorReflectionBatch: batch,
+        _traceMirrorFacet(x, y, z, nx, ny, nz, out, source) {
+            Object.assign(out, { dx: source, dy: 1, dz: 0, strength: 1 });
+            return available[source];
+        },
+        _intersectRoomInterior(x, y, z, dx, dy, dz, out) {
+            Object.assign(out, { t: 1, px: dx, py: 1, pz: 0, nx: 0, ny: -1, nz: 0 });
+            return out;
+        },
+        _writeMirrorSpotMatrix(buffer, offset, hit) { buffer[offset] = hit.px; },
+        _writeMirrorRayMatrix(buffer, offset, x, y, z, dx) { buffer[offset] = dx; }
+    });
+    club._updateMirrorReflectionBatch(0.2);
+    assert.equal(batch.spots.thinInstanceCount, 2);
+    assert.equal(batch.rays.thinInstanceCount, 2);
+    assert.deepEqual([batch.spotMatrices[0], batch.spotMatrices[16]], [2, 3]);
+    available[0] = true;
+    club._updateMirrorReflectionBatch(0.2);
+    assert.deepEqual([batch.spotMatrices[0], batch.spotMatrices[16]], [2, 3],
+        'a newly illuminated earlier candidate must not evict an existing bright path');
+    available[2] = false;
+    club._updateMirrorReflectionBatch(1 / 60);
+    assert.equal(batch.rayStrengths[2], 0, 'retired rays must not illuminate smoke');
+    club._updateMirrorReflectionBatch(1 / 60);
+    assert.deepEqual([batch.spotMatrices[0], batch.spotMatrices[16]], [0, 3]);
+    assert.ok(batch.spotFade[0] > 0 && batch.spotFade[0] < 0.1);
+    assert.ok(batch.rayStrengths[0] > 0 && batch.rayStrengths[0] < 0.1);
+    assert.equal(batch.spotFade[3], 1, 'a continuing path must not fade when another is replaced');
+    club.tierSettings = { mirrorSpots: 1, mirrorRays: 1 };
+    club._updateMirrorReflectionBatch(0.2);
+    assert.equal(batch.spots.thinInstanceCount, 1);
+    assert.equal(batch.rays.thinInstanceCount, 1);
+    assert.equal(batch.rayCount, 3, 'smoke must not sample candidates outside the new tier');
+    club.tierSettings = { mirrorSpots: 2, mirrorRays: 2 };
+    club._updateMirrorReflectionBatch(1 / 60);
+    assert.equal(batch.spots.thinInstanceCount, 2);
+    assert.ok(batch.rayStrengths[3] > 0 && batch.rayStrengths[3] < 0.1,
+        'a ray re-admitted after a tier change must start fading in again');
+});
+
 test('mirror-ball pinspot housings, lenses, trusses and incident cones align optically with the mirror ball', () => {
     const BABYLON = require('../js/vendor/babylon.js');
     const ROOM_INTERIOR = {
@@ -10417,7 +10571,7 @@ test('mirror-ball pinspot housings, lenses, trusses and incident cones align opt
         'facet brightness must reach the ray mesh through its thin-instance color buffer');
     assert.equal(club.mirrorReflectionBatch.spots.hasVertexAlpha, true);
     assert.equal(club.mirrorReflectionBatch.rays.hasVertexAlpha, true);
-    assert.equal(club.mirrorBallFacetCount, 512);
+    assert.equal(club.mirrorBallFacetCount, club.mirrorTileBatch.count);
     assert.ok(club.mirrorTileBatch, 'mirror ball needs visible tile instances');
     assert.equal(club.mirrorTileBatch.count, 288);
     assert.equal(club.mirrorTileBatch.mesh.thinInstanceCount, 288);
@@ -10433,7 +10587,69 @@ test('mirror-ball pinspot housings, lenses, trusses and incident cones align opt
         const cl = Math.hypot(cx, cy, cz);
         assert.ok(cl > 1e-6 && (cx * nx + cy * ny + cz * nz) / cl > 0.999,
             `mirror tile ${i} has inward or reversed winding`);
+        const f = i * 3;
+        for (let axis = 0; axis < 3; axis++) {
+            assert.equal(club.mirrorBallFacetNormals[f + axis], m[o + 8 + axis]);
+            assert.equal(club.mirrorBallFacetCenters[f + axis], m[o + 12 + axis]);
+        }
     }
+    const batch = club.mirrorReflectionBatch;
+    for (let i = 0; i < batch.facetIndices.length; i += club.mirrorBallBeams.length) {
+        for (let source = 0; source < club.mirrorBallBeams.length; source++) {
+            assert.equal(batch.facetIndices[i + source], batch.facetIndices[i]);
+            assert.equal(batch.sourceIndices[i + source], source);
+        }
+    }
+    for (const [rayCount, budget] of [[64, 8], [52, 8], [32, 8], [64, 4], [24, 4]]) {
+        const stride = Math.ceil(rayCount / budget);
+        const samples = [];
+        for (let base = 0, index = 0; base < rayCount; base += stride, index++) {
+            const i = base + (index - batch.sourceIndices[base] + 4) % 4;
+            if (i < rayCount) samples.push(i);
+        }
+        assert.deepEqual([...new Set(samples.map(i => batch.sourceIndices[i]))].sort(), [0, 1, 2, 3]);
+        const heights = samples.map(i => batch.facetNormals[batch.facetIndices[i] * 3 + 1]);
+        assert.ok(Math.min(...heights) < -0.2 && Math.max(...heights) > 0.2,
+            'smoke samples must cover both halves of the real tile layout');
+    }
+
+    club.tierSettings = { mirrorSpots: 4, mirrorRays: 0 };
+    club.mirrorBallRotation = 0.7;
+    club.mirrorBall.rotation.set(0.13, club.mirrorBallRotation, -0.09);
+    const tile = batch.facetIndices[0] * 16;
+    const matrices = club.mirrorTileBatch.matrices;
+    const world = club.mirrorBall.computeWorldMatrix(true);
+    const expectedCenter = BABYLON.Vector3.TransformCoordinates(
+        new BABYLON.Vector3(matrices[tile + 12], matrices[tile + 13], matrices[tile + 14]), world);
+    const expectedNormal = BABYLON.Vector3.TransformNormal(
+        new BABYLON.Vector3(matrices[tile + 8], matrices[tile + 9], matrices[tile + 10]), world);
+    const traces = [];
+    club._traceMirrorFacet = (x, y, z, nx, ny, nz, trace, source) => {
+        traces.push({ center: new BABYLON.Vector3(x, y, z), normal: new BABYLON.Vector3(nx, ny, nz), source });
+        return false;
+    };
+    club._updateMirrorReflectionBatch();
+    assert.equal(traces.length, 12);
+    for (let i = 0; i < 4; i++) {
+        assert.equal(traces[i].source, i);
+        assert.ok(BABYLON.Vector3.Distance(traces[i].center, expectedCenter) < 1e-6);
+        assert.ok(BABYLON.Vector3.Distance(traces[i].normal, expectedNormal) < 1e-6);
+    }
+    delete club._traceMirrorFacet;
+
+    const incidentBeam = x => {
+        const origin = new BABYLON.Vector3(x, 2, 0);
+        const direction = new BABYLON.Vector3(-x, -1.394, 0).normalize();
+        return { origin, direction, length: 2 };
+    };
+    const actualBeams = club.mirrorBallBeams;
+    club.mirrorBallBeams = [incidentBeam(-0.3), incidentBeam(0.3)];
+    const left = {}, right = {};
+    assert.equal(club._traceMirrorFacet(0, 0.606, 0, 0, 1, 0, left, 0), true);
+    assert.equal(club._traceMirrorFacet(0, 0.606, 0, 0, 1, 0, right, 1), true);
+    assert.ok(left.dx > 0 && right.dx < 0, 'each pinspot must keep its own reflected path');
+    assert.ok(left.strength > 0 && right.strength > 0);
+    club.mirrorBallBeams = actualBeams;
     assert.ok(scene.getMeshByName('mirrorSpotTrussClamps'), 'pinspots must clamp to the front/rear trusses');
     assert.ok(scene.getMeshByName('mirrorSpotRiggingMounts'), 'pinspots must hang from drop pipes and yokes');
     const bezels = scene.getMeshByName('mirrorSpotBezelMerged');
@@ -14528,7 +14744,8 @@ test('the VJ desk: every button fits its panel, nothing overlaps, and every ligh
     const steps = ['changeColor', 'changeLaserColor', 'changeCanopyColor', 'cycleCanopyPattern', 'matchAllColors', 'changeMirrorBallColor',
         'toggleRoof', 'cycleRoofBrightness', 'cycleRoofPattern', 'cycleRoofColor',
         'cycleSpotMode', 'cyclePattern', 'cycleLedPattern', 'cycleStrobePattern', 'cycleFogAmount', 'cycleFogMode',
-        'cycleSheetSpeed', 'cycleSheetBrightness', 'cycleSpotBrightness', 'cycleLaserBrightness', 'cycleLedBrightness', 'toggleReducedShowSmoke'];
+        'cycleSheetSpeed', 'cycleSheetBrightness', 'cycleSpotBrightness', 'cycleLaserBrightness', 'cycleLedBrightness',
+        'cycleMirrorBrightness', 'toggleReducedShowSmoke'];
     for (const b of VJDeskLayout.buttons.lights.filter(item => item.kind === 'light')) {
         assert.ok(VRClubUI.LIGHT_TOGGLES.has(b.control) || steps.includes(b.control), `${b.id} -> ${b.control} is not a light control`);
     }
@@ -14678,7 +14895,7 @@ test('peak controls use the show release or an exclusive manual look and respect
     assert.equal(club.triggerShowPeak(), true);
     assert.ok(calls.includes('vjDrop'));
     assert.equal(club.laserSheetActive, false);
-    assert.equal(club.mirrorBallActive, false);
+    assert.equal(club.mirrorBallActive, true);
     club.guardHostControl = () => false;
     assert.equal(club.triggerShowPeak(), false);
     const before = calls.length;

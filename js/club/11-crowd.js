@@ -463,9 +463,13 @@ class VRClubCrowd extends window.VRClubAvatars {
                 totalW += w;
             }
             if (mirrorOn) {
-                const mdx = e.x - 0;
-                const mdz = e.z - (-12);
-                const mdy = Math.max(2.5, 6.5 - e.y);
+                const mirror = this.mirrorBall?.position;
+                const mx = mirror ? mirror.x : 0;
+                const my = mirror ? mirror.y : 6.5;
+                const mz = mirror ? mirror.z : -12;
+                const mdx = e.x - mx;
+                const mdz = e.z - mz;
+                const mdy = Math.max(2.5, my - e.y);
                 const mw = 0.55 * master / (1 + (mdx * mdx + mdz * mdz) * 0.03);
                 sx += (mdx / mdy) * mw;
                 sz += (mdz / mdy) * mw;

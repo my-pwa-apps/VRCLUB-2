@@ -1027,6 +1027,13 @@ the front and rear trusses via merged `mirrorSpotTrussClamps` and `mirrorSpotRig
 Bases join the rigging batch and all four rims share `mirrorSpotBezelMerged`
 (seven fewer geometry draws than separate bases/rims). The ball's facet emission
 obeys the whole-show master, including zero; do not restore an unscaled emission floor.
+Reflected spots and rays sample the centres and normals of the 288 visible tiles,
+including the ball's tilt, with a stable independent path per sampled tile/pinspot.
+Three candidates per tier slot restore reflection density without raising draw
+budgets. Illuminated paths retain their slots, and replacements fade in rather
+than displacing bright paths. Smoke samples the rendered rays within its existing
+budget. Surface intersections remain analytic approximations; headset appearance
+and the extra tracing cost are unmeasured.
 Gashouder development hosts pre-seed three saved music sources for fresh visitors;
 existing custom lists remain intact.
 
@@ -1762,7 +1769,7 @@ cloth appearance and GPU/CPU cost on a physical Quest are unmeasured.
   moves the cups out to them and skins the mesh 100% to the `Head` joint, so there is no runtime placement to get wrong.
   That makes a DJ SEVEN draws (the six-draw rule is for everyone else; `test/contract.test.mjs` allows 7 for `club-dj-*`).
   A new DJ is a `DJ_LOOKS` entry and an explicitly wired local selection, never an artist lookup.
-- **Environment and surfaces**: the reflection environment is `textures/environment/empty_warehouse_01_256.env` (Poly Haven, CC0; how it is made is in ASSETS.md); do not go back to a bright or coloured sky, it tints every metal surface. Floor, wall and ceiling use a packed `orm.jpg` (R occlusion, G roughness, B metallic): add a new surface set with `node scripts/pack-orm.mjs`. Signs are `createSignage()` (one atlas, one additive mesh), and every character gets a contact shadow from `_refreshContactShadows()`; call `_applyCrowdSize()` after enabling or moving characters.
+- **Environment and surfaces**: the reflection environment is `textures/environment/empty_warehouse_01_256.env` (Poly Haven, CC0; how it is made is in ASSETS.md); do not go back to a bright or coloured sky, it tints every metal surface. Floor, wall and ceiling use a packed `orm.jpg` (R occlusion, G roughness, B metallic): add a new surface set with `node scripts/pack-orm.mjs`. Signs are `createSignage()` (one atlas, one additive mesh); its blended material must not write depth, or Ultra's motion-blur prepass smears the stationary logo (`test/e2e/laser-sheet-desktop.spec.mjs`). Every character gets a contact shadow from `_refreshContactShadows()`; call `_applyCrowdSize()` after enabling or moving characters.
 - **LED wall**: ONE mesh (`ledPanel_wall`), not one per panel. Patterns still write
   `panel.material.emissiveColor` (a plain holder, not a Babylon material), and `_flushLedWall()`
   copies those colours into the wall's 21x10 emissive texture at the end of `updateLEDWallPass`.

@@ -30,6 +30,7 @@ class PresetValidator {
         spotlightSpeed: [0, 10], laserSpeed: [0, 10], mirrorBallSpeed: [0, 10],
         laserSheetSpeed: [0.25, 2],         laserSheetBrightness: [0, 3],
         spotBrightness: [0, 2],
+        mirrorBallBrightness: [0, 2],
         laserBrightness: [0, 2],
         ledWallBrightness: [0, 2], fogImmersion: [0, 1],
         gashouderRoofActive: 'b', gashouderRoofBrightness: [0, 2],
@@ -57,6 +58,7 @@ class PresetValidator {
         for (const key of Object.keys(PresetValidator.ROOF_DEFAULTS)) delete preRoofSchema[key];
         const preBrightnessSchema = { ...preRoofSchema };
         delete preBrightnessSchema.spotBrightness;
+        delete preBrightnessSchema.mirrorBallBrightness;
         delete preBrightnessSchema.laserBrightness;
         delete preBrightnessSchema.ledWallBrightness;
         const previousSchema = { ...preBrightnessSchema };
@@ -101,6 +103,7 @@ class PresetValidator {
             if (previous || preBrightness || preRoof || preCanopy) Object.assign(preset.fx, PresetValidator.CANOPY_DEFAULTS);
             if (previous || preBrightness) {
                 preset.fx.spotBrightness = 1;
+                preset.fx.mirrorBallBrightness = 1;
                 preset.fx.laserBrightness = 1;
                 preset.fx.ledWallBrightness = 1;
             }

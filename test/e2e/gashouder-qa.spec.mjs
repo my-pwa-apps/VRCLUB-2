@@ -51,6 +51,60 @@ test('single-clip dancers wake before either XR eye sees them', async ({ page })
     expect(result.playing).toBe(true);
     await expectHealthyRuntime(page);
 });
+for (const venue of ['nocturne', 'gashouder']) {
+test(`${venue} mirror tiles project illuminated reflections through a full turn`, async ({ page }) => {
+    await page.goto(venue === 'gashouder' ? '/?venue=gashouder&preset=techno' : '/');
+    await page.locator('#enterClubBtn').click();
+    await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+    const result = await page.evaluate(async () => {
+        const club = window.vrClub;
+        await club.modelLoadPromise;
+        club.mirrorBallActive = true;
+        club.masterIntensity = 1;
+        const batch = club.mirrorReflectionBatch;
+        const samples = {};
+        const previousTier = club.graphicsTier;
+        const previousVR = club.isInVRMode;
+        for (const [label, tier, vr] of [
+            ['balanced', 'balanced', false], ['high', 'high', false], ['ultra', 'ultra', false],
+            ['balanced-vr', 'balanced', true]
+        ]) {
+            club.graphicsTier = tier;
+            club.isInVRMode = vr;
+            samples[label] = [];
+            for (let step = 0; step < 72; step++) {
+                club.mirrorBallRotation = step * Math.PI / 36;
+                club.mirrorBall.rotation.set(0.013, club.mirrorBallRotation, -0.02);
+                club._updateMirrorReflectionBatch();
+                samples[label].push({
+                    spots: batch.spots.thinInstanceCount,
+                    rays: batch.rays.thinInstanceCount,
+                    finite: Array.from(batch.spotMatrices.subarray(0, batch.spots.thinInstanceCount * 16))
+                        .every(Number.isFinite)
+                });
+            }
+        }
+        club.graphicsTier = previousTier;
+        club.isInVRMode = previousVR;
+        return { venue: club.venueId, tiles: club.mirrorTileBatch.count, samples };
+    });
+    expect(result.venue).toBe(venue);
+    expect(result.tiles).toBe(288);
+    for (const [tier, samples] of Object.entries(result.samples)) {
+        const average = key => samples.reduce((sum, sample) => sum + sample[key], 0) / samples.length;
+        console.log(`${venue} ${tier}: ${average('spots').toFixed(1)} spots, ${average('rays').toFixed(1)} rays`);
+        const [spots, rays] = tier === 'balanced-vr' && venue === 'gashouder' ? [72, 24] :
+            { balanced: [96, 32], high: [180, 52], ultra: [280, 64], 'balanced-vr': [96, 32] }[tier];
+        expect(average('spots')).toBeGreaterThan(spots * 0.9);
+        expect(average('rays')).toBeGreaterThan(rays * 0.85);
+        for (const sample of samples) {
+            expect(sample.spots).toBeLessThanOrEqual(spots);
+            expect(sample.rays).toBeLessThanOrEqual(rays);
+            expect(sample.finite).toBe(true);
+        }
+    }
+});
+}
 
 test('projector depth shadows follow opaque casters in the fan and smoke', async ({ page }) => {
     await page.goto('/?venue=gashouder');
