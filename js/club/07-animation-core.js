@@ -2353,20 +2353,6 @@ class VRClubAnimationCore extends VRClubEffects {
                 this.mirrorTileBatch.mesh.setEnabled(true);
                 this.mirrorTileBatch.material.emissiveColor.set(0.10, 0.10, 0.12);
             }
-            if (this.mirrorBall) {
-                const speedMultiplier = this.mirrorBallSpeed || 1.0;
-                this.mirrorBallRotation = (this.mirrorBallRotation || 0) - 0.003 * speedMultiplier * dtScale;
-                this._mirrorSuspensionPhase = (this._mirrorSuspensionPhase || 0) + dtScale * 0.012;
-                const phase = this._mirrorSuspensionPhase;
-                this.mirrorBall.rotation.x = Math.sin(phase * 1.37) * 0.018;
-                this.mirrorBall.rotation.y = this.mirrorBallRotation;
-                this.mirrorBall.rotation.z = Math.sin(phase * 0.91 + 1.1) * 0.022;
-            }
-            if (this.mirrorBallCable) {
-                this.mirrorBallCable.rotation.y = 0;
-                this.mirrorBallCable.rotation.x = this.mirrorBall.rotation.x * 0.25;
-                this.mirrorBallCable.rotation.z = this.mirrorBall.rotation.z * 0.25;
-            }
             this._mirrorReflectionReady = false;
             this._mirrorReflectionClock = 0;
             this._mirrorCadenceBlack = false;
@@ -2379,6 +2365,20 @@ class VRClubAnimationCore extends VRClubEffects {
                     if (housing.flareMaterial) housing.flareMaterial.emissiveColor = this.cachedColors.black;
                     if (housing.flare) housing.flare.isVisible = false;
                 });
+            }
+        }
+        if (!this.mirrorBallActive && this.mirrorBall) {
+            const speedMultiplier = this.mirrorBallSpeed || 1.0;
+            this.mirrorBallRotation = (this.mirrorBallRotation || 0) - 0.003 * speedMultiplier * dtScale;
+            this._mirrorSuspensionPhase = (this._mirrorSuspensionPhase || 0) + dtScale * 0.012;
+            const phase = this._mirrorSuspensionPhase;
+            this.mirrorBall.rotation.x = Math.sin(phase * 1.37) * 0.018;
+            this.mirrorBall.rotation.y = this.mirrorBallRotation;
+            this.mirrorBall.rotation.z = Math.sin(phase * 0.91 + 1.1) * 0.022;
+            if (this.mirrorBallCable) {
+                this.mirrorBallCable.rotation.y = 0;
+                this.mirrorBallCable.rotation.x = this.mirrorBall.rotation.x * 0.25;
+                this.mirrorBallCable.rotation.z = this.mirrorBall.rotation.z * 0.25;
             }
         }
     }

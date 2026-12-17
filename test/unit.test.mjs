@@ -8625,8 +8625,10 @@ test('mirror-ball incident beams, housings and reflections follow in-place colou
     club.mirrorBallActive = false;
     tick();
     const offWrites = visibilityWrites;
+    const offRotation = club.mirrorBallRotation;
     tick();
     assert.equal(visibilityWrites, offWrites, 'idle mirror optics repeated their shutdown work');
+    assert.ok(club.mirrorBallRotation < offRotation, 'the unlit ball must keep rotating after shutdown');
     club.masterIntensity = 1;
     club.mirrorBallActive = true;
     tick();
