@@ -81,14 +81,14 @@ test('complete legacy brightness presets migrate only missing trims to neutral w
     for (const key of Object.keys(ClubMultiplayer.CANOPY_DEFAULTS)) delete fx[key];
     for (const key of Object.keys(ClubMultiplayer.ROOF_DEFAULTS)) delete fx[key];
     const original = JSON.stringify(fx);
-    for (const key of ['spotBrightness', 'laserBrightness', 'ledWallBrightness']) delete fx[key];
+    for (const key of ['spotBrightness', 'mirrorBallBrightness', 'laserBrightness', 'ledWallBrightness']) delete fx[key];
     const slots = Array(12).fill(null);
     slots[0] = { name: 'Legacy', fx, colour: { hue: 0.4, hl: false, pal: 'triad', lh: 'match', mbi: 0 } };
     const legacy = JSON.stringify({ version: 1, slots });
     const migrated = LightingPresets.parse(legacy).slots[0].fx;
-    for (const key of ['spotBrightness', 'laserBrightness', 'ledWallBrightness']) assert.equal(migrated[key], 1);
+    for (const key of ['spotBrightness', 'mirrorBallBrightness', 'laserBrightness', 'ledWallBrightness']) assert.equal(migrated[key], 1);
     for (const [key, value] of Object.entries(JSON.parse(original))) {
-        if (!['spotBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key)) assert.equal(migrated[key], value);
+        if (!['spotBrightness', 'mirrorBallBrightness', 'laserBrightness', 'ledWallBrightness'].includes(key)) assert.equal(migrated[key], value);
     }
     const store = storage({ [LightingPresets.KEY]: legacy });
     const presets = new LightingPresets({ showErrorMessage() {} }, store);

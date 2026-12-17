@@ -334,14 +334,25 @@ class VRClubControls extends VRClubAnimationFinish {
             this.mirrorBallSpotlights.forEach(light => { if (light) light.diffuse = colour.clone(); });
         }
         if (this.mirrorBallBeams) {
-            this.mirrorBallBeams.forEach(beam => { beam.material.emissiveColor = colour.clone(); });
+            const master = this.masterIntensity == null ? 1 : Math.max(0, Math.min(1, this.masterIntensity));
+            const brightness = Number.isFinite(this.mirrorBallBrightness)
+                ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.mirrorBallBrightness))
+                : 1;
+            this.mirrorBallBeams.forEach(beam => { beam.material.emissiveColor = colour.scale(master * brightness); });
         }
         if (this.mirrorBallHousings) {
             this.mirrorBallHousings.forEach(housing => {
-                housing.material.emissiveColor.set(0, 0, 0);
-                housing.lensMaterial.emissiveColor = colour.scale(5.0);
-                housing.sourceMaterial.emissiveColor = colour.scale(8.0);
-                housing.flareMaterial.emissiveColor = colour.scale(3.0);
+                if (this.mirrorBallActive) {
+                    housing.material.emissiveColor.set(0, 0, 0);
+                    housing.lensMaterial.emissiveColor = colour.scale(8.0);
+                    housing.sourceMaterial.emissiveColor = colour.scale(16.0);
+                    housing.flareMaterial.emissiveColor = colour.scale(10.0);
+                } else {
+                    housing.material.emissiveColor.set(0, 0, 0);
+                    housing.lensMaterial.emissiveColor = this.cachedColors?.black || housing.lensMaterial.emissiveColor;
+                    housing.sourceMaterial.emissiveColor = this.cachedColors?.black || housing.sourceMaterial.emissiveColor;
+                    housing.flareMaterial.emissiveColor = this.cachedColors?.black || housing.flareMaterial.emissiveColor;
+                }
             });
         }
         if (this.mirrorReflectionBatch) {
@@ -378,32 +389,25 @@ class VRClubControls extends VRClubAnimationFinish {
             return null;
         }
         if (control === 'mirrorBallActive' && this.mirrorBallActive) {
-            this.lasersActive = false;
-            this.laserSheetActive = false;
-            this.laserCanopyActive = false;
-            this.lightsActive = false;
-            return 'Mirror ball takes the room \u2014 lasers, laser sheet and spots off';
+            return null;
         }
         if (control === 'laserSheetActive' && this.laserSheetActive) {
             this.lasersActive = false;
             this.laserCanopyActive = false;
-            this.mirrorBallActive = false;
             this.lightsActive = false;
-            return 'Laser sheet takes the room \u2014 lasers, mirror ball and spots off';
+            return 'Laser sheet takes the room \u2014 lasers and spots off';
         }
         if (control === 'lasersActive' && this.lasersActive) {
-            this.mirrorBallActive = false;
             this.laserSheetActive = false;
             this.laserCanopyActive = false;
             this.lightsActive = true;
-            return 'Ceiling lasers on \u2014 mirror ball and laser sheet off';
+            return 'Ceiling lasers on \u2014 laser sheet off';
         }
         if (control === 'laserCanopyActive' && this.laserCanopyActive) {
             this.lasersActive = false;
             this.laserSheetActive = false;
-            this.mirrorBallActive = false;
             this.smokeActive = true;
-            return 'Stage laser canopy on \u2014 ceiling lasers, laser sheet and mirror ball off';
+            return 'Stage laser canopy on \u2014 ceiling lasers and laser sheet off';
         }
         return null;
     }
@@ -703,7 +707,8 @@ class VRClubControls extends VRClubAnimationFinish {
         cycleSpotBrightness: { property: 'spotBrightness', label: 'SPOT BRIGHTNESS', max: 2 },
         cycleLaserBrightness: { property: 'laserBrightness', label: 'LASER BRIGHTNESS', max: 2 },
         cycleLedBrightness: { property: 'ledWallBrightness', label: 'WALL BRIGHTNESS', max: 2 },
-        cycleSheetBrightness: { property: 'laserSheetBrightness', label: 'SHEET BRIGHTNESS', max: 3 }
+        cycleSheetBrightness: { property: 'laserSheetBrightness', label: 'SHEET BRIGHTNESS', max: 3 },
+        cycleMirrorBrightness: { property: 'mirrorBallBrightness', label: 'MIRROR BRIGHTNESS', max: 2 }
     });
 
     static ROOF_PATTERN_NAMES = Object.freeze(['FOLLOW SHOW', 'ARCHITECTURAL BREATH', 'CONCENTRIC RIPPLE',
@@ -911,6 +916,8 @@ class VRClubControls extends VRClubAnimationFinish {
             spotBrightness: 1,
             laserBrightness: 1,
             ledWallBrightness: 1,
+            mirrorBallBrightness: 1,
+            mirrorBallBrightness: 1,
             gashouderRoofActive: true,
             gashouderRoofBrightness: 1,
             gashouderRoofPattern: -1,

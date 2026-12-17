@@ -269,6 +269,8 @@ class VRClubEnvironment extends VRClubRendering {
         // Alpha just under 1 is what makes Babylon use blending at all.
         glowMat.alpha = 0.999;
         glowMat.alphaMode = BABYLON.Constants.ALPHA_ADD;
+        // The blended sign must not supply invalid velocity to the motion-blur prepass.
+        glowMat.disableDepthWrite = true;
         glowMat.backFaceCulling = false;
         atlas.level = 1.6; // neon should read as a light source in a dark room
         glowMat.freeze();

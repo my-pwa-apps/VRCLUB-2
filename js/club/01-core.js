@@ -162,7 +162,7 @@ class VRClubCore {
                 vrDustEmitRate: 50,
                 vrFogOutputScale: 0.85,
                 vrLedUpdateHz: 72,
-                vrMirrorUpdateHz: 72,
+                vrMirrorUpdateHz: 0,
                 vrPeakEffectFloor: 0.78,
                 hazeCapacity: 1500,
                 fogParticleCapacity: 800,
@@ -198,7 +198,7 @@ class VRClubCore {
                 vrDustEmitRate: 40,
                 vrFogOutputScale: 0.70,
                 vrLedUpdateHz: 60,
-                vrMirrorUpdateHz: 60,
+                vrMirrorUpdateHz: 0,
                 vrPeakEffectFloor: 0.68,
                 hazeCapacity: 1100,
                 fogParticleCapacity: 600,
@@ -234,7 +234,7 @@ class VRClubCore {
                 vrDustEmitRate: 30,
                 vrFogOutputScale: 0.55,
                 vrLedUpdateHz: 45,
-                vrMirrorUpdateHz: 45,
+                vrMirrorUpdateHz: 0,
                 vrPeakEffectFloor: 0.58,
                 hazeCapacity: 800,
                 fogParticleCapacity: 400,
@@ -635,6 +635,7 @@ class VRClubCore {
         this.strobeSync = 'free';
         this.mirrorBallActive = false; // Mirror ball effect (turns off all other lights)
         this.mirrorBallRaysActive = true; // Outgoing mirror-ball rays; reflected spots remain visible when disabled
+        this.mirrorBallBrightness = 1;
         this.laserSheetActive = false; // Laser sheet effect
         this.laserSheetOrigin = 'both'; // truss mount: 'both' (default), 'ceilingLeft' or 'ceilingRight'
         this.laserSheetMotion = 'vertical'; // 'vertical' or 'lateral'

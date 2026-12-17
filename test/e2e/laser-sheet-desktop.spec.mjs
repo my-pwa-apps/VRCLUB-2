@@ -157,6 +157,47 @@ test.describe('Desktop Ultra laser-sheet projector shadows', () => {
         expect(frozenMotionBlurDiff.smearedPixels).toBeLessThan(25);
         expect(failures).toEqual([]);
     });
+
+    test('switching to Ultra keeps the stationary NOCTURNE sign sharp with motion blur', async ({ page }) => {
+        await routeSavedMusic(page, silentWav, false);
+        await page.route('**/payments/**', route => route.fulfill({ json: { configured: false } }));
+        await page.addInitScript(() => {
+            window.NOCTURNE_PAYMENT_API = window.location.origin;
+            localStorage.setItem('vrclub.graphicsTier', 'high');
+            localStorage.setItem('vrclub.safeMode', '1');
+        });
+        await page.goto('/');
+        await page.locator('#enterClubBtn').click();
+        await page.waitForFunction(() => window.vrClub?.ready === true, null, { timeout: 180_000 });
+        await page.evaluate(() => window.vrClub.modelLoadPromise);
+        const state = await page.evaluate(async () => {
+            const c = window.vrClub;
+            c.camera.position.set(0, 2, -9);
+            c.camera.setTarget(new BABYLON.Vector3(0, 5.2, -0.314));
+            c.scene.animationsEnabled = false;
+            c.scene.particlesEnabled = false;
+            c.updateAnimations = () => {};
+            c.setGraphicsTier('ultra', { persist: false });
+            for (let i = 0; i < 8; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+            return { motionBlur: !!c.motionBlur, tier: c.graphicsTier };
+        });
+        expect(state).toEqual({ motionBlur: true, tier: 'ultra' });
+        const withBlur = await page.screenshot();
+        await page.evaluate(async () => {
+            window.vrClub.camera.detachPostProcess(window.vrClub.motionBlur);
+            for (let i = 0; i < 4; i++) await new Promise(resolve => requestAnimationFrame(resolve));
+        });
+        const withoutBlur = await page.screenshot();
+        const crop = { left: 440, top: 270, width: 400, height: 150 };
+        const a = await sharp(withBlur).extract(crop).removeAlpha().raw().toBuffer();
+        const b = await sharp(withoutBlur).extract(crop).removeAlpha().raw().toBuffer();
+        let changed = 0;
+        for (let i = 0; i < a.length; i += 3) {
+            if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]),
+                Math.abs(a[i + 2] - b[i + 2])) > 12) changed++;
+        }
+        expect(changed, 'motion blur must not smear the stationary sign').toBeLessThan(400);
+    });
 });
 
 test.describe('XR laser-sheet projector shadow targets', () => {

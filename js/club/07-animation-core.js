@@ -1492,7 +1492,13 @@ class VRClubAnimationCore extends VRClubEffects {
         if (gashouderVR && isDust) return;
         const count = Math.min(gashouderVR ? 4 : 8, batch.rayCount);
         const stride = Math.max(1, Math.ceil(batch.rayCount / count));
-        for (let i = 0; i < batch.rayCount; i += stride) {
+        const sourceCount = this.mirrorBallBeams?.length || 0;
+        for (let base = 0, sample = 0; base < batch.rayCount; base += stride, sample++) {
+            let i = base;
+            if (batch.sourceIndices && sourceCount > 1 && stride >= sourceCount) {
+                i += (sample - batch.sourceIndices[base] + sourceCount) % sourceCount;
+            }
+            if (i >= batch.rayCount) continue;
             const length = batch.rayLengths[i];
             const strength = batch.rayStrengths[i];
             if (!(length > 0) || !(strength > 0)) continue;
@@ -2185,16 +2191,21 @@ class VRClubAnimationCore extends VRClubEffects {
     _refreshMirrorBallColorCache() {
         const source = this.mirrorBallSpotlightColor;
         const cache = this.mirrorBallCachedColors;
+        const brightness = Number.isFinite(this.mirrorBallBrightness)
+            ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.mirrorBallBrightness))
+            : 1;
         if (!source || !cache || (this.mirrorBallCachedColorSource === source &&
-            this._mirrorCachedR === source.r && this._mirrorCachedG === source.g && this._mirrorCachedB === source.b)) return;
+            this._mirrorCachedR === source.r && this._mirrorCachedG === source.g && this._mirrorCachedB === source.b &&
+            this._mirrorCachedBrightness === brightness)) return;
         cache.housingGlow.set(0, 0, 0);
-        source.scaleToRef(8, cache.lensBright);
-        source.scaleToRef(16, cache.sourceVeryBright);
-        cache.flareMedium.set(3 + source.r * 10, 3 + source.g * 10, 3 + source.b * 10);
+        source.scaleToRef(8 * brightness, cache.lensBright);
+        source.scaleToRef(16 * brightness, cache.sourceVeryBright);
+        cache.flareMedium.set((3 + source.r * 10) * brightness, (3 + source.g * 10) * brightness, (3 + source.b * 10) * brightness);
         this.mirrorBallCachedColorSource = source;
         this._mirrorCachedR = source.r;
         this._mirrorCachedG = source.g;
         this._mirrorCachedB = source.b;
+        this._mirrorCachedBrightness = brightness;
     }
 
     /** Mirror ball: rotation, fixture glow, outgoing rays and reflection spots. */
@@ -2229,6 +2240,11 @@ class VRClubAnimationCore extends VRClubEffects {
                 this._mirrorAppliedR !== color?.r || this._mirrorAppliedG !== color?.g || this._mirrorAppliedB !== color?.b;
             const master = Math.max(0, Math.min(1, this.masterIntensity ?? 1));
             const beamLevelChanged = this._mirrorAppliedBeamMaster !== master;
+            const mirrorBrightness = Number.isFinite(this.mirrorBallBrightness)
+                ? Math.min(this.photosensitiveSafeMode ? 1 : 2, Math.max(0, this.mirrorBallBrightness))
+                : 1;
+            const brightnessChanged = this._mirrorAppliedBrightness !== mirrorBrightness;
+            this._mirrorAppliedBrightness = mirrorBrightness;
             if (colorChanged) {
                 this._mirrorAppliedColorSource = color;
                 this._mirrorAppliedR = color.r;
@@ -2240,9 +2256,9 @@ class VRClubAnimationCore extends VRClubEffects {
                     }
                 }
             }
-            if ((colorChanged || beamLevelChanged) && this.mirrorBallBeams) {
+            if ((colorChanged || beamLevelChanged || brightnessChanged) && this.mirrorBallBeams) {
                 for (const beam of this.mirrorBallBeams) {
-                    color.scaleToRef(master, beam.material.emissiveColor);
+                    color.scaleToRef(master * mirrorBrightness, beam.material.emissiveColor);
                 }
             }
             this._mirrorAppliedBeamMaster = master;
@@ -2262,16 +2278,36 @@ class VRClubAnimationCore extends VRClubEffects {
             // Apply speed multiplier for VJ control
             if (this.mirrorBall) {
                 const speedMultiplier = this.mirrorBallSpeed || 1.0;
-                this.mirrorBallRotation -= 0.003 * speedMultiplier * dtScale * (1 + (this.kickPulse || 0) * 1.2); // the ball lurches on the kick
+                this.mirrorBallRotation -= 0.003 * speedMultiplier * dtScale;
+                this._mirrorSuspensionPhase = (this._mirrorSuspensionPhase || 0) + dtScale * 0.012;
+                const phase = this._mirrorSuspensionPhase;
+                const wobbleX = Math.sin(phase * 1.37) * 0.018;
+                const wobbleZ = Math.sin(phase * 0.91 + 1.1) * 0.022;
+                this.mirrorBall.rotation.x = wobbleX;
                 this.mirrorBall.rotation.y = this.mirrorBallRotation;
+                this.mirrorBall.rotation.z = wobbleZ;
+                if (this.mirrorBallCable) {
+                    this.mirrorBallCable.rotation.x = wobbleX * 0.25;
+                    this.mirrorBallCable.rotation.y = 0;
+                    this.mirrorBallCable.rotation.z = wobbleZ * 0.25;
+                }
                 const ballMat = this.mirrorBall.material;
                 if (ballMat && ballMat.emissiveColor && color) {
                     const master = this.masterIntensity ?? 1;
-                    const m = master * (0.28 + (this.kickPulse || 0) * 0.14);
+                    const m = master * mirrorBrightness * (0.28 + (this.kickPulse || 0) * 0.14);
                     ballMat.emissiveColor.set(
                         0.08 * master + color.r * m,
                         0.08 * master + color.g * m,
                         0.10 * master + color.b * m
+                    );
+                }
+                if (this.mirrorTileBatch) {
+                    const master = this.masterIntensity ?? 1;
+                    this.mirrorTileBatch.mesh.setEnabled(true);
+                    this.mirrorTileBatch.material.emissiveColor.set(
+                        0.10 * master + color.r * master * mirrorBrightness * 0.22,
+                        0.10 * master + color.g * master * mirrorBrightness * 0.22,
+                        0.12 * master + color.b * master * mirrorBrightness * 0.22
                     );
                 }
             }
@@ -2285,9 +2321,10 @@ class VRClubAnimationCore extends VRClubEffects {
                 this._mirrorCadenceBlack = black;
                 this._mirrorReflectionClock = (this._mirrorReflectionClock || 0) + (ctx.dt || ctx.dtScale / 60 || 1 / 60);
                 if (blackChanged || !this._mirrorReflectionReady || hz <= 0 || this._mirrorReflectionClock >= 1 / hz) {
+                    const reflectionDt = this._mirrorReflectionClock;
                     if (hz > 0) this._mirrorReflectionClock %= 1 / hz;
                     else this._mirrorReflectionClock = 0;
-                    this._updateMirrorReflectionBatch();
+                    this._updateMirrorReflectionBatch(reflectionDt);
                     this._mirrorReflectionReady = true;
                 } else if (colorChanged) {
                     this._updateMirrorReflectionColors();
@@ -2312,6 +2349,10 @@ class VRClubAnimationCore extends VRClubEffects {
                 this.mirrorReflectionBatch.spots.setEnabled(false);
                 this.mirrorReflectionBatch.rays.setEnabled(false);
             }
+            if (this.mirrorTileBatch) {
+                this.mirrorTileBatch.mesh.setEnabled(true);
+                this.mirrorTileBatch.material.emissiveColor.set(0.10, 0.10, 0.12);
+            }
             this._mirrorReflectionReady = false;
             this._mirrorReflectionClock = 0;
             this._mirrorCadenceBlack = false;
@@ -2324,6 +2365,20 @@ class VRClubAnimationCore extends VRClubEffects {
                     if (housing.flareMaterial) housing.flareMaterial.emissiveColor = this.cachedColors.black;
                     if (housing.flare) housing.flare.isVisible = false;
                 });
+            }
+        }
+        if (!this.mirrorBallActive && this.mirrorBall) {
+            const speedMultiplier = this.mirrorBallSpeed || 1.0;
+            this.mirrorBallRotation = (this.mirrorBallRotation || 0) - 0.003 * speedMultiplier * dtScale;
+            this._mirrorSuspensionPhase = (this._mirrorSuspensionPhase || 0) + dtScale * 0.012;
+            const phase = this._mirrorSuspensionPhase;
+            this.mirrorBall.rotation.x = Math.sin(phase * 1.37) * 0.018;
+            this.mirrorBall.rotation.y = this.mirrorBallRotation;
+            this.mirrorBall.rotation.z = Math.sin(phase * 0.91 + 1.1) * 0.022;
+            if (this.mirrorBallCable) {
+                this.mirrorBallCable.rotation.y = 0;
+                this.mirrorBallCable.rotation.x = this.mirrorBall.rotation.x * 0.25;
+                this.mirrorBallCable.rotation.z = this.mirrorBall.rotation.z * 0.25;
             }
         }
     }
