@@ -1041,10 +1041,11 @@ class VRClubAvatars extends window.VRClubAudio {
             return {
                 cx: (box.minimumWorld.x + box.maximumWorld.x) / 2,
                 near: box.minimumWorld.z, far: box.maximumWorld.z,
-                top: box.maximumWorld.y, halfWidth: (box.maximumWorld.x - box.minimumWorld.x) / 2
+                top: box.maximumWorld.y, halfWidth: (box.maximumWorld.x - box.minimumWorld.x) / 2,
+                groundY: 0.5
             };
         }
-        return { cx: 0, near: -18.89, far: -18.35, top: 1.54, halfWidth: 0.51 };
+        return { cx: 0, near: -18.89, far: -18.35, top: 1.54, halfWidth: 0.51, groundY: 0.5 };
     }
 
     /** @returns {{dispose: function}|null} the DJ, or null when the rig cannot drive this file */

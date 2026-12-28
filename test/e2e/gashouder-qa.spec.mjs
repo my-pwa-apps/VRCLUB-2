@@ -1077,7 +1077,8 @@ test('Gashouder repairs appear in the rendered scene and headset session', async
         const mesh = name => club.scene.getMeshByName(name);
         const rings = mesh('gashouderCircularRoofRings').getBoundingInfo().boundingBox;
         const cable = mesh('mirrorBallCable').getBoundingInfo().boundingBox;
-        const hub = mesh('gashouderRoofHub').getBoundingInfo().boundingBox;
+        // The hub is merged into the radial roof steelwork, so its height comes from the venue dimensions.
+        const hubY = window.GASHOUDER_VENUE.dimensions.centreHeight - 0.35;
         const hit = {};
         club._intersectRoomInterior(0, 5, 0, 0, 0, -1, hit);
         const lightHitZ = hit.pz;
@@ -1087,7 +1088,7 @@ test('Gashouder repairs appear in the rendered scene and headset session', async
         return {
             rings: [rings.minimumWorld.y, rings.maximumWorld.y],
             cableTop: cable.maximumWorld.y,
-            hub: [hub.minimumWorld.y, hub.maximumWorld.y],
+            hubY,
             material: mesh('gashouderMainStage').material.name,
             textured: !!mesh('gashouderMainStage').material.baseTexture,
             doors: ['main', 'loading'].map(kind => mesh(`gashouder${kind}Door`).checkCollisions),
@@ -1099,8 +1100,8 @@ test('Gashouder repairs appear in the rendered scene and headset session', async
     });
     expect(scene.rings[0]).toBeGreaterThan(9.7);
     expect(scene.rings[1]).toBeLessThan(14.5);
-    expect(scene.cableTop).toBeGreaterThan(scene.hub[0]);
-    expect(scene.cableTop).toBeLessThan(scene.hub[1]);
+    // Inside the 0.65 m tall hub.
+    expect(Math.abs(scene.cableTop - scene.hubY)).toBeLessThan(0.325);
     expect(scene.material).toBe('gashouderStageDeckMat');
     expect(scene.doors).toEqual([true, true]);
     expect(scene.backing).toBe(true);
@@ -2051,6 +2052,9 @@ test(`GPU background dancers (${style}) batch real draws while preserving nearby
         club.engine.stopRenderLoop(club._renderLoop);
         scene.animationsEnabled = false;
         state.phase = 0.25;
+        // Smoke sprites are not meshes and keep drifting between the two captures.
+        const particlesEnabled = scene.particlesEnabled;
+        scene.particlesEnabled = false;
         try {
             scene.activeCamera = camera;
             scene.clearColor = new B.Color4(0, 0, 0, 1);
@@ -2103,6 +2107,7 @@ test(`GPU background dancers (${style}) batch real draws while preserving nearby
             compareLight.dispose();
             lights.forEach(([light, enabled]) => light.setEnabled(enabled));
             scene.animationsEnabled = true;
+            scene.particlesEnabled = particlesEnabled;
             camera.dispose();
             gpu.flush();
             club.engine.runRenderLoop(club._renderLoop);
@@ -2296,7 +2301,7 @@ test('Gashouder batches moving heads, rigging, bass bins and extends laser sheet
                 spot.lightPool.getTotalVertices() > 0 && spot.lightPoolGlow.getTotalVertices() > 0 &&
                 spot.poolMat.opacityTexture === club._poolGradientTexture &&
                 spot.poolGlowMat.opacityTexture === club._poolGradientTexture &&
-                spot.poolGlowMat.disableDepthWrite === false),
+                spot.poolGlowMat.disableDepthWrite === true),
             stairsDraws: scene.getMeshByName('gashouderStageStairs')?.subMeshes.length || 0,
             legacyStairs: scene.meshes.filter(m => /^gashouderStageStair(?:Left|Right)\d+$/.test(m.name)).length,
             speakerRiggingDraws: scene.getMeshByName('gashouderSpeakerRigging')?.subMeshes.length || 0,

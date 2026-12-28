@@ -77,7 +77,18 @@ const pinShow = page => page.evaluate(() => {
         group.pause();
     }
     for (const system of club.scene.particleSystems) system.updateSpeed = 0;
+    // The LED wall animates on the clock, so each mode caught a different frame (one mode against itself scored
+    // as low as 0.67). Hold one lit frame in both: it is also a real emitter for the peak-white comparison.
+    club.updateLEDWallPass = () => {};
+    for (const panel of club.ledPanels) {
+        const level = (panel.row + panel.col) % 2 ? 0.6 : 0;
+        panel.material.emissiveColor = new BABYLON.Color3(level, level * 0.6, level * 0.2);
+    }
+    club._flushLedWall();
 });
+
+const enabledPoolHalos = page => page.evaluate(() =>
+    window.vrClub.spotlights.filter(spot => spot.lightPoolGlow.isEnabled()).length);
 
 const sampleImages = async (page, count = 3) => {
     const images = [];
@@ -127,6 +138,7 @@ test('VR keeps the desktop rendering features and image structure at the same gr
     await pinShow(page);
     await renderFrames(page, 20);
     const desktopState = await snapshotRenderState(page);
+    const desktopHalos = await enabledPoolHalos(page);
     await showOwnBody(page, false);
     const desktopImages = await sampleImages(page);
     await showOwnBody(page, true);
@@ -135,6 +147,7 @@ test('VR keeps the desktop rendering features and image structure at the same gr
     await pinShow(page);
     await renderFrames(page, 20);
     const vrState = await snapshotRenderState(page);
+    const vrHalos = await enabledPoolHalos(page);
     await showOwnBody(page, false);
     const vrImages = await sampleImages(page);
     await showOwnBody(page, true);
@@ -164,8 +177,11 @@ test('VR keeps the desktop rendering features and image structure at the same gr
             'maxAnisotropy', 'transparentModelMeshes']) {
             expect(vrState.content[key], `content.${key}`).toBe(desktopState.content[key]);
         }
-        expect(vrState.content.enabledMeshes - desktopState.content.enabledMeshes).toBeGreaterThanOrEqual(0);
-        expect(vrState.content.enabledMeshes - desktopState.content.enabledMeshes).toBeLessThanOrEqual(10);
+        // Balanced VR deliberately switches off the soft halo around each spotlight's floor pool; nothing else goes.
+        expect(vrHalos).toBe(0);
+        const addedMeshes = vrState.content.enabledMeshes - desktopState.content.enabledMeshes + desktopHalos;
+        expect(addedMeshes).toBeGreaterThanOrEqual(0);
+        expect(addedMeshes).toBeLessThanOrEqual(10);
         expect(vrState.content.enabledVertices / desktopState.content.enabledVertices).toBeLessThan(1.05);
         // Never more lights than the device budget allows.
         expect(vrState.lighting.materialsOverBudget).toBe(desktopState.lighting.materialsOverBudget);
@@ -175,7 +191,8 @@ test('VR keeps the desktop rendering features and image structure at the same gr
     await test.step('the effects a headset cannot afford are really off', async () => {
         expect(vrState.screenSpace).toMatchObject({ ssaoAttached: false, ssrActive: false, motionBlur: false });
         expect(vrState.lighting.shadowCasters).toBe(0);
-        expect(vrState.environment.probeRefreshRate).toBe(0);
+        // The floor reflection probe only feeds SSR, so this tier creates none.
+        expect(vrState.environment.probeRefreshRate).toBeNull();
         // Balanced keeps FXAA but does not multisample the stereo post-process target.
         // Higher tiers use 2x MSAA, clamped to what the GPU supports.
         const { configuredMsaa, maxMsaa } = await page.evaluate(() => ({

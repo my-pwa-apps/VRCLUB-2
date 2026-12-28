@@ -38,6 +38,48 @@ test('Gashouder deployment hosts select the venue while explicit choices and NOC
     }
 });
 
+test('the Gashouder demo announces its track when audio resumes after playback has already started', async () => {
+    const source = readFileSync(new URL('../js/ui-init.js', import.meta.url), 'utf8');
+    const block = (from, to) => source.slice(source.indexOf(from), source.indexOf(to));
+    for (const resume of ['statechange', 'pointerdown']) {
+        const status = { textContent: '' }, gestures = new Map(), audioListeners = new Map();
+        let plays = 0;
+        const club = {
+            _ensureAudioContext() {},
+            audioContext: {
+                state: 'suspended',
+                addEventListener: (type, fn) => audioListeners.set(type, fn),
+                removeEventListener: type => audioListeners.delete(type)
+            }
+        };
+        const context = vm.createContext({
+            window: {}, uiTeardowns: [], uiLog: console,
+            document: {
+                getElementById: id => id === 'audioNowPlaying' ? status : null,
+                addEventListener: (type, fn) => gestures.set(type, fn),
+                removeEventListener: type => gestures.delete(type)
+            },
+            ensureMusicLibrary: () => ({ playResidentDemo: async () => {
+                plays++;
+                Object.assign(club, { _audioStreamUrl: 'https://audio.example/set.mp3', _audioKind: 'stream',
+                    audioElement: { paused: false }, nowPlayingLabel: 'Resident fixture' });
+                return true;
+            } })
+        });
+        vm.runInContext(`let entryNowPlaying = '';\n${block('function announceNowPlaying(', '/** Starts the guest')}` +
+            block('function startGashouderDemoMusic(', '// Enter Club Button'), context);
+        context.startGashouderDemoMusic(club);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(status.textContent, 'Click or press a key to enable sound.');
+
+        club.audioContext.state = 'running';
+        (resume === 'statechange' ? audioListeners : gestures).get(resume)();
+        assert.equal(status.textContent, '\u25B6 Resident fixture', resume);
+        assert.equal(plays, 1, 'audible music is never restarted');
+        assert.equal(gestures.size + audioListeners.size, 0, 'retry listeners are removed');
+    }
+});
+
 test('Gashouder demo entry is explicit and never takes over room, event or immersive links', () => {
     const window = {};
     vm.runInNewContext(readFileSync(new URL('../js/club/01-core.js', import.meta.url), 'utf8'),

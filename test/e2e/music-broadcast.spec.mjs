@@ -17,7 +17,7 @@ async function prepare(page, id, hostId, peerIds = null) {
         window.BABYLON = { Vector3: class { constructor(x = 0, y = 0, z = 0) { Object.assign(this, { x, y, z }); } } };
         window.CLUB_POSITIONS = { paSpeakers: { left: { x: -6, y: 7.1, z: -16 }, right: { x: 6, y: 7.1, z: -16 } } };
     });
-    for (const file of ['js\\audioUtils.js', 'js\\networkClient.js', 'js\\multiplayer.js',
+    for (const file of [...['audioUtils.js', 'networkClient.js', 'multiplayer.js'].map(name => join('js', name)),
         ...[...UI_LAYERS, ...AUDIO_CROWD_LAYERS].map(name => join('js', 'club', name))]) {
         await page.addScriptTag({ path: join(ROOT, file) });
     }
@@ -32,6 +32,7 @@ async function prepare(page, id, hostId, peerIds = null) {
         const mp = club.multiplayer = new window.ClubMultiplayer(club, { storage: null });
         const client = mp.client = club.networkManager = new window.NetworkClient();
         client.status = 'connected';
+        client.room = 'private-000001'; // Selected recipients exist only in private rooms.
         client.selfId = id;
         client.hostId = hostId;
         const otherId = id === hostId ? 'guest' : hostId;
@@ -39,7 +40,7 @@ async function prepare(page, id, hostId, peerIds = null) {
             client.peers.set(peerId, { name: peerId, pid: 'b'.repeat(16), pc: null });
         }
         club.voiceStreams = 0;
-        mp.manager = { setHost() {}, removePeer() {}, attachVoice() { club.voiceStreams++; } };
+        mp.manager = { setHost() {}, removePeer() {}, setAvatar() {}, setAppearance() {}, attachVoice() { club.voiceStreams++; } };
         mp._wire(client);
         mp._syncRole();
         client._send = message => window.forwardSignal(message).catch(error => club.errors.push(error.message));

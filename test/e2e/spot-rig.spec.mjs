@@ -354,7 +354,8 @@ test('spot rig: the in-headset page edits a real row and renders its lights dark
         show._advanceCue();
         club._showVRQuickMenuPage('show');
         const count = club._vrQuickMenuButtons.filter(button => button.mesh.isEnabled()).length;
-        club._activateVRQuickMenuButton(club._vrQuickMenuButtons.find(button => button.action === 'holdLook'));
+        // The headset page offers no hold button; this is the action the desktop panel's button calls.
+        club.toggleShowLookHold();
         const held = show.isHeld(), cue = show._cue.look;
         for (let bar = 0; bar < 40; bar++) {
             show._barCounter++;
@@ -362,12 +363,12 @@ test('spot rig: the in-headset page edits a real row and renders its lights dark
         }
         const kept = show._cue.look === cue;
         const value = club._vrQuickMenuButtonValue({ action: 'holdLook' }, true);
-        club._activateVRQuickMenuButton(club._vrQuickMenuButtons.find(button => button.action === 'holdLook'));
+        club.toggleShowLookHold();
         const released = !show.isHeld();
         club.toggleVRQuickMenu(false);
         return { count, held, kept, value, released, manual: club.vjManualMode };
     });
-    expect(hold).toEqual({ count: 12, held: true, kept: true, value: 'HELD: PRESS TO RELEASE', released: true, manual: false });
+    expect(hold).toEqual({ count: 10, held: true, kept: true, value: 'HELD: PRESS TO RELEASE', released: true, manual: false });
     await exitVR(page);
     await expectHealthyRuntime(page);
 });
@@ -416,7 +417,7 @@ test('row choreography: the automatic running order renders delayed pairs, a whi
         const waveCue = show._cue.look;
         const wave = drawAt(0), waveLater = drawAt(4);
         club.scene.render();
-        bars(16);
+        bars(16 + 12); // rowWave, then canopySilk
         const columnCue = show._cue.look;
         const columnFill = [0, 4, 8, 12].map(beat => drawAt(beat));
         club.scene.render();
@@ -431,7 +432,7 @@ test('row choreography: the automatic running order renders delayed pairs, a whi
         const buildCue = show._cue.look;
         const fill = [0, 4, 8, 12].map(beat => drawAt(beat));
         club.scene.render();
-        bars(16);
+        bars(16 + 8); // rowBuild, then canopyLotus
         const sweepCue = show._cue.look;
         const columnSweep = [0, 4, 8, 12].map(beat => drawAt(beat));
         club.scene.render();

@@ -318,7 +318,7 @@
                 ? challenge
                     ? `Step 3 of 3: check ${recoveryEmail.trim()} for your email code. Enter it below, then press Verify email. Check spam if you cannot find it.`
                     : 'Step 2 of 3: enter your email, then press Send verification code. This email will let you recover your access later.'
-                : 'Use the email from your purchase to link paid access. To activate an invitation, choose Use invitation code above. Recovery emails do not guarantee access.'));
+                : 'Use the email from your purchase to link paid access. To activate an invitation, choose Use an invitation above. Recovery emails do not guarantee access.'));
             const email = input('Email for access recovery', 'email');
             email.autocomplete = 'email';
             email.required = true;

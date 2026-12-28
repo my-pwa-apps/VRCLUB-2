@@ -40,7 +40,7 @@ test('verified invitation access registers a device, prepares VR, and exits on l
     await enterClub(page);
     await page.getByRole('button', { name: 'Access', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Redeem invitation — no payment' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Use invitation code', exact: true }).click();
+    await page.getByRole('button', { name: 'Use an invitation', exact: true }).click();
     let keypad = page.getByRole('group', { name: 'One-use VR invitation code keypad', exact: true });
     await expect(keypad.getByRole('button')).toHaveCount(12);
     await expect(page.getByRole('textbox', { name: 'One-use VR invitation code' })).toHaveAttribute('readonly', '');

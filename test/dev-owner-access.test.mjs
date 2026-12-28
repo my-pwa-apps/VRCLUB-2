@@ -4,7 +4,6 @@ import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { devRoomAccess, DEV_OWNER_COOKIE, DEV_OWNER_SIGN_IN } from '../worker/src/devRoomAccess.js';
 import development from '../worker/src/dev-index.js';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
 
 const env = {
     DEV_ROOM_ENABLED: '1', MEDIA_TRANSPORT: 'sfu', DEV_ROOM_OWNERS: 'owner@example.com',

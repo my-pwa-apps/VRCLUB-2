@@ -513,7 +513,7 @@ with Wrangler and are never included in the Pages build. See
 release steps.
 
 Invitation codes are entered once in the VR access dialog, with no payment required.
-Choose **Use invitation code**: enter the new eight-digit numeric code with the
+Choose **Use an invitation**: enter the new eight-digit numeric code with the
 on-screen keypad, then verify your email using the email code and its numeric keypad.
 Verification automatically activates the staged invitation and registers the browser
 if a device slot is free. Older letter-and-number codes have a separate entry option.

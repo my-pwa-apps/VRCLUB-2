@@ -34,6 +34,8 @@ test('the crowd dances varied moves locked to the beat, and keeps swaying when t
         const { CrowdDance, VRClubAudioCrowd } = window;
         club.engine.stopRenderLoop();
         scene.useConstantAnimationDeltaTime = true;
+        // A suspended-motion show cue deliberately holds each dancer's current move; which cue plays depends on timing.
+        club.showDirector.suspendedMotion = () => 0;
         let clock = 0;
         const bpm = 124, beatAt = ms => ms / 1000 * bpm / 60;
         const quiet = ms => ms > 30000 && ms < 40000;
@@ -41,6 +43,8 @@ test('the crowd dances varied moves locked to the beat, and keeps swaying when t
         club._crowdMusic = audio => {
             const music = original(audio);
             music.beatPresent = !quiet(clock); music.bpm = bpm; music.beat = beatAt(clock); music.energy = 0.65;
+            // The entry music really plays: without this its hats can keep a pulse through the scripted silence.
+            music.rhythm = false;
             music.time = clock / 1000;
             return music;
         };
@@ -89,6 +93,7 @@ test('the crowd dances varied moves locked to the beat, and keeps swaying when t
         }
         scene.useConstantAnimationDeltaTime = false;
         club._crowdMusic = original;
+        delete club.showDirector.suspendedMotion;
         club.engine.runRenderLoop(() => scene.render());
         return {
             worst: stats.worst, mean: stats.sum / stats.n, samples: stats.n, dancers: dancers().length,

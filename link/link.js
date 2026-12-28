@@ -115,7 +115,7 @@
         const { wrapper, input } = field('Your email', 'email', { autocomplete: 'email', placeholder: 'you@example.com' });
         show('Verify your email',
             el('p', MUSIC_MODE
-                ? 'Use the SAME email your headset is linked to: your music list belongs to that account. The headset shows it, partly hidden, under Music, Sources, ADD FROM PHONE, SYNC NOW. We send an eight-digit code to confirm it.'
+                ? 'Use the SAME email your headset is linked to: your music list belongs to that account. In the headset, load it with Music, Sources, ADD FROM PHONE, SYNC SAVED MUSIC. We send an eight-digit code to confirm it.'
                 : 'We send an eight-digit code to confirm the account that owns VR access. Use the email you bought with or were invited under.'),
             wrapper,
             submitAction('Email me a code', async () => {
@@ -238,7 +238,7 @@
             const url = field('Music link', 'url', { inputMode: 'url', autocomplete: 'off', placeholder: 'https://example.com/set.mp3', maxLength: 500 });
             const name = field('Name (optional)', 'text', { maxLength: 60, placeholder: 'Friday set' });
             const nodes = [
-                el('p', `Saved to ${access.email}. Your headset loads this list when it starts, or when you choose Music, Sources, Add from phone, Sync now.`)
+                el('p', `Saved to ${access.email}. Your headset loads this list when it starts, or when you choose Music, Sources, Add from phone, Sync saved music.`)
             ];
             if (items.length) {
                 const list = el('ul', '', 'music-list');
@@ -248,7 +248,7 @@
                     const remove = action('Remove', async () => {
                         await save(items.filter(other => other.url !== item.url));
                         render();
-                        say('Removed. Press Sync now in the headset to update it.');
+                        say('Removed. Press Sync saved music in the headset to update it.');
                     }, true);
                     remove.setAttribute('aria-label', `Remove ${item.name || item.url}`);
                     row.append(remove);
@@ -266,7 +266,7 @@
                     if (parsed.protocol !== 'https:') throw new Error('Only HTTPS links work. Paste a direct audio link or a SoundCloud track.');
                     await save([...items, { url: text, name: name.input.value.trim() }]);
                     render();
-                    say('Saved. Press Sync now in the headset to load it.');
+                    say('Saved. Press Sync saved music in the headset to load it.');
                 }));
             } else {
                 nodes.push(el('p', `You have saved ${MAX} links, the most the headset keeps. Remove one to add another.`, 'link-note'));

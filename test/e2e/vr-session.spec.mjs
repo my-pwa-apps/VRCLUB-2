@@ -12,7 +12,7 @@ test('optional headset edge smoothing can be enabled and restored in VR', async 
     await enterVR(page);
     const result = await page.evaluate(() => {
         const club = window.vrClub;
-        const button = club._vrQuickMenuPageDefinitions('comfort').find(item => item.action === 'vrMsaa4x');
+        const button = club._vrQuickMenuPageDefinitions('graphics').find(item => item.action === 'vrMsaa4x');
         const before = club.renderPipeline.samples;
         const max = club.engine.getCaps().maxMSAASamples;
         club._activateVRQuickMenuButton(button);
@@ -59,7 +59,7 @@ test('experimental precision, procedural specular AA and texture filtering are o
     await enterVR(page);
     const result = await page.evaluate(() => {
         const club = window.vrClub;
-        const button = club._vrQuickMenuPageDefinitions('comfort').find(item => item.experiment === 'anisotropy');
+        const button = club._vrQuickMenuPageDefinitions('graphics').find(item => item.experiment === 'anisotropy');
         const texture = club.scene.textures.find(item => !item.isCube && !item.isRenderTarget);
         const before = texture.anisotropicFilteringLevel;
         const max = club.engine.getCaps().maxAnisotropy;

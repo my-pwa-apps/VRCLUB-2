@@ -60,7 +60,7 @@ class ImmersiveLaunch {
         this._warnTimer = null;
         this._gestureObserver = null;
         this._mutedBefore = null;
-        this.musicStatus = 'PRESS SYNC NOW AFTER ADDING LINKS';
+        this.musicStatus = 'PRESS SYNC SAVED MUSIC AFTER ADDING LINKS';
 
         // A guest who never chose must not meet strobes before they can. The hold is not their saved choice.
         let chosen = true;
@@ -200,7 +200,7 @@ class ImmersiveLaunch {
                 this.musicStatus = result && result.signedIn === false ? 'LINK THIS HEADSET FIRST' : `NOTHING SAVED${whose || ' YET'}`;
                 if (manual) {
                     say(result && result.signedIn === false ? 'Link this headset to your account first.'
-                        : `Nothing saved yet${account ? ` for ${account}` : ''}. On your phone use the SAME email, add links, then press SYNC NOW.`);
+                        : `Nothing saved yet${account ? ` for ${account}` : ''}. On your phone use the SAME email, add links, then press SYNC SAVED MUSIC.`);
                 }
             } else {
                 let outcome;

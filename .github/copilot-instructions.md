@@ -135,6 +135,9 @@ npm run test:e2e # Playwright: production build in Chromium, with a Quest 3 emul
 `npm test` enumerates top-level `test/*.test.mjs` files in `scripts/test.mjs`
 before launching Node, so Node 20 on Windows does not depend on shell glob expansion.
 CI measures the deployed payload as file bytes (165 MiB), not filesystem block allocation.
+CI splits the browser suite into eight `--shard` jobs; specs must not depend on file order.
+Both lockfiles omit `resolved` URLs (`.npmrc`), so an internal registry mirror never enters this
+public repository; a contract test rejects any other registry host.
 
 The e2e suite needs no headset. `test/e2e/support.mjs` injects IWER (`iwer`, a WebXR runtime
 emulator) as a Quest 3 with two controllers; it also patches IWER 2.3.0's
@@ -1984,8 +1987,9 @@ on whatever page it last showed, so leaving `welcome` selected made Y/B reopen i
 `link/?music=1` (the pairing page's second mode), `worker/src/musicSync.js` (`GET /payments/music`, `POST
 /payments/music/save`; one `account_music` row per account, at most eight HTTPS links, its own 8 KB body reader because the
 shared one caps at 1 KB), `VRPayment.fetchMusic()` and `MusicLibrary.replaceAll()` (the saved sets become exactly the phone's
-list; the cap counts usable links, not raw entries). `ImmersiveLaunch.syncMusic()` runs when VR starts, after linking and from
-the SYNC NOW button on the `musicPhone` page. In immersive mode `_openQuestPanel()` shows a message and never exits XR: there
+list; the cap counts usable links, not raw entries). `ImmersiveLaunch.syncMusic()` runs when VR starts and after linking;
+the guest can also load the list from Music → Sources → ADD FROM PHONE → SYNC SAVED MUSIC (`phoneCompanion` page). The older
+`musicPhone` page has no menu route. In immersive mode `_openQuestPanel()` shows a message and never exits XR: there
 is no 2D page to come back to. Local files and folders are not possible there.
 Unproven on a headset: whether Meta's immersive app mode starts a session without a click and whether a controller
 press counts as audio user activation (fallbacks: the Enter VR button and the first-press audio retry).
