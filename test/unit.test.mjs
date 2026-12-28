@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { Blob } from 'node:buffer';
@@ -7424,6 +7425,21 @@ test('a mirror build overtaken by another choice does not delay returning to tha
     chosen = 'f1';
     club._syncMirrorDouble();
     assert.equal(pending.length, 3, 'f1 is built again straight away');
+});
+
+test('a model loaded from the gzipped build yields the exact source bytes; plain GLB passes through', async () => {
+    let served;
+    const { window } = loadClassic('js/modelLoader.js', {
+        Blob, Response, DecompressionStream: globalThis.DecompressionStream, fetchBufferWithTimeout: async () => served
+    });
+    const source = Uint8Array.from({ length: 5000 }, (_, i) => i % 7 === 0 ? 0x1f : (i * 31) % 256);
+    source.set([0x67, 0x6c, 0x54, 0x46]);
+    const loader = { log: { info() {}, error() {} }, abortController: { signal: null } };
+    for (const bytes of [gzipSync(source), source]) {
+        served = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        const result = await window.ModelLoader.prototype.downloadModel.call(loader, './js/models/x.glb');
+        assert.deepEqual(new Uint8Array(result), source);
+    }
 });
 
 test('a drag belongs to the pointer that started it: the other hand cannot steer or end it', () => {

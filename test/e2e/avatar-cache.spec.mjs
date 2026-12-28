@@ -44,6 +44,7 @@ test('visited avatar binaries survive cold HTTP cache offline, and concurrent so
         const record = await loader.cache.getRecord(url);
         const result = {
             bytes: record.payload.byteLength, fingerprint: record.meta.fingerprint,
+            cachedMagic: String.fromCharCode(...new Uint8Array(record.payload, 0, 4)),
             vertices: containers[0].meshes.reduce((n, mesh) => n + mesh.getTotalVertices(), 0),
             distinct: containers[0] !== containers[1],
             animating: containers.some(container => container.animationGroups.some(group => group.isPlaying))
@@ -55,6 +56,9 @@ test('visited avatar binaries survive cold HTTP cache offline, and concurrent so
         return result;
     }, avatarUrl);
     expect(requests.filter(method => method === 'GET')).toHaveLength(1);
+    expect([...(await (await page.request.get(avatarUrl)).body()).subarray(0, 2)],
+        'the production build serves the model gzipped').toEqual([0x1f, 0x8b]);
+    expect(warm.cachedMagic, 'the loader inflates it before caching').toBe('glTF');
     expect(warm.bytes).toBeGreaterThan(100_000);
     expect(warm.fingerprint).toBeTruthy();
     expect(warm.vertices).toBeGreaterThan(0);

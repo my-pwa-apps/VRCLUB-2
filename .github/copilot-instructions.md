@@ -1125,6 +1125,12 @@ Production emits no JavaScript source map; `VRCLUB_SOURCEMAP=1 npm run build` is
 local-only opt-in. The build enumerates its output and fails if a default build contains a
 `.map` or a documented source-only file.
 
+The build gzips every `dist/js/models/**/*.glb` in place (same URL), since Cloudflare Pages serves
+them uncompressed. `ModelLoader.inflate()` restores the exact source bytes in `downloadModel()`,
+so load shipped models through `ModelLoader`; a browser test that parses a built GLB directly must
+call `window.ModelLoader.inflate()` first. Needs `DecompressionStream` (Chrome 80, Safari 16.4,
+Firefox 113).
+
 The service worker owns the **app shell only**. Models, textures and `.env` files are owned
 by `IndexedDBAssetCache`; caching them in both places doubles ~60 MB of storage and exhausts
 the origin quota on a Quest. The three Babylon vendor scripts (~9.5 MB) are not installation

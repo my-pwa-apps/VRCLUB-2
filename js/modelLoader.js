@@ -394,6 +394,19 @@ class ModelLoader {
         }
     }
 
+    /**
+     * The production build gzips models, because not every static host compresses model/gltf-binary.
+     * Anything else (development sources) is returned unchanged.
+     */
+    static async inflate(buffer) {
+        const head = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+        if (head[0] !== 0x1f || head[1] !== 0x8b) return buffer;
+        if (typeof DecompressionStream !== 'function') {
+            throw new Error('This browser cannot decompress the 3D models. Please update it.');
+        }
+        return new Response(new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    }
+
     async downloadModel(url, { revalidate = false } = {}) {
         this.log.info(`⬇️ Downloading model: ${url}`);
         try {
@@ -403,11 +416,11 @@ class ModelLoader {
             // hung startup forever. The largest local GLB is roughly 60 MB, and a
             // software-rendered Quest test can contend heavily with the body read.
             // `revalidate`: the file is known to have changed, so the HTTP cache must not hand back its old copy either.
-            const arrayBuffer = await fetchBufferWithTimeout(url, {
+            const arrayBuffer = await ModelLoader.inflate(await fetchBufferWithTimeout(url, {
                 cache: revalidate ? 'no-cache' : 'default',
                 signal: this.abortController.signal,
                 timeoutMs: 120000
-            });
+            }));
             const sizeMB = (arrayBuffer.byteLength / 1024 / 1024).toFixed(2);
             this.log.info(`✅ Downloaded: ${url.split('/').pop()} (${sizeMB} MB)`);
             return arrayBuffer;

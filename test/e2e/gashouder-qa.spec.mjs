@@ -195,7 +195,8 @@ test(`projector depth captures animated CPU and GPU dancer silhouettes: ${url}`,
         const scene = new B.Scene(engine);
         scene.activeCamera = new B.FreeCamera('viewer', new B.Vector3(0, 1, -6), scene);
         scene.activeCamera.setTarget(new B.Vector3(0, 1, 0));
-        const container = await B.SceneLoader.LoadAssetContainerAsync('', url, scene);
+        const container = await B.SceneLoader.LoadAssetContainerAsync('', URL.createObjectURL(
+            new Blob([await window.ModelLoader.inflate(await (await fetch(url)).arrayBuffer())])), scene, null, '.glb');
         container.characterSourceId = 'test';
         container.animationGroups.forEach(group => group.stop());
         const entry = container.instantiateModelsToScene(name => `dancerTest_${name}`, false, { doNotInstantiate: true });
@@ -1853,7 +1854,8 @@ test('GPU crowd fits the desktop velocity prepass attribute budget on both casts
             const factory = new window.MaterialFactory(scene, 3);
             let gpu;
             try {
-                const container = await B.SceneLoader.LoadAssetContainerAsync('', url, scene);
+                const container = await B.SceneLoader.LoadAssetContainerAsync('', URL.createObjectURL(
+                    new Blob([await window.ModelLoader.inflate(await (await fetch(url)).arrayBuffer())])), scene, null, '.glb');
                 container.characterSourceId = 'test';
                 container.animationGroups.forEach(group => group.stop());
                 const entry = container.instantiateModelsToScene(name => `dancerTest_${name}`, false, { doNotInstantiate: true });

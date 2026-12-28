@@ -2,6 +2,8 @@ import { transform } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { resolveBranding, validateBranding, brandHtml } from './branding.mjs';
 
@@ -186,6 +188,16 @@ await Promise.all([
         })
     )
 ]);
+
+// Models are the bulk of the payload and not every host compresses them (Cloudflare Pages does not).
+// ModelLoader.inflate() restores the exact source bytes, so nothing about the geometry changes.
+const gzipAsync = promisify(gzip);
+const distModels = path.join(dist, 'js', 'models');
+for (const relative of await readdir(distModels, { recursive: true })) {
+    if (!relative.endsWith('.glb')) continue;
+    const file = path.join(distModels, relative);
+    await writeFile(file, await gzipAsync(await readFile(file), { level: 9 }));
+}
 
 const assetLinks = path.join(root, 'quest-package', 'assetlinks.json');
 let association;
