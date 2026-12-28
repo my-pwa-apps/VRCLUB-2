@@ -135,7 +135,9 @@ npm run test:e2e # Playwright: production build in Chromium, with a Quest 3 emul
 `npm test` enumerates top-level `test/*.test.mjs` files in `scripts/test.mjs`
 before launching Node, so Node 20 on Windows does not depend on shell glob expansion.
 CI measures the deployed payload as file bytes (165 MiB), not filesystem block allocation.
-CI splits the browser suite into eight `--shard` jobs; specs must not depend on file order.
+Browser tests are slow on software rendering: run only the specs covering your change. CI runs the
+tests tagged `@smoke` on other branches, and the full suite in sixteen `--shard` jobs on `main`,
+`Quest`, pull requests and manual runs; specs must not depend on file or test order.
 Both lockfiles omit `resolved` URLs (`.npmrc`), so an internal registry mirror never enters this
 public repository; a contract test rejects any other registry host.
 

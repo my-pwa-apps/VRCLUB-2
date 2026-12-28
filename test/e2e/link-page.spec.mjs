@@ -115,7 +115,7 @@ test('phone rename is staged and concurrent account changes are not overwritten'
     expect(state.lighting.slots[0].name).toBe('Original');
 });
 
-test('an unverified owner pairs a headset: code, email, email code, confirm', async ({ page }) => {
+test('an unverified owner pairs a headset: code, email, email code, confirm', { tag: '@smoke' }, async ({ page }) => {
     const state = await fakeApi(page, { verified: false, entitled: true });
     await page.goto('/link/?code=12345678');
     // The code in the URL is taken once and removed from the address bar.

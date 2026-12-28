@@ -4,7 +4,7 @@ import { enterClub, enterVR, useQuestHarness } from './support.mjs';
 test.use({ serviceWorkers: 'block' });
 useQuestHarness({ access: false });
 
-test('verified invitation access registers a device, prepares VR, and exits on lease revocation', async ({ page }) => {
+test('verified invitation access registers a device, prepares VR, and exits on lease revocation', { tag: '@smoke' }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 480 });
     await page.addInitScript(() => { window.NOCTURNE_PAYMENT_API = window.location.origin; });
     let entitled = false, verified = false, deviceRegistered = false, redemptions = 0, releases = 0;

@@ -5,7 +5,7 @@ import { AUDIO_CROWD_LAYERS } from '../club-sources.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
-test('visited avatar binaries survive cold HTTP cache offline, and concurrent source loads download once', async ({ page, context }) => {
+test('visited avatar binaries survive cold HTTP cache offline, and concurrent source loads download once', { tag: '@smoke' }, async ({ page, context }) => {
     await page.route('**/avatar-cache-test', route => route.fulfill({
         contentType: 'text/html', body: '<p>Avatar source cache regression</p>'
     }));
