@@ -1795,7 +1795,8 @@ test('a direct Gashouder demo enters with 200 detailed dancers and Resident at t
             floor: club._walkLevel, facingFloor: direction.z > 0.9
         };
     });
-    expect(arrival.x).toBeCloseTo(0, 3);
+    // Beside the resident DJ, not inside them.
+    expect(arrival.x).toBeCloseTo(1.2, 3);
     expect(arrival.y).toBeCloseTo(3.5, 3);
     expect(arrival.z).toBeCloseTo(arrival.boothZ, 3);
     expect(arrival.floor).toBeCloseTo(1.8, 3);

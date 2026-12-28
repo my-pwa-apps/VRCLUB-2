@@ -6861,6 +6861,12 @@ test('VR viewpoints preserve seated eye height and orientation without moving th
     move.call(club, 'djBooth');
     assert.equal(xrCamera.position.y, 1.65);
     assert.equal(club._walkLevel, 0.5, 'the booth preset records the riser height');
+    club.isPeopleVisible = () => true;
+    move.call(club, 'djBooth');
+    assert.equal(xrCamera.position.x, 1.2, 'arrives beside the resident DJ');
+    club.performingAsDJ = true;
+    move.call(club, 'djBooth');
+    assert.equal(xrCamera.position.x, 0, 'a performing guest takes the decks');
     move.call(club, 'danceFloor');
     assert.equal(xrCamera.position.y, 1.15);
     assert.equal(xrCamera.position.x, -2.8);

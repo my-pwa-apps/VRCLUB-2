@@ -11,6 +11,7 @@ const GASHOUDER_VENUE = Object.freeze({
         structuralBays: 40
     }),
     vrEntry: Object.freeze({ x: 0, z: 23 }),
+    danceFloorView: Object.freeze({ x: 0, z: 5 }),
     seating: Object.freeze({
         radius: 23.2,
         stoolOffset: 0.95,
@@ -84,7 +85,7 @@ const GASHOUDER_PRESETS = Object.freeze({
 const CROWD_POINTS = Object.freeze([
     [-7, -12], [-3, -12], [3, -12], [7, -12],
     [-10, -7], [-5, -7], [0, -7], [5, -7], [10, -7],
-    [-8, -2], [-3, -2], [3, -2], [8, -2], [0, 5],
+    [-8, -2], [-3, -2], [3, -2], [8, -2], [3, 4],
     [-15, -16], [15, -16], [-11, -12], [11, -12],
     [-7.5, -7], [-2.5, -7], [2.5, -7], [7.5, -7],
     [-11, -2], [11, -2]
@@ -333,6 +334,9 @@ const GashouderVenue = {
                 const x = col * spacing + (Math.abs(row) % 2) * spacing / 2;
                 const z = row * spacing;
                 if (Math.hypot(x, z) > 19.5 || (Math.abs(x) < 1.9 && z > -16 && z < -9)) continue;
+                // The "Dance Floor" jump lands here: nobody may stand in it.
+                const view = GASHOUDER_VENUE.danceFloorView;
+                if (Math.hypot(x - view.x, z - view.z) < spacing) continue;
                 if (Math.abs(x - stage.x) < stage.width / 2 + 0.9 &&
                     Math.abs(z - stage.z) < stage.depth / 2 + 0.9) continue;
                 if (Math.abs(x) < stage.width / 2 + stage.stairSteps * stage.stairDepth + 0.9 &&

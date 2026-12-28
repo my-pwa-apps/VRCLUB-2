@@ -979,7 +979,7 @@ class VRClubUI extends window.VRClubSocialUI {
         };
         const presets = this.venueId === 'gashouder' ? {
             arrival: { label: 'Arrival', pos: new BABYLON.Vector3(0, 1.7, 21), target: new BABYLON.Vector3(0, 4, -19), level: 0 },
-            danceFloor: { label: 'Dance Floor', pos: new BABYLON.Vector3(0, 1.7, 5), target: new BABYLON.Vector3(0, 4, -19), level: 0 },
+            danceFloor: { label: 'Dance Floor', pos: new BABYLON.Vector3(window.GASHOUDER_VENUE.danceFloorView.x, 1.7, window.GASHOUDER_VENUE.danceFloorView.z), target: new BABYLON.Vector3(0, 4, -19), level: 0 },
             djBooth: {
                 label: 'DJ Booth',
                 pos: new BABYLON.Vector3(0, 3.5, window.GASHOUDER_VENUE.stage.consoleZ - 1.4),
@@ -997,6 +997,8 @@ class VRClubUI extends window.VRClubSocialUI {
             return;
         }
         if (p) {
+            // The resident DJ stands at the decks: arrive beside them, not inside their head.
+            if (preset === 'djBooth' && !this.performingAsDJ && this.isPeopleVisible?.('dj')) p.pos.x += 1.2;
             const xrCamera = this.isInVRMode ? this.vrHelper?.baseExperience?.camera : null;
             if (xrCamera) {
                 const height = this._xrHeadHeight();

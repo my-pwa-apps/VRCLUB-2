@@ -963,6 +963,15 @@ test('Gashouder model configuration excludes unrelated NOCTURNE props and reloca
     assert.deepEqual(Object.keys(club.configureGashouderModelConfigs(configs)), ['bar_stool']);
 });
 
+test('nobody in the Gashouder stands on the Dance Floor viewpoint', () => {
+    const window = loadVenue();
+    const club = Object.assign({}, window.GashouderVenue);
+    const view = window.GASHOUDER_VENUE.danceFloorView;
+    for (const person of [...club.gashouderCrowdSlots(() => 0), ...club.gashouderGuestSlots(() => 0)]) {
+        assert.ok(Math.hypot(person.x - view.x, person.z - view.z) >= 1.5, `${person.x}, ${person.z}`);
+    }
+});
+
 test('Gashouder seating clears the stage, entrances, wall, guests and all 200 dancers', () => {
     const window = loadVenue();
     const club = Object.assign({}, window.GashouderVenue);
