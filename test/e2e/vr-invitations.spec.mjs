@@ -4,7 +4,7 @@ import { enterClub, enterVR, useQuestHarness } from './support.mjs';
 test.use({ serviceWorkers: 'block' });
 useQuestHarness({ access: false });
 
-test('verified invitation access registers a device, prepares VR, and exits on lease revocation', async ({ page }) => {
+test('verified invitation access registers a device, prepares VR, and exits on lease revocation', { tag: '@smoke' }, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 480 });
     await page.addInitScript(() => { window.NOCTURNE_PAYMENT_API = window.location.origin; });
     let entitled = false, verified = false, deviceRegistered = false, redemptions = 0, releases = 0;
@@ -40,7 +40,7 @@ test('verified invitation access registers a device, prepares VR, and exits on l
     await enterClub(page);
     await page.getByRole('button', { name: 'Access', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Redeem invitation — no payment' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Use invitation code', exact: true }).click();
+    await page.getByRole('button', { name: 'Use an invitation', exact: true }).click();
     let keypad = page.getByRole('group', { name: 'One-use VR invitation code keypad', exact: true });
     await expect(keypad.getByRole('button')).toHaveCount(12);
     await expect(page.getByRole('textbox', { name: 'One-use VR invitation code' })).toHaveAttribute('readonly', '');

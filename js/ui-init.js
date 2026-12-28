@@ -460,12 +460,20 @@ function startGashouderDemoMusic(club) {
     const clearRetry = () => {
         document.removeEventListener('pointerdown', retryOnGesture);
         document.removeEventListener('keydown', retryOnGesture);
+        club.audioContext?.removeEventListener?.('statechange', announceIfAudible);
+    };
+    // resume() settles after play() can, so sound may start on its own after we asked for a gesture.
+    const announceIfAudible = () => {
+        if (pending || club._disposed || club._audioStreamUrl !== retryUrl || club._audioKind !== retryKind) return false;
+        if (!club.audioElement || club.audioElement.paused || club.audioContext?.state !== 'running') return false;
+        clearRetry();
+        announceNowPlaying(club.nowPlayingLabel);
+        return true;
     };
     const retryOnGesture = () => {
-        if (pending) return;
+        if (pending || announceIfAudible()) return;
         clearRetry();
         if (club._disposed || club._audioStreamUrl !== retryUrl || club._audioKind !== retryKind) return;
-        if (club.audioElement && !club.audioElement.paused && club.audioContext?.state === 'running') return;
         void play();
     };
     const armRetry = () => {
@@ -473,6 +481,7 @@ function startGashouderDemoMusic(club) {
         retryKind = club._audioKind;
         document.addEventListener('pointerdown', retryOnGesture);
         document.addEventListener('keydown', retryOnGesture);
+        club.audioContext?.addEventListener?.('statechange', announceIfAudible);
     };
     const play = async () => {
         if (pending || club._disposed) return;

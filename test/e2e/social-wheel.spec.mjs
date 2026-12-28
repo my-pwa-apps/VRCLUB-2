@@ -11,6 +11,7 @@ test('right stick opens and drives the social wheel without turning; left click 
     await page.evaluate(() => {
         const mp = window.vrClub.multiplayer;
         mp.client = new window.NetworkClient();
+        mp.client.room = 'private-000001'; // Selected recipients exist only in private rooms.
         mp.client.status = 'connected';
         mp.client.selfId = 'local';
         mp.client.hostId = 'local';

@@ -79,6 +79,11 @@ npm run test:e2e # Playwright: production build in Chromium, with a Quest 3 emul
 `npm test` enumerates top-level `test/*.test.mjs` files in `scripts/test.mjs`
 before launching Node, so Node 20 on Windows does not depend on shell glob expansion.
 CI measures the deployed payload as file bytes (165 MiB), not filesystem block allocation.
+Browser tests are slow on software rendering: run only the specs covering your change. CI runs the
+tests tagged `@smoke` on other branches, and the full suite in sixteen `--shard` jobs on `main`,
+`Quest`, pull requests and manual runs; specs must not depend on file or test order.
+Both lockfiles omit `resolved` URLs (`.npmrc`), so an internal registry mirror never enters this
+public repository; a contract test rejects any other registry host.
 
 The e2e suite needs no headset. `test/e2e/support.mjs` injects IWER (`iwer`, a WebXR runtime
 emulator) as a Quest 3 with two controllers; it also patches IWER 2.3.0's
@@ -1042,6 +1047,10 @@ the mirror-only e2e still guards it on 9.28.0) clear-coat path can read uninitia
 hemispheric light remains. This produces a white floor/foreground in mirror-only cues,
 not extra fog. The ambient specular term keeps `SPECULARTERM` enabled without another light.
 
+Characters carry a rim light (`_attachRimLight()` in `11-avatars.js`, a fragment-only plugin with one shared uniform
+set by `updateRoomBounce()`): it takes the lit fixtures' colour, follows the show master and adds no light. Attach it
+before a material first renders; `_prepareAvatarMaterials` and `_instantiatePlayer` do.
+
 ### VR opacity
 VR stereoscopic rendering is hypersensitive to transparency. On every mesh of a loaded model:
 
@@ -1323,6 +1332,12 @@ compares the full URL including the query string and a hand-written list cannot 
 Production emits no JavaScript source map; `VRCLUB_SOURCEMAP=1 npm run build` is the explicit
 local-only opt-in. The build enumerates its output and fails if a default build contains a
 `.map` or a documented source-only file.
+
+The build gzips every `dist/js/models/**/*.glb` in place (same URL), since Cloudflare Pages serves
+them uncompressed. `ModelLoader.inflate()` restores the exact source bytes in `downloadModel()`,
+so load shipped models through `ModelLoader`; a browser test that parses a built GLB directly must
+call `window.ModelLoader.inflate()` first. Needs `DecompressionStream` (Chrome 80, Safari 16.4,
+Firefox 113).
 
 The service worker owns the **app shell only**. Models, textures and `.env` files are owned
 by `IndexedDBAssetCache`; caching them in both places doubles ~60 MB of storage and exhausts
@@ -2104,7 +2119,10 @@ and regenerate a colliding batch. A reimport cannot reset consumed codes. Dashbo
 existing hashes and within-batch duplicates, then uses an atomic insert/audit transaction.
 Old 32-character hexadecimal invitations retain their original normalization and hash.
 Numeric redemption uses D1 `access_rate_limits`: 30/IP per 10 minutes, 10/verified account per
-10 minutes and 300 globally per hour, before the conditional redemption update.
+10 minutes and 300 globally per hour, before the conditional redemption update. The site-wide
+quota is spent LAST, so signed-out or throttled requests cannot lock everyone else out.
+`/payments/checkout` (10) and `/claim` (20) are limited per IP per 10 minutes before Stripe is
+called, and answer with generic errors (details only in Worker logs).
 The gate stages the invitation only in memory, guides code → email → verification, then redeems
 and registers this browser if a slot is free. Both eight-digit fields have read-only numeric displays,
 physical-key/paste support and a 3×4 on-screen keypad. The UI accepts numeric invitations only;
@@ -2186,8 +2204,9 @@ on whatever page it last showed, so leaving `welcome` selected made Y/B reopen i
 `link/?music=1` (the pairing page's second mode), `worker/src/musicSync.js` (`GET /payments/music`, `POST
 /payments/music/save`; one `account_music` row per account, at most eight HTTPS links, its own 8 KB body reader because the
 shared one caps at 1 KB), `VRPayment.fetchMusic()` and `MusicLibrary.replaceAll()` (the saved sets become exactly the phone's
-list; the cap counts usable links, not raw entries). `ImmersiveLaunch.syncMusic()` runs when VR starts, after linking and from
-the SYNC NOW button on the `musicPhone` page. In immersive mode `_openQuestPanel()` shows a message and never exits XR: there
+list; the cap counts usable links, not raw entries). `ImmersiveLaunch.syncMusic()` runs when VR starts and after linking;
+the guest can also load the list from Music → Sources → ADD FROM PHONE → SYNC SAVED MUSIC (`phoneCompanion` page). The older
+`musicPhone` page has no menu route. In immersive mode `_openQuestPanel()` shows a message and never exits XR: there
 is no 2D page to come back to. Local files and folders are not possible there.
 Unproven on a headset: whether Meta's immersive app mode starts a session without a click and whether a controller
 press counts as audio user activation (fallbacks: the Enter VR button and the first-press audio retry).

@@ -4,7 +4,7 @@ on:
   push:
     branches: ['**']
   pull_request:
-
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -76,6 +76,13 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     needs: verify
+    # Software rendering is slow (the full suite is hours of serial work), so other branches run only
+    # the tests tagged @smoke. Branches that deploy, pull requests and manual runs get the full suite.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON((github.event_name != 'push' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/Quest') && '[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]' || '[0]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -90,14 +97,14 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run browser E2E suite
-        run: npm run test:e2e
+      - name: Run browser E2E suite (shard 0 is the smoke set)
+        run: npm run test:e2e -- ${{ matrix.shard == 0 && '--grep=@smoke' || format('--shard={0}/16', matrix.shard) }}
 
       - name: Upload browser failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/

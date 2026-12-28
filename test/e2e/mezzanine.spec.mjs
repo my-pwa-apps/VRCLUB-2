@@ -21,9 +21,12 @@ const walkWithLeftStick = (page, stickY, limit) => page.evaluate(async ([y, stop
     return trace;
 }, [stickY, limit]);
 
+/** A VR session starts on the street, 2.8 m up: these tests need to begin standing on the club floor. */
+const CLUB_FLOOR = { floorPosition: [0, 0, -12] };
+
 async function enterVRWalking(page) {
     await enterClub(page);
-    await enterVR(page);
+    await enterVR(page, CLUB_FLOOR);
     await page.evaluate(() => window.vrClub.setVRComfortMode(false));
 }
 
@@ -133,7 +136,7 @@ const aimQuaternion = ([x, y, z]) => {
 test('in VR the balcony and its stair can be reached by teleport, stood on, and left', async ({ page }) => {
     test.setTimeout(900_000);
     await enterClub(page);
-    await enterVR(page);
+    await enterVR(page, CLUB_FLOOR);
     const frames = n => page.evaluate(async count => {
         const scene = window.vrClub.scene;
         for (let i = 0; i < count; i++) await new Promise(r => scene.onAfterRenderObservable.addOnce(r));

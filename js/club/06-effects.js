@@ -219,7 +219,7 @@ class VRClubEffects extends VRClubFixtures {
             }
 
             const batchedSpots = Boolean(this.gashouderLighting);
-            let beam, beamMat, lightPool, poolMat, lightPoolGlow, poolGlowMat;
+            let beam, beamMat;
             if (batchedSpots) {
                 beamMat = {
                     emissiveColor: this.currentSpotColor.clone(),
@@ -272,7 +272,7 @@ class VRClubEffects extends VRClubFixtures {
                 beam.renderingGroupId = 1;
             }
 
-            lightPool = BABYLON.MeshBuilder.CreateDisc("lightPool" + i, {
+            const lightPool = BABYLON.MeshBuilder.CreateDisc("lightPool" + i, {
                 radius: 1.0,
                 tessellation: 32
             }, this.scene);
@@ -280,7 +280,7 @@ class VRClubEffects extends VRClubFixtures {
             lightPool.position = new BABYLON.Vector3(pos.x, 0.01, pos.z - 5);
             lightPool.isPickable = false;
 
-            poolMat = new BABYLON.StandardMaterial("poolMat" + i, this.scene);
+            const poolMat = new BABYLON.StandardMaterial("poolMat" + i, this.scene);
             poolMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
             poolMat.specularColor = new BABYLON.Color3(0, 0, 0);
             poolMat.emissiveColor = this.currentSpotColor.clone();
@@ -295,7 +295,7 @@ class VRClubEffects extends VRClubFixtures {
             lightPool.material = poolMat;
             lightPool.renderingGroupId = 0;
 
-            lightPoolGlow = BABYLON.MeshBuilder.CreateDisc("lightPoolGlow" + i, {
+            const lightPoolGlow = BABYLON.MeshBuilder.CreateDisc("lightPoolGlow" + i, {
                 radius: 1.5,
                 tessellation: 32
             }, this.scene);
@@ -303,7 +303,7 @@ class VRClubEffects extends VRClubFixtures {
             lightPoolGlow.position = new BABYLON.Vector3(pos.x, 0.005, pos.z - 5);
             lightPoolGlow.isPickable = false;
 
-            poolGlowMat = new BABYLON.StandardMaterial("poolGlowMat" + i, this.scene);
+            const poolGlowMat = new BABYLON.StandardMaterial("poolGlowMat" + i, this.scene);
             poolGlowMat.diffuseColor = new BABYLON.Color3(0, 0, 0);
             poolGlowMat.emissiveColor = this.currentSpotColor.scale(0.5);
             poolGlowMat.opacityTexture = this._poolGradientTexture;

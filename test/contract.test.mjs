@@ -448,6 +448,16 @@ test('every version identifier agrees', () => {
     assert.ok(alias.includes(swVersion), 'serviceworker.js version comment is stale');
 });
 
+test('committed lockfiles never pin a private package registry', () => {
+    for (const relative of ['package-lock.json', 'worker/package-lock.json']) {
+        const { packages } = JSON.parse(readFileSync(join(ROOT, relative), 'utf8'));
+        const foreign = Object.values(packages)
+            .map(entry => entry.resolved)
+            .filter(url => /^https?:/.test(url || '') && !url.startsWith('https://registry.npmjs.org/'));
+        assert.deepEqual(foreign, [], `${relative} points at a private or unexpected registry`);
+    }
+});
+
 test('the service worker precaches the versioned URLs the page actually requests', () => {
     // caches.match() compares the FULL url including the query string unless
     // ignoreSearch is set. An unversioned precache entry can therefore never satisfy

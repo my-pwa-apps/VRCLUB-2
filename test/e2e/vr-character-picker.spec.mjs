@@ -3,8 +3,8 @@ import { enterClub, enterVR, expectHealthyRuntime, useQuestHarness } from './sup
 
 useQuestHarness();
 
-// In the headset the player reaches the character picker through COMFORT -> ME -> MY CHARACTER and chooses on either page.
-test('the VR menu reaches the character picker from Comfort and Me, and a pick on each page is saved', async ({ page }) => {
+// In the headset the player reaches the character picker through WARDROBE -> CHOOSE BODY -> CLUB CHARACTERS and chooses on either page.
+test('the VR menu reaches the character picker from Wardrobe, and a pick on each page is saved', async ({ page }) => {
     test.setTimeout(900_000);
     await enterClub(page);
     await enterVR(page);
@@ -21,9 +21,12 @@ test('the VR menu reaches the character picker from Comfort and Me, and a pick o
         club._showVRQuickMenuPage('home');
         press('COMFORT');
         out.comfort = visible();
-        press('ME');
+        press('BACK');
+        press('WARDROBE');
         out.me = visible();
-        press('MY CHARACTER');
+        press('CHOOSE BODY');
+        out.body = visible();
+        press('CLUB CHARACTERS');
         out.page0 = visible();
         const women = club._vrQuickMenuButtons.find(b => b.mesh.isEnabled() && b.character === 'f3');
         club._activateVRQuickMenuButton(women);
@@ -38,13 +41,14 @@ test('the VR menu reaches the character picker from Comfort and Me, and a pick o
         out.backTo = club._vrQuickMenuPage;
         return out;
     });
-    expect(result.comfort).toContain('ME');
-    expect(result.me).toEqual(expect.arrayContaining(['MEASURE EYE HEIGHT', 'SEATED MODE']));
+    expect(result.comfort).toEqual(expect.arrayContaining(['MEASURE EYE HEIGHT', 'SEATED MODE']));
+    expect(result.me).toContain('CHOOSE BODY');
+    expect(result.body).toContain('CLUB CHARACTERS');
     expect(result.page0.length, 'DEFAULT, eight women, the page toggle, BACK and CLOSE').toBe(12);
     expect(result.afterWoman.saved).toBe('f3');
     expect(result.page1.length, 'nine men, the page toggle, BACK and CLOSE').toBe(12);
     expect(result.afterMan.saved).toBe('m4');
     expect(result.afterMan.style).toBe('male');
-    expect(result.backTo).toBe('me');
+    expect(result.backTo).toBe('body');
     await expectHealthyRuntime(page);
 });

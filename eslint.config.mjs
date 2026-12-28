@@ -21,6 +21,7 @@ const browserGlobals = {
     URL: 'readonly',
     URLSearchParams: 'readonly',
     Blob: 'readonly',
+    DecompressionStream: 'readonly',
     File: 'readonly',
     FileReader: 'readonly',
     FormData: 'readonly',

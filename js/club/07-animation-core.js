@@ -17,6 +17,7 @@ function easeAirLightSample(state, r, g, b, lit, dt, attack, release) {
 
 class VRClubAnimationCore extends VRClubEffects {
     static NETWORK_HAND_KEYS = Object.freeze(['x', 'y', 'z', 'fx', 'fy', 'fz', 'ux', 'uy', 'uz']);
+    static RIM_STRENGTH = 0.35;
     updateAnimations() {
         const ctx = this._beginFrame();
 
@@ -321,6 +322,18 @@ class VRClubAnimationCore extends VRClubEffects {
         ambient.diffuse.r += (targetR - ambient.diffuse.r) * retention;
         ambient.diffuse.g += (targetG - ambient.diffuse.g) * retention;
         ambient.diffuse.b += (targetB - ambient.diffuse.b) * retention;
+
+        const rim = this._rimLight;
+        if (!rim) return;
+        // The same fixture mix at full saturation. Nothing lit means no backlight; dimming applies at once.
+        const peak = Math.max(r, g, b);
+        const strength = peak > 0 ? VRClubAnimationCore.RIM_STRENGTH * Math.min(1, master) : 0;
+        if (peak > 0) {
+            rim.r += (r / peak - rim.r) * retention;
+            rim.g += (g / peak - rim.g) * retention;
+            rim.b += (b / peak - rim.b) * retention;
+        }
+        rim.strength = strength < rim.strength ? strength : rim.strength + (strength - rim.strength) * retention;
     }
 
     /**

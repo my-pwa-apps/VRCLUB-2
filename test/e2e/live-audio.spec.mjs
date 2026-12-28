@@ -704,7 +704,8 @@ test('a custom avatar is saved locally, survives reload and can be removed', asy
         cache._run = (mode, work) => mode === 'readwrite'
             ? Promise.reject(new Error('simulated storage failure')) : run.call(cache, mode, work);
         try {
-            const data = await (await fetch('./js/models/avatars/club-dancer-male.glb')).arrayBuffer();
+            const data = await window.ModelLoader.inflate(
+                await (await fetch('./js/models/avatars/club-dancer-male.glb')).arrayBuffer());
             return await club.loadCustomAvatarGlb(data, 'unsaved.glb');
         } finally { cache._run = run; }
     });

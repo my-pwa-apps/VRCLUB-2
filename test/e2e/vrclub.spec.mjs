@@ -179,7 +179,7 @@ test('mirror-only cues do not turn the foreground into a white layer', async ({ 
     await expectHealthyRuntime(page);
 });
 
-test('production build initializes a rendered club without browser errors', async ({ page }) => {
+test('production build initializes a rendered club without browser errors', { tag: '@smoke' }, async ({ page }) => {
     page.on('console', message => {
         if (message.text().includes('uniform buffer that is too small')) {
             browserFailures.get(page).push(`webgl: ${message.text()}`);
@@ -557,7 +557,7 @@ test('production build initializes a rendered club without browser errors', asyn
     await expectHealthyRuntime(page);
 });
 
-test('Quest 3 emulation enters WebXR, registers controllers, and restores desktop', async ({ page }) => {
+test('Quest 3 emulation enters WebXR, registers controllers, and restores desktop', { tag: '@smoke' }, async ({ page }) => {
     await enterClub(page);
 
     const vrButton = page.locator('#vrButton');

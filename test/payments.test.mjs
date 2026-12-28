@@ -44,6 +44,11 @@ test('Stripe webhook signatures require a fresh timestamp and matching HMAC', as
     const digest = Buffer.from(bytes).toString('hex');
     assert.equal(await paymentInternals.stripeSignatureValid(body, `t=${timestamp},v1=${digest}`, secret, timestamp), true);
     assert.equal(await paymentInternals.stripeSignatureValid(body, `t=${timestamp - 301},v1=${digest}`, secret, timestamp), false);
+    const other = '0'.repeat(digest.length);
+    for (const header of [`t=${timestamp},v1=${digest},v1=${other}`, `t=${timestamp},v1=${other},v1=${digest}`]) {
+        assert.equal(await paymentInternals.stripeSignatureValid(body, header, secret, timestamp), true, 'secret rotation');
+    }
+    assert.equal(await paymentInternals.stripeSignatureValid(body, `t=${timestamp},v1=${other}`, secret, timestamp), false);
 });
 
 test('an unpaid checkout completion webhook never grants a purchase', async () => {
@@ -71,6 +76,70 @@ test('an unpaid checkout completion webhook never grants a purchase', async () =
     assert.equal(databaseQueries, 0);
 });
 
+// A stand-in for the D1 rate-limit table: each key counts up to the maximum bound with it.
+function rateLimitDB() {
+    const counts = new Map();
+    return { prepare: () => ({ bind: (key, expires, max) => ({ async first() {
+        const count = (counts.get(key) || 0) + 1;
+        if (count > max) return null;
+        counts.set(key, count);
+        return { count };
+    } }) }) };
+}
+
+test('Checkout is rate limited per address before Stripe is called and never echoes Stripe errors', async t => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => { globalThis.fetch = originalFetch; });
+    t.mock.method(console, 'error', () => {});
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    globalThis.fetch = async () => {
+        calls++;
+        return Response.json({ error: { message: 'No such price: price_secret' } }, { status: 400 });
+    };
+    const env = { DB: rateLimitDB(), STRIPE_PRICE_ID: 'price_live', STRIPE_LIVE_SECRET_KEY: 'test-fixture', STRIPE_MODE: 'live' };
+    const checkout = ip => handlePayments(new Request('https://api.mitwee.nl/payments/checkout', {
+        method: 'POST', headers: { Origin: 'https://nocturne.mitwee.nl', 'CF-Connecting-IP': ip },
+        body: JSON.stringify({ email: 'buyer@example.com' })
+    }), env, 'https://nocturne.mitwee.nl');
+    for (let i = 0; i < 10; i++) {
+        const failed = await checkout('192.0.2.1');
+        assert.equal(failed.status, 502);
+        assert.doesNotMatch(await failed.text(), /price_secret/);
+    }
+    const blocked = await checkout('192.0.2.1');
+    assert.equal(blocked.status, 429);
+    assert.equal(blocked.headers.get('retry-after'), '600');
+    assert.equal(calls, 10);
+    assert.equal((await checkout('192.0.2.2')).status, 502);
+});
+
+test('Checkout claims are rate limited before Stripe is called and never echo upstream errors', async t => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => { globalThis.fetch = originalFetch; });
+    t.mock.method(console, 'error', () => {});
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    globalThis.fetch = async () => {
+        calls++;
+        return Response.json({ error: { message: 'No such session: internal_detail' } }, { status: 404 });
+    };
+    const env = { DB: rateLimitDB(), STRIPE_SECRET_KEY: 'test-fixture', SESSION_SECRET: 'fixture' };
+    const claim = () => handlePayments(new Request('https://api.mitwee.nl/payments/claim', {
+        method: 'POST', headers: { Origin: 'https://nocturne.mitwee.nl', 'CF-Connecting-IP': '192.0.2.1' },
+        body: JSON.stringify({ session_id: 'cs_test_fixture' })
+    }), env, 'https://nocturne.mitwee.nl');
+    for (let i = 0; i < 20; i++) {
+        const failed = await claim();
+        assert.equal(failed.status, 502);
+        assert.doesNotMatch(await failed.text(), /internal_detail/);
+    }
+    assert.equal((await claim()).status, 429);
+    assert.equal(calls, 20);
+});
+
 test('Checkout uses dashboard-managed methods and rejects a mismatched Stripe mode', async t => {
     const originalFetch = globalThis.fetch;
     t.after(() => { globalThis.fetch = originalFetch; });
@@ -82,7 +151,7 @@ test('Checkout uses dashboard-managed methods and rejects a mismatched Stripe mo
     const checkout = () => handlePayments(new Request('https://api.mitwee.nl/payments/checkout', {
         method: 'POST', headers: { Origin: 'https://nocturne.mitwee.nl' },
         body: JSON.stringify({ email: 'buyer@example.com' })
-    }), { DB: {}, STRIPE_PRICE_ID: 'price_live', STRIPE_LIVE_SECRET_KEY: 'test-fixture', STRIPE_MODE: 'live' },
+    }), { DB: rateLimitDB(), STRIPE_PRICE_ID: 'price_live', STRIPE_LIVE_SECRET_KEY: 'test-fixture', STRIPE_MODE: 'live' },
     'https://nocturne.mitwee.nl');
     assert.equal((await checkout()).status, 200);
     assert.equal(params.get('payment_method_types[0]'), null);
@@ -113,7 +182,7 @@ test('the SideQuest origin gets credentialed CORS and its own Stripe return URLs
         params = new URLSearchParams(options.body);
         return Response.json({ url: 'https://checkout.stripe.com/example', livemode: true });
     };
-    const env = { DB: {}, STRIPE_PRICE_ID: 'price_live', STRIPE_LIVE_SECRET_KEY: 'test-fixture', STRIPE_MODE: 'live',
+    const env = { DB: rateLimitDB(), STRIPE_PRICE_ID: 'price_live', STRIPE_LIVE_SECRET_KEY: 'test-fixture', STRIPE_MODE: 'live',
         APP_ORIGIN: 'https://nocturne.mitwee.nl', EXTRA_APP_ORIGINS: 'https://sidequest-nocturne.mitwee.nl' };
     const ask = origin => handlePayments(new Request('https://api.mitwee.nl/payments/checkout', {
         method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ email: 'buyer@example.com', returnTo: 'link' })
@@ -136,8 +205,13 @@ test('live claim and webhook reject test payments without querying the database'
     const originalFetch = globalThis.fetch;
     t.after(() => { globalThis.fetch = originalFetch; });
     let queries = 0;
+    const limiter = rateLimitDB();
     const env = {
-        DB: { prepare() { queries++; throw new Error('must not query'); } },
+        DB: { prepare(sql) {
+            if (sql.includes('access_rate_limits')) return limiter.prepare(sql);
+            queries++;
+            throw new Error('must not query');
+        } },
         STRIPE_MODE: 'live', STRIPE_LIVE_SECRET_KEY: 'fixture', SESSION_SECRET: 'fixture',
         STRIPE_LIVE_WEBHOOK_SECRET: 'whsec_fixture'
     };

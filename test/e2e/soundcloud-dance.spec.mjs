@@ -74,6 +74,7 @@ test('official-player playback events drive real crowd and DJ skeletons, but sel
                 djMoved: pose(club._djRig.root) !== djBefore,
                 djAudio: club._djMusic.hasAudio,
                 djEnergy: club._djMusic.energy,
+                paPresence: club._localPaPresence,
                 fabricatedKicks: club.vjDirector.realOnsetCount - oldKicks,
                 playingGroups: dancers.map(npc => [...npc.dance.groups.values()].filter(group => group.isPlaying).length)
             };
@@ -88,12 +89,22 @@ test('official-player playback events drive real crowd and DJ skeletons, but sel
     expect(result.moved).toBeGreaterThanOrEqual(4);
     expect(result.djMoved).toBe(true);
     expect(result.djAudio).toBe(true);
-    expect(result.djEnergy).toBe(0.55);
+    // Performance energy calms with this listener's distance from the PA.
+    expect(result.paPresence).toBeGreaterThan(0);
+    expect(result.paPresence).toBeLessThanOrEqual(1.18);
+    expect(result.djEnergy).toBeCloseTo(0.55 * result.paPresence, 6);
     expect(result.fabricatedKicks).toBe(0);
     expect(result.playingGroups.every(count => count === 1)).toBe(true);
 
     await page.frameLocator('#soundCloudPlayer iframe').getByRole('button', { name: 'Pause' }).evaluate(button => button.click());
     await page.waitForFunction(() => !window.vrClub._soundCloudPlaying);
+    // Each dancer follows a lost pulse after their own reaction delay (up to 1 s).
+    await expect.poll(() => page.evaluate(() => {
+        const club = window.vrClub;
+        club._updateCrowdDance(1 / 60, { hasAudio: false });
+        return club.npcAvatars.filter(npc => npc.dance && npc.root.isEnabled())
+            .every(npc => ['Groove_Sway', 'Groove_ArmsWide', 'Groove_ArmsUp'].includes(npc.dance.state.move));
+    })).toBe(true);
     const paused = await page.evaluate(() => {
         const club = window.vrClub;
         club._updateCrowdDance(1 / 60, { hasAudio: false });

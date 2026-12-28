@@ -197,7 +197,8 @@ test('the VR Music page seeks by clicking the bar with the controller ray', asyn
     await enterClub(page);
     await playing(page, 'set.mp3');
     await page.evaluate(() => window.vrClub.toggleAudioPlayback());
-    await enterVR(page);
+    // The aim below assumes the player stands at z -12; a session would otherwise start on the street.
+    await enterVR(page, { floorPosition: [0, 0, -12] });
     await page.evaluate(() => window.vrClub.toggleVRQuickMenu(true));
     await page.evaluate(() => window.vrClub._showVRQuickMenuPage('music'));
     await renderFrames(page, 8);
