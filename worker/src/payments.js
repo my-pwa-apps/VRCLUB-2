@@ -137,18 +137,27 @@ async function verifySession(token, secret) {
 
 function stripeSignatureValid(rawBody, signature, secret, timestamp = Math.floor(Date.now() / 1000)) {
     if (!signature || !secret) return Promise.resolve(false);
-    const parts = Object.fromEntries(signature.split(',').map(part => {
-        const [key, value] = part.split('=');
-        return [key, value];
-    }));
-    const signed = `${parts.t}.${rawBody}`;
-    return hmac(secret, signed).then(bytes => {
+    // Stripe repeats v1 once per active secret while a signing secret is being rolled.
+    const pairs = signature.split(',').map(part => part.split('='));
+    const signedAt = pairs.find(([key]) => key === 't')?.[1];
+    const candidates = pairs.filter(([key]) => key === 'v1').map(([, value]) => value);
+    return hmac(secret, `${signedAt}.${rawBody}`).then(bytes => {
         const expected = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
-        const candidates = (parts.v1 || '').split(' ');
-        return Number.isFinite(Number(parts.t)) &&
-            Math.abs(timestamp - Number(parts.t)) <= 300 &&
+        return Number.isFinite(Number(signedAt)) &&
+            Math.abs(timestamp - Number(signedAt)) <= 300 &&
             candidates.includes(expected);
     });
+}
+
+function clientIpHash(request) {
+    return invitationCodeHash(request.headers.get('CF-Connecting-IP') || 'unknown');
+}
+
+/** Bounds anonymous calls that spend the Stripe API quota. Returns the refusal, or null to continue. */
+async function throttleStripe(request, env, headers, action, max) {
+    if (await limit(env, `${action}-ip:${await clientIpHash(request)}`, max, 600000)) return null;
+    return json({ error: 'payment_rate_limit', message: 'Too many payment attempts. Please wait 10 minutes before trying again.' },
+        429, { ...headers, 'retry-after': '600' });
 }
 
 async function stripeRequest(path, params, env) {
@@ -312,24 +321,26 @@ export async function handlePayments(request, env, appOrigin) {
             const body = await readInvitationBody(request);
             const code = normalizeInvitationCode(body?.code);
             if (!code) return json({ error: 'invalid_invitation', message: 'Enter the complete invitation code.' }, 400, headers);
-            if (/^[0-9]{8}$/.test(code)) {
-                const ipHash = await invitationCodeHash(request.headers.get('CF-Connecting-IP') || 'unknown');
-                if (!await limit(env, `invite-ip:${ipHash}`, 30, 600000)) {
-                    return json({ error: 'invitation_rate_limit', message: 'Too many invitation attempts. Please try again later.' },
-                        429, { ...headers, 'retry-after': '600' });
-                }
-                if (!await limit(env, 'invite-global', 300, 3600000)) {
-                    return json({ error: 'invitation_rate_limit', message: 'Invitation activation is temporarily rate-limited. Please try again later.' },
-                        429, { ...headers, 'retry-after': '3600' });
-                }
+            const numeric = /^[0-9]{8}$/.test(code);
+            if (numeric && !await limit(env, `invite-ip:${await clientIpHash(request)}`, 30, 600000)) {
+                return json({ error: 'invitation_rate_limit', message: 'Too many invitation attempts. Please try again later.' },
+                    429, { ...headers, 'retry-after': '600' });
             }
+            let verified = null;
             if (env.ACCESS_RECOVERY_ENABLED === '1') {
-                const verified = await accessSession(request, env);
+                verified = await accessSession(request, env);
                 if (!verified) return json({ error: 'verification_required', message: 'Verify your email before redeeming an invitation. The code has not been used.' }, 401, headers);
-                if (/^[0-9]{8}$/.test(code) && !await limit(env, `invite-user:${verified.user_id}`, 10, 600000)) {
+                if (numeric && !await limit(env, `invite-user:${verified.user_id}`, 10, 600000)) {
                     return json({ error: 'invitation_rate_limit', message: 'Too many invitation attempts. Please wait 10 minutes before trying again.' },
                         429, { ...headers, 'retry-after': '600' });
                 }
+            }
+            // Spent last, so requests that are signed out or already throttled cannot use up everyone's quota.
+            if (numeric && !await limit(env, 'invite-global', 300, 3600000)) {
+                return json({ error: 'invitation_rate_limit', message: 'Invitation activation is temporarily rate-limited. Please try again later.' },
+                    429, { ...headers, 'retry-after': '3600' });
+            }
+            if (verified) {
                 const subject = `invite:${crypto.randomUUID()}`, now = new Date().toISOString();
                 const results = await env.DB.batch([
                     env.DB.prepare(`UPDATE vr_invitations SET redeemed_by = ?, redeemed_at = ?, user_id = ?
@@ -369,6 +380,8 @@ export async function handlePayments(request, env, appOrigin) {
         // Buying from the phone page that pairs a headset returns there, not to the club.
         const returnPath = body?.returnTo === 'link' ? '/link/' : '/';
         try {
+            const throttled = await throttleStripe(request, env, headers, 'checkout', 10);
+            if (throttled) return throttled;
             const session = await stripeRequest('checkout/sessions', {
                 mode: 'payment',
                 'line_items[0][price]': env.STRIPE_PRICE_ID,
@@ -381,7 +394,8 @@ export async function handlePayments(request, env, appOrigin) {
             if (session.livemode !== (env.STRIPE_MODE === 'live')) throw new Error('Stripe checkout mode does not match the configured payment mode');
             return json({ url: session.url }, 200, headers);
         } catch (error) {
-            return json({ error: 'checkout_failed', message: error.message }, 502, headers);
+            console.error('[Payments] Checkout failed', { name: error.name, message: error.message });
+            return json({ error: 'checkout_failed', message: 'Checkout could not be started. Please try again in a moment.' }, 502, headers);
         }
     }
     if (url.pathname === '/payments/claim' && request.method === 'POST') {
@@ -391,6 +405,8 @@ export async function handlePayments(request, env, appOrigin) {
             return json({ error: 'invalid_checkout_session' }, 400, headers);
         }
         try {
+            const throttled = await throttleStripe(request, env, headers, 'claim', 20);
+            if (throttled) return throttled;
             const stripeSession = await stripeGet(`checkout/sessions/${encodeURIComponent(body.session_id)}?expand[]=customer_details`, env);
             if (stripeSession.livemode !== (env.STRIPE_MODE === 'live')) {
                 return json({ error: 'payment_mode_mismatch' }, 400, headers);
@@ -408,7 +424,8 @@ export async function handlePayments(request, env, appOrigin) {
             }
             return json({ entitled: true }, 200, { ...headers, 'set-cookie': await sessionCookie(userId, env) });
         } catch (error) {
-            return json({ error: 'claim_failed', message: error.message }, 502, headers);
+            console.error('[Payments] Claim failed', { name: error.name, message: error.message });
+            return json({ error: 'claim_failed', message: 'Your payment could not be confirmed yet. Reload the page to try again.' }, 502, headers);
         }
     }
     if (isWebhook && request.method === 'POST') {

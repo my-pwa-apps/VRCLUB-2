@@ -124,6 +124,20 @@ test('DEV WebSocket upgrades recheck owner access before touching the DO and str
     assert.equal(forwarded.headers.has('X-Nocturne-Dev-Owner'), false);
 });
 
+test('signed-out and account-throttled requests cannot use up the site-wide invitation quota', { skip: !DatabaseSync }, async t => {
+    const { sqlite, call, verify } = await setup(t);
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const globalCount = () => sqlite.prepare("SELECT COALESCE(SUM(count), 0) AS n FROM access_rate_limits WHERE key LIKE 'invite-global:%'").get().n;
+    for (let i = 0; i < 40; i++) {
+        assert.equal((await call('redeem', { code: '00000000' }, '', { 'CF-Connecting-IP': `198.51.100.${i}` })).status, 401);
+    }
+    assert.equal(globalCount(), 0);
+    const { cookie } = await verify();
+    for (let i = 0; i < 15; i++) await call('redeem', { code: '00000000' }, cookie, { 'CF-Connecting-IP': `192.0.2.${i}` });
+    assert.equal(globalCount(), 10);
+});
+
 test('numeric invitations require verification and enforce account attempt limits even when IPs change', { skip: !DatabaseSync }, async t => {
     const { sqlite, call, verify } = await setup(t);
     const hash = await invitationCodeHash('00123456');

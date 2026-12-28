@@ -901,7 +901,7 @@ test('the stream route follows the CDN redirect per request and passes a single 
 
 test('the stream route refuses anything but one Miss Melera mp3 and one simple range', async () => {
     await withFetch(async () => { throw new Error('upstream must not be reached'); }, async () => {
-        for (const path of ['', '..%2F..%2Fx', '2407530030-otherartist-x.mp3', 'https%3A%2F%2Fevil.example%2Fx.mp3', '2407530030-missmelera-x.mp3%2F..%2Fy']) {
+        for (const path of ['', '%', '%E0%A4%A', '..%2F..%2Fx', '2407530030-otherartist-x.mp3', 'https%3A%2F%2Fevil.example%2Fx.mp3', '2407530030-missmelera-x.mp3%2F..%2Fy']) {
             assert.equal((await call(`${podcast.PODCAST_STREAM_PREFIX}${path}`)).status, 404, path);
         }
         const name = '2407530030-missmelera-x.mp3';

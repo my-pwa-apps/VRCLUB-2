@@ -7364,6 +7364,68 @@ test('uploaded avatar selection is local, persistent and independent of the pers
     assert.match(errors.at(-1), /Upload a personal avatar/);
 });
 
+test('a mirror character that cannot be built is retried after a delay, not on every frame', async () => {
+    let now = 1000, builds = 0, works = false;
+    const venue = loadClassic('js/venueDressing.js', {
+        BABYLON: {}, performance: { now: () => now }, log: { info() {}, warn() {}, error() {} }
+    }).window.VenueDressing;
+    const club = {
+        _crowdSourceContainers: [], _syncMirrorDouble: venue._syncMirrorDouble, _mirrorAvatarId: () => 'f1',
+        async _buildMirrorDouble() {
+            builds++;
+            if (works) this._mirrorDouble = { avatarId: 'f1' };
+            else if (builds === 1) throw new Error('offline');
+        }
+    };
+    const frames = async count => {
+        for (let i = 0; i < count; i++) {
+            club._syncMirrorDouble();
+            await new Promise(resolve => setImmediate(resolve));
+        }
+    };
+    await frames(20);
+    assert.equal(builds, 1, 'a rejected load waits');
+    now += 5000;
+    await frames(20);
+    assert.equal(builds, 2, 'a load that resolves without a reflection waits too');
+    now += 5000;
+    works = true;
+    await frames(20);
+    assert.equal(builds, 3);
+    assert.equal(club._mirrorDouble.avatarId, 'f1');
+});
+
+test('a mirror build overtaken by another choice does not delay returning to that character', async () => {
+    const venue = loadClassic('js/venueDressing.js', {
+        BABYLON: {}, performance: { now: () => 1000 }, log: { info() {}, warn() {}, error() {} }
+    }).window.VenueDressing;
+    const pending = [];
+    let chosen = 'f1';
+    const club = {
+        _crowdSourceContainers: [], _syncMirrorDouble: venue._syncMirrorDouble, _mirrorAvatarId: () => chosen,
+        _disposeMirrorDouble() { this._mirrorDouble = null; },
+        _buildMirrorDouble(avatarId) {
+            return new Promise(resolve => pending.push(() => {
+                if (avatarId === chosen) this._mirrorDouble = { avatarId };
+                resolve();
+            }));
+        }
+    };
+    const settle = async index => {
+        pending[index]();
+        await new Promise(resolve => setImmediate(resolve));
+    };
+    club._syncMirrorDouble();
+    chosen = 'm1';
+    club._syncMirrorDouble();
+    await settle(0); // The overtaken f1 build ends with no reflection.
+    await settle(1);
+    assert.equal(club._mirrorDouble.avatarId, 'm1');
+    chosen = 'f1';
+    club._syncMirrorDouble();
+    assert.equal(pending.length, 3, 'f1 is built again straight away');
+});
+
 test('a drag belongs to the pointer that started it: the other hand cannot steer or end it', () => {
     const { window } = loadClassic('js/club/10-ui.js', { VRClubAnimationFinish: class {}, BABYLON: {}, log: { info() {}, warn() {}, error() {} } });
     const club = Object.create(window.VRClubUI.prototype);

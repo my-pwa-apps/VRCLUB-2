@@ -1905,7 +1905,10 @@ and regenerate a colliding batch. A reimport cannot reset consumed codes. Dashbo
 existing hashes and within-batch duplicates, then uses an atomic insert/audit transaction.
 Old 32-character hexadecimal invitations retain their original normalization and hash.
 Numeric redemption uses D1 `access_rate_limits`: 30/IP per 10 minutes, 10/verified account per
-10 minutes and 300 globally per hour, before the conditional redemption update.
+10 minutes and 300 globally per hour, before the conditional redemption update. The site-wide
+quota is spent LAST, so signed-out or throttled requests cannot lock everyone else out.
+`/payments/checkout` (10) and `/claim` (20) are limited per IP per 10 minutes before Stripe is
+called, and answer with generic errors (details only in Worker logs).
 The gate stages the invitation only in memory, guides code → email → verification, then redeems
 and registers this browser if a slot is free. Both eight-digit fields have read-only numeric displays,
 physical-key/paste support and a 3×4 on-screen keypad. The UI accepts numeric invitations only;

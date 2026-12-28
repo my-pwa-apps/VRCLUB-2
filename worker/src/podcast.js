@@ -352,7 +352,8 @@ export async function handlePodcast(request, url, origin) {
         }
     }
 
-    const name = decodeURIComponent(url.pathname.slice(PODCAST_STREAM_PREFIX.length));
+    let name;
+    try { name = decodeURIComponent(url.pathname.slice(PODCAST_STREAM_PREFIX.length)); } catch { return text(404, 'not found', cors); }
     if (!isStreamName(name)) return text(404, 'not found', cors);
     return streamEpisode(request, COLOURIZON_STREAM_BASE, name, cors);
 }
