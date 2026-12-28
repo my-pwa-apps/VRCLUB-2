@@ -6837,6 +6837,27 @@ test('a dropped on-demand episode reconnects at its position; live streams resta
     assert.equal(audio.currentTime, 1834.5);
 });
 
+test('the character rim light takes the colour of what is lit, and follows blackout at once', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {}, BABYLON: {} });
+    const Core = window.VRClubAnimationCore;
+    const club = {
+        _ambientLight: { intensity: 0, diffuse: { r: 0, g: 0, b: 0 } }, _rimLight: { r: 0, g: 0, b: 0, strength: 0 },
+        vrSettings: { desktop: { ambientIntensity: 0.1 } }, masterIntensity: 1,
+        lightsActive: true, currentSpotColor: { r: 0.2, g: 0, b: 0.5 }
+    };
+    const frames = count => { for (let i = 0; i < count; i++) Core.prototype.updateRoomBounce.call(club, { dtScale: 1 }); };
+    frames(600);
+    assert.ok(Math.abs(club._rimLight.b - 1) < 0.01 && Math.abs(club._rimLight.r - 0.4) < 0.01, 'the hue at full saturation');
+    assert.ok(Math.abs(club._rimLight.strength - Core.RIM_STRENGTH) < 0.001);
+    club.masterIntensity = 0;
+    frames(1);
+    assert.equal(club._rimLight.strength, 0, 'blackout is immediate');
+    club.masterIntensity = 1;
+    club.lightsActive = false;
+    frames(600);
+    assert.equal(club._rimLight.strength, 0, 'no backlight without a lit fixture');
+});
+
 test('VR viewpoints preserve seated eye height and orientation without moving the desktop camera', () => {
     const BABYLON = require('../js/vendor/babylon.js');
     const { window } = loadClassic('js/club/10-ui.js', {

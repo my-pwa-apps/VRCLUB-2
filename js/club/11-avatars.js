@@ -103,7 +103,42 @@ class VRClubAvatars extends window.VRClubAudio {
                 tex.anisotropicFilteringLevel = aniso;
             });
 
+            this._attachRimLight?.(mat);
         });
+    }
+
+    /**
+     * A thin backlight along people's outlines, tinted by the room's lights (see updateRoomBounce), so they stand out
+     * without brightening the venue. One shared uniform: no light slot and no per-frame material writes.
+     */
+    _attachRimLight(material) {
+        if (!material || material._vrclubRim || typeof BABYLON.MaterialPluginBase !== 'function' ||
+            !material.getClassName?.().startsWith('PBR')) return;
+        const rim = this._rimLight || (this._rimLight = { r: 0, g: 0, b: 0, strength: 0 });
+        material._vrclubRim = new class extends BABYLON.MaterialPluginBase {
+            constructor() {
+                super(material, 'VRClubRim', 220, undefined, true, true);
+                this.doNotSerialize = true;
+            }
+            getUniforms() {
+                return { externalUniforms: ['vrclubRim'] };
+            }
+            bindForSubMesh(_buffer, _scene, _engine, subMesh) {
+                subMesh.effect.setFloat4('vrclubRim', rim.r, rim.g, rim.b, rim.strength);
+            }
+            getCustomCode(shaderType) {
+                if (shaderType !== 'fragment') return null;
+                return {
+                    CUSTOM_FRAGMENT_DEFINITIONS: 'uniform vec4 vrclubRim;',
+                    // Only near-grazing pixels, stronger on upward edges as if lit from the rig above.
+                    CUSTOM_FRAGMENT_BEFORE_FOG: `{
+                        float vrclubEdge = 1.0 - clamp(abs(dot(normalW, viewDirectionW)), 0.0, 1.0);
+                        vrclubEdge *= vrclubEdge * vrclubEdge;
+                        finalColor.rgb += vrclubRim.rgb * (vrclubRim.a * vrclubEdge * (0.4 + 0.6 * clamp(normalW.y + 0.5, 0.0, 1.0)));
+                    }`
+                };
+            }
+        }();
     }
 
     /**
