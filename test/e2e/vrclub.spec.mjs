@@ -308,7 +308,8 @@ test('production build initializes a rendered club without browser errors', { ta
                     emitter: club._laserSheetFanB.sheet.parent.name,
                     rightYaw: club._laserSheetMounts.ceilingRight.housing.rotation.y,
                     leftYaw: club._laserSheetMounts.ceilingLeft.housing.rotation.y,
-                    rightSlitLit: club._laserSheetMounts.ceilingRight.aperture.material.emissiveColor.g > 0
+                    // The slit takes the cycling laser colour (red, green or blue): check it emits, not which channel.
+                    rightSlitLit: ['r', 'g', 'b'].some(c => club._laserSheetMounts.ceilingRight.aperture.material.emissiveColor[c] > 0)
                 },
                 projectors: ['laserSheetSource', 'laserSheetSourceRight'].map(name => {
                     const mesh = club.scene.getMeshByName(name);
