@@ -109,6 +109,8 @@ test('private availability only probes explicit bounded room names; no stored or
 
 test('room lookups are rate limited persistently and database errors are explicit', { skip: !DatabaseSync }, async t => {
     const { env, request } = await setup(t);
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now); // The limit is a fixed one-minute window: do not straddle two.
     for (let i = 0; i < 30; i++) assert.equal((await handleRoomDirectory(request(), env, 'https://club.example')).status, 200);
     assert.equal((await handleRoomDirectory(request(), env, 'https://club.example')).status, 429);
     assert.equal((await handleRoomDirectory(request(), {}, 'https://club.example')).status, 503);

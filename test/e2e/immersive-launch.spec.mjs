@@ -60,19 +60,23 @@ test('a member headset loads the phone\u2019s music and never sends the guest ou
     expect(sources).toContain('ADD FROM PHONE');
     expect(sources).not.toContain('ADD URL / FILE / FOLDER');
 
-    await pressMenu(page, 'page');
-    // The first enabled "page" button on that page is ADD FROM PHONE, the only one there.
-    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPage)).toBe('musicPhone');
-    expect(await labels()).toContain('SYNC NOW');
-    const header = await page.evaluate(() => window.vrClub._immersive.pageText('musicPhone'));
-    expect(header.subtitle).toMatch(/\/LINK\/\?MUSIC=1 ON YOUR PHONE$/);
+    await pressMenu(page, 'phoneOpen');
+    expect(await page.evaluate(() => window.vrClub._vrQuickMenuPage)).toBe('phoneCompanion');
+    expect(await labels()).toContain('SYNC SAVED MUSIC');
+    expect(await page.evaluate(() => window.vrClub._vrQuickMenuButtons
+        .find(button => button.mesh.isEnabled() && button.label === 'ON YOUR PHONE').detail)).toMatch(/\/link\/\?music=1$/);
 
-    // The owner adds a second link on the phone; SYNC NOW brings it in without leaving VR.
+    // The owner adds a second link on the phone; SYNC SAVED MUSIC brings it in without leaving VR.
     state.music = [...state.music, { url: 'https://audio.example/e2e/second.mp3', name: 'Second' }];
-    await pressMenu(page, 'musicSync');
+    await page.evaluate(() => {
+        const club = window.vrClub, show = club.showErrorMessage.bind(club);
+        window.menuMessages = [];
+        club.showErrorMessage = (message, ...rest) => { window.menuMessages.push(message); return show(message, ...rest); };
+    });
+    await pressMenu(page, 'phoneTransfer');
     await page.waitForFunction(() => window.vrClub.musicLibrary.items.length === 2);
     expect(await page.evaluate(() => window.vrClub.musicLibrary.items.map(item => item.name))).toEqual(['Phone set', 'Second']);
-    expect(await page.evaluate(() => window.vrClub._immersive.musicStatus)).toBe('2 LINKS LOADED');
+    await expect.poll(() => page.evaluate(() => window.menuMessages)).toContain('Saved music synced. Current playback is unchanged.');
 
     // The panels that need a keyboard or a window explain themselves instead of leaving the headset.
     await page.evaluate(() => window.vrClub._openQuestPanel('music'));

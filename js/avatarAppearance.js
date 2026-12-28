@@ -431,6 +431,8 @@ window.PersonalAppearance = {
             return entry;
         }
         const entry = AvatarAppearance.instantiate(container, prefix, appearance, this.materialFactory).entry;
+        // A personal wardrobe has its own private materials, not the prepared source ones.
+        for (const root of entry.rootNodes) for (const mesh of root.getChildMeshes()) this._attachRimLight?.(mesh.material);
         const record = container._wardrobeRecord;
         if (record) {
             record.users++;

@@ -1537,11 +1537,20 @@ const VenueDressing = {
         if (double && double.avatarId === avatarId && (double.characterStyle || 'quaternius') === style &&
             (double.appearanceKey || '') === appearanceKey) return;
         if (double) this._disposeMirrorDouble();
-        if (!avatarId || this._mirrorDoubleLoading === key) return;
+        // Before the crowd sources exist there is nothing to try yet, so that must not count as a failure.
+        if (!avatarId || !this._crowdSourceContainers || this._mirrorDoubleLoading === key) return;
+        const failed = this._mirrorDoubleFailed;
+        if (failed && failed.key === key && performance.now() < failed.retryAt) return;
         this._mirrorDoubleLoading = key;
         this._buildMirrorDouble(avatarId)
             .catch(err => log.warn('Could not build the mirror reflection of your character:', err))
-            .finally(() => { if (this._mirrorDoubleLoading === key) this._mirrorDoubleLoading = null; });
+            .finally(() => {
+                // A superseded build says nothing about whether its character can be loaded.
+                if (this._mirrorDoubleLoading !== key) return;
+                this._mirrorDoubleLoading = null;
+                // This runs every frame: a model that failed to load or build must not be refetched back to back.
+                if (!this._mirrorDouble) this._mirrorDoubleFailed = { key, retryAt: performance.now() + 5000 };
+            });
     },
 
     async _buildMirrorDouble(avatarId) {

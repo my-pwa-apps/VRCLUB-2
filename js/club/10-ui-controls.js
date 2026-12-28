@@ -917,7 +917,6 @@ class VRClubControls extends VRClubAnimationFinish {
             laserBrightness: 1,
             ledWallBrightness: 1,
             mirrorBallBrightness: 1,
-            mirrorBallBrightness: 1,
             gashouderRoofActive: true,
             gashouderRoofBrightness: 1,
             gashouderRoofPattern: -1,

@@ -100,7 +100,8 @@ test('the club stays inside its render-submission and texture-budget ceilings', 
     expect(desktopBudget.topMeshesByProxyDraws.length).toBeGreaterThan(0);
     expect(desktopBudget.topMaterialsByProxyDraws.length).toBeGreaterThan(0);
     expect(desktopBudget.shadowMaps).toEqual([]);
-    expect(desktopBudget.reflectionProbe.refreshRate).toBe(0);
+    // The probe only feeds SSR, which the balanced tier does not run.
+    expect(desktopBudget.reflectionProbe).toBeNull();
 
     await enterVR(page, { floorPosition: [0, 0, -12] });
     await pinBudgetCue(page);
@@ -125,5 +126,5 @@ test('the club stays inside its render-submission and texture-budget ceilings', 
     expect(Object.values(xrBudget.drawsBySubsystem).reduce((sum, draws) => sum + draws, 0))
         .toBe(xrBudget.activeSubmeshProxyDraws);
     expect(xrBudget.shadowMaps).toEqual([]);
-    expect(xrBudget.reflectionProbe.refreshRate).toBe(0);
+    expect(xrBudget.reflectionProbe).toBeNull();
 });

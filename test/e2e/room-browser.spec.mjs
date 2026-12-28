@@ -72,7 +72,7 @@ test('host DJ presence and audio effects reach the real club, survive late join 
             return { enabled: button.mesh.isEnabled(), value: club._vrQuickMenuButtonValue(button, false),
                 desk: club._vjDeskButtonState(window.VJDeskLayout.buttons.show.find(item => item.kind === 'dj')).value };
         });
-        expect(vr).toEqual({ enabled: true, value: 'HOST SENT DJ HOME', desk: 'HOST SENT HOME' });
+        expect(vr).toEqual({ enabled: true, value: 'HOST SENT DJ HOME', desk: 'HOST SENT DJ HOME' });
 
         // A personal hide survives the host bringing the room DJ back; unhiding cannot clear the host effects.
         await page.evaluate(() => window.vrClub.setPeopleVisible('dj', false));

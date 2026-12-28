@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { Blob } from 'node:buffer';
@@ -6836,6 +6837,27 @@ test('a dropped on-demand episode reconnects at its position; live streams resta
     assert.equal(audio.currentTime, 1834.5);
 });
 
+test('the character rim light takes the colour of what is lit, and follows blackout at once', () => {
+    const { window } = loadClassic('js/club/07-animation-core.js', { VRClubEffects: class {}, BABYLON: {} });
+    const Core = window.VRClubAnimationCore;
+    const club = {
+        _ambientLight: { intensity: 0, diffuse: { r: 0, g: 0, b: 0 } }, _rimLight: { r: 0, g: 0, b: 0, strength: 0 },
+        vrSettings: { desktop: { ambientIntensity: 0.1 } }, masterIntensity: 1,
+        lightsActive: true, currentSpotColor: { r: 0.2, g: 0, b: 0.5 }
+    };
+    const frames = count => { for (let i = 0; i < count; i++) Core.prototype.updateRoomBounce.call(club, { dtScale: 1 }); };
+    frames(600);
+    assert.ok(Math.abs(club._rimLight.b - 1) < 0.01 && Math.abs(club._rimLight.r - 0.4) < 0.01, 'the hue at full saturation');
+    assert.ok(Math.abs(club._rimLight.strength - Core.RIM_STRENGTH) < 0.001);
+    club.masterIntensity = 0;
+    frames(1);
+    assert.equal(club._rimLight.strength, 0, 'blackout is immediate');
+    club.masterIntensity = 1;
+    club.lightsActive = false;
+    frames(600);
+    assert.equal(club._rimLight.strength, 0, 'no backlight without a lit fixture');
+});
+
 test('VR viewpoints preserve seated eye height and orientation without moving the desktop camera', () => {
     const BABYLON = require('../js/vendor/babylon.js');
     const { window } = loadClassic('js/club/10-ui.js', {
@@ -6860,6 +6882,12 @@ test('VR viewpoints preserve seated eye height and orientation without moving th
     move.call(club, 'djBooth');
     assert.equal(xrCamera.position.y, 1.65);
     assert.equal(club._walkLevel, 0.5, 'the booth preset records the riser height');
+    club.isPeopleVisible = () => true;
+    move.call(club, 'djBooth');
+    assert.equal(xrCamera.position.x, 1.2, 'arrives beside the resident DJ');
+    club.performingAsDJ = true;
+    move.call(club, 'djBooth');
+    assert.equal(xrCamera.position.x, 0, 'a performing guest takes the decks');
     move.call(club, 'danceFloor');
     assert.equal(xrCamera.position.y, 1.15);
     assert.equal(xrCamera.position.x, -2.8);
@@ -7362,6 +7390,83 @@ test('uploaded avatar selection is local, persistent and independent of the pers
     assert.equal(personal.disposed, true);
     assert.equal(club.setCustomAvatarSelected(true), false);
     assert.match(errors.at(-1), /Upload a personal avatar/);
+});
+
+test('a mirror character that cannot be built is retried after a delay, not on every frame', async () => {
+    let now = 1000, builds = 0, works = false;
+    const venue = loadClassic('js/venueDressing.js', {
+        BABYLON: {}, performance: { now: () => now }, log: { info() {}, warn() {}, error() {} }
+    }).window.VenueDressing;
+    const club = {
+        _crowdSourceContainers: [], _syncMirrorDouble: venue._syncMirrorDouble, _mirrorAvatarId: () => 'f1',
+        async _buildMirrorDouble() {
+            builds++;
+            if (works) this._mirrorDouble = { avatarId: 'f1' };
+            else if (builds === 1) throw new Error('offline');
+        }
+    };
+    const frames = async count => {
+        for (let i = 0; i < count; i++) {
+            club._syncMirrorDouble();
+            await new Promise(resolve => setImmediate(resolve));
+        }
+    };
+    await frames(20);
+    assert.equal(builds, 1, 'a rejected load waits');
+    now += 5000;
+    await frames(20);
+    assert.equal(builds, 2, 'a load that resolves without a reflection waits too');
+    now += 5000;
+    works = true;
+    await frames(20);
+    assert.equal(builds, 3);
+    assert.equal(club._mirrorDouble.avatarId, 'f1');
+});
+
+test('a mirror build overtaken by another choice does not delay returning to that character', async () => {
+    const venue = loadClassic('js/venueDressing.js', {
+        BABYLON: {}, performance: { now: () => 1000 }, log: { info() {}, warn() {}, error() {} }
+    }).window.VenueDressing;
+    const pending = [];
+    let chosen = 'f1';
+    const club = {
+        _crowdSourceContainers: [], _syncMirrorDouble: venue._syncMirrorDouble, _mirrorAvatarId: () => chosen,
+        _disposeMirrorDouble() { this._mirrorDouble = null; },
+        _buildMirrorDouble(avatarId) {
+            return new Promise(resolve => pending.push(() => {
+                if (avatarId === chosen) this._mirrorDouble = { avatarId };
+                resolve();
+            }));
+        }
+    };
+    const settle = async index => {
+        pending[index]();
+        await new Promise(resolve => setImmediate(resolve));
+    };
+    club._syncMirrorDouble();
+    chosen = 'm1';
+    club._syncMirrorDouble();
+    await settle(0); // The overtaken f1 build ends with no reflection.
+    await settle(1);
+    assert.equal(club._mirrorDouble.avatarId, 'm1');
+    chosen = 'f1';
+    club._syncMirrorDouble();
+    assert.equal(pending.length, 3, 'f1 is built again straight away');
+});
+
+test('a model loaded from the gzipped build yields the exact source bytes; plain GLB passes through', async () => {
+    let served;
+    const { window } = loadClassic('js/modelLoader.js', {
+        Blob, Response, DecompressionStream: globalThis.DecompressionStream, fetchBufferWithTimeout: async () => served
+    });
+    const source = Uint8Array.from({ length: 5000 }, (_, i) => i % 7 === 0 ? 0x1f : (i * 31) % 256);
+    source.set([0x67, 0x6c, 0x54, 0x46]);
+    const loader = { log: { info() {}, error() {} }, abortController: { signal: null } };
+    for (const bytes of [gzipSync(source), source]) {
+        served = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        const result = await window.ModelLoader.prototype.downloadModel.call(loader, './js/models/x.glb');
+        assert.deepEqual(new Uint8Array(result), source);
+    }
 });
 
 test('a drag belongs to the pointer that started it: the other hand cannot steer or end it', () => {

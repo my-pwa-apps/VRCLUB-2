@@ -34,7 +34,8 @@ test('real seated people keep relaxed elbows and planted feet in lightweight, de
                 f.groups = f.preview.entry.animationGroups;
             } else {
                 f.preview = null;
-                f.container = await B.SceneLoader.LoadAssetContainerAsync('', `js/models/${model}.glb`, f.scene);
+                const bytes = await window.ModelLoader.inflate(await (await fetch(`js/models/${model}.glb`)).arrayBuffer());
+                f.container = await B.SceneLoader.LoadAssetContainerAsync('', URL.createObjectURL(new Blob([bytes])), f.scene, null, '.glb');
                 for (const group of f.container.animationGroups) group.stop();
                 const entry = f.container.instantiateModelsToScene(name => name, false, { doNotInstantiate: true });
                 f.root = entry.rootNodes[0];

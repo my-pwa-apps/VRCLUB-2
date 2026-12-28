@@ -89,7 +89,7 @@ test('phone lighting backup requires explicit replacement and rejects invalid up
     await expect(page.getByRole('button', { name: 'Confirm replace account backup' })).toBeVisible();
     expect(state.lighting).toBeNull();
     await page.getByRole('button', { name: 'Confirm replace account backup' }).click();
-    expect(state.lighting).toEqual(backup);
+    await expect.poll(() => state.lighting).toEqual(backup);
     await expect(page.getByRole('status')).toContainText('saved');
 });
 
@@ -115,7 +115,7 @@ test('phone rename is staged and concurrent account changes are not overwritten'
     expect(state.lighting.slots[0].name).toBe('Original');
 });
 
-test('an unverified owner pairs a headset: code, email, email code, confirm', async ({ page }) => {
+test('an unverified owner pairs a headset: code, email, email code, confirm', { tag: '@smoke' }, async ({ page }) => {
     const state = await fakeApi(page, { verified: false, entitled: true });
     await page.goto('/link/?code=12345678');
     // The code in the URL is taken once and removed from the address bar.
@@ -198,7 +198,7 @@ test('the owner manages the headset\u2019s music list from the phone: add, rejec
     await page.getByLabel('Name (optional)').fill('Friday set');
     await page.getByLabel('Name (optional)').press('Enter');
     await expect(page.locator('.music-list li')).toHaveCount(2);
-    await expect(page.getByRole('status')).toContainText('Sync now');
+    await expect(page.getByRole('status')).toContainText('Sync saved music');
     expect(state.music).toEqual([{ url: 'https://audio.example/one.mp3', name: 'One' }, { url: 'https://audio.example/two.mp3', name: 'Friday set' }]);
 
     await page.getByRole('button', { name: 'Remove One' }).click();

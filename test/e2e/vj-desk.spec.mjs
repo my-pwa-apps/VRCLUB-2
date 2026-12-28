@@ -187,7 +187,7 @@ test('aesthetic show and independent sheet controls use shared desktop, VR and d
         out.program = club.showDirector.program;
         out.manual = club.vjManualMode;
         out.pages = {
-            show: club._vrQuickMenuPageDefinitions('show').some(b => b.control === 'cycleShowProgram'),
+            show: club._vrQuickMenuPageDefinitions('show').some(b => b.action === 'showMood' && b.value === 'aesthetic'),
             sheet: club._vrQuickMenuPageDefinitions('sheetSettings').map(b => b.control).filter(Boolean)
         };
         club.showDirector.forceMovement('pulse');
