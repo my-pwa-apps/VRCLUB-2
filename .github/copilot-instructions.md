@@ -856,6 +856,10 @@ the mirror-only e2e still guards it on 9.28.0) clear-coat path can read uninitia
 hemispheric light remains. This produces a white floor/foreground in mirror-only cues,
 not extra fog. The ambient specular term keeps `SPECULARTERM` enabled without another light.
 
+Characters carry a rim light (`_attachRimLight()` in `11-avatars.js`, a fragment-only plugin with one shared uniform
+set by `updateRoomBounce()`): it takes the lit fixtures' colour, follows the show master and adds no light. Attach it
+before a material first renders; `_prepareAvatarMaterials` and `_instantiatePlayer` do.
+
 ### VR opacity
 VR stereoscopic rendering is hypersensitive to transparency. On every mesh of a loaded model:
 
