@@ -1,5 +1,19 @@
 # VR Club
 
+### Paradiso Amsterdam venue
+
+A third selectable venue (**Venue** on the splash screen, or `?venue=paradiso`) recreates
+the main hall of Paradiso, the former 1880 Vrije Gemeente church: the long hall with its
+two horseshoe balconies (reached by a walkable gallery stair) and cast-iron columns, the wooden barrel vault, the apse with its
+three stained-glass windows, the stage and the rear bar. It is laid out from the venue's
+published 1:100 floor plan; heights that the plan does not give are estimates. The windows
+and ornament are original artwork, not copies of the real ones. Five lighting identities
+(Paradiso Classic, Amsterdam Techno, House & Disco, Trance, Architectural) are on the
+**Show** panel and the VR **SHOW** page, and the desktop has a spectator camera. Paradiso
+rooms are separate from the other venues' rooms. Nothing here is deployed automatically.
+See [docs/paradiso](docs/paradiso/implementation.md) for references, limitations,
+performance and validation notes. This is an independent, unofficial recreation.
+
 ### Selective production reliability and venue port
 
 `js/restroomInteractions.js` owns acknowledged shared toilet-seat/lid, flush and tap
@@ -252,6 +266,12 @@ js/gashouderVenue.js       Separate Gashouder shell, roof, stage, event rig, pre
 js/gashouderExperience.js  Optional, local Gashouder tabletop effect and its shared decorative props
 js/gashouderGPUCrowd.js    Opt-in interpolated bone-texture batches for background Gashouder dancers
 js/laserSheetShadows.js    Projector-depth shadows for the Gashouder laser sheets and sampled smoke
+js/venues.js               Selectable venue registry and per-venue relay room namespaces
+js/paradisoLayout.js       Paradiso dimensions, walking surfaces, viewpoints, people placement and optics (pure data and maths)
+js/paradisoArt.js          Original, runtime-painted stained glass, friezes, openwork and wall art for Paradiso
+js/paradisoShow.js         Paradiso's five lighting identities and the eased architectural light of the hall
+js/paradisoVenue.js        The Paradiso main hall: shell, vault, columns, two balconies, apse windows, stage, bar, FOH and lights
+js/paradisoExperience.js   Paradiso detail levels, balcony audience, crowd LOD, room ambience and the desktop spectator camera
 js/characterCatalog.js     Generated CC0 MakeHuman adult cast, measured eyes, NPC assignments and compatible player IDs
 js/characterStyles.js      Shared room style, personal lightweight override and live model replacement preserving NPC/session state
 js/avatarRig.js            Procedural player body on the dancer skeleton: planted gait, turning, head, IK arms and legs

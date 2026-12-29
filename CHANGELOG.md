@@ -11,6 +11,17 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
 
 ## [Unreleased]
 
+### Added
+
+- **Paradiso Amsterdam venue** (`?venue=paradiso` or the splash **Venue** selector): a recreation of the main hall from its published 1:100 floor plan
+  and the 1879 sections, with both horseshoe galleries and a walkable stair to them, cast-iron columns, the wooden barrel vault, original stained glass in the three apse windows,
+  the stage, rear bar and FOH. Five lighting identities, VR and desktop viewpoints, a desktop spectator camera, its own room acoustics, per-tier crowd
+  and balcony audience, and separate multiplayer rooms. See `docs/paradiso/`. Not tested on a physical headset.
+
+### Fixed
+
+- The "Self-service water" and "Room feedback" panels were painted upside down in every venue.
+
 ### Security
 
 - The multiplayer relay now enforces a browser `Origin` allow-list, a room cap (now 8 guests),

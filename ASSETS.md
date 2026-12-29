@@ -1,5 +1,14 @@
 # Third-party assets
 
+## Paradiso Amsterdam venue
+
+`textures/paradisoFloor/` (Poly Haven [Wood Floor Worn](https://polyhaven.com/a/wood_floor_worn), Dimitrios Savva),
+`textures/paradisoStage/` ([Dark Wooden Planks](https://polyhaven.com/a/dark_wooden_planks), Amal Kumar) and
+`textures/paradisoPlaster/` ([Painted Plaster Wall](https://polyhaven.com/a/painted_plaster_wall), Amal Kumar) are
+**CC0**: 1K diffuse, DirectX normal and packed ARM (as ORM), re-encoded. Its stained glass and ornament are original
+work painted at runtime; no photograph or artwork of the real hall is included. Details, references and the name notice:
+[docs/paradiso/asset-licences.md](docs/paradiso/asset-licences.md).
+
 ## Selectively ported venue finishes and restroom mechanics
 
 The following Poly Haven textures are **CC0**:
