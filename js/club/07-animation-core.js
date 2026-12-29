@@ -287,7 +287,7 @@ class VRClubAnimationCore extends VRClubEffects {
 
         // The headset gets less bounce, not more: flat fill is what kills contrast at life size.
         const maxBounce = this.isInVRMode ? 0.15 : 0.28;
-        const targetIntensity = Math.min(maxBounce, settings.ambientIntensity + reflectedEnergy);
+        const targetIntensity = Math.min(maxBounce, settings.ambientIntensity + reflectedEnergy) * (this._roomBounceScale ?? 1);
         const retention = 1 - Math.pow(1 - 0.045, ctx.dtScale);
         ambient.intensity += (targetIntensity - ambient.intensity) * retention;
 

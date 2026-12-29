@@ -62,10 +62,12 @@ checks; the existing unit and contract tests pass.
 1. Open `…/?venue=paradiso`, start VR: you stand near the entrance, facing the stage.
 2. Compare eye height and door/railing/stage scale with your expectation.
 3. Walk onto the raised sides and rear (two 0.2 m steps); confirm no jitter or falling through.
-4. Try walking into the stage, columns and walls; none should be passable.
+4. Try walking into the stage face, columns and walls; none should be passable.
 5. Teleport (comfort mode) onto the floor, raised areas, stage and both galleries.
-6. Walk the stair left of the FOH desk up to both galleries and back down; check comfort on the
-   flights and turns.
+6. Walk out into the entrance vestibule, up a front stair and the long flight to both galleries and
+   back; check comfort on the flights and turns.
+6a. Walk up the steps at either end of the stage; check the DJ table holds the desk comfortably and
+    the hall feels dark enough (and not too dark to move around).
 7. Use the VR menu: both travel pages, each gallery, the DJ view; return to the floor.
 8. Cycle all five Show programs; trigger **Drop Now**; check that Safe Mode removes flashes.
 9. Listen on the floor, under a gallery and from the gallery; music should change subtly, never

@@ -82,6 +82,24 @@ test('each dancer and guest is a different character model that exists, on every
     }
 });
 
+test('steps at both ends of the stage climb from the raised side floor onto it', () => {
+    const { steps, frontZ, height } = P.stage;
+    for (const side of [-1, 1]) {
+        const x = side * (steps.x0 + steps.x1) / 2;
+        near(walk([[x, frontZ + steps.run + 0.5], [x, frontZ - 0.6]], P.sideFloor.height), height, 0.01);
+        near(walk([[x, frontZ - 0.6], [x, frontZ + steps.run + 0.5]], height), P.sideFloor.height, 0.01);
+    }
+});
+
+test('the DJ table holds the VJ desk panels that stand either side of the console', () => {
+    // vjDesk.js: two 1.32 m panels centred 1.28 m either side, turned 0.3 rad toward the operator.
+    const panelEdge = 1.28 + 1.32 / 2 * Math.cos(0.3);
+    assert.ok(P.dj.tableWidth / 2 >= panelEdge, `table half width ${P.dj.tableWidth / 2} < panel edge ${panelEdge}`);
+    const backZ = P.dj.tableZ - P.dj.tableDepth / 2;
+    assert.ok(backZ - P.stage.rearZ > 1, 'room to stand behind the table');
+    assert.ok(P.stage.frontZ - (P.dj.tableZ + P.dj.tableDepth / 2) > 0.5, 'the table stays clear of the stage edge');
+});
+
 test('the entrance wing and the 1879 stairs lead to both galleries and out into the street', () => {
     const f = P.foyer, [first, second] = P.balconies;
     // From the dance floor through the porch and vestibule, up the right-hand stair to the first gallery.

@@ -174,6 +174,13 @@
 
     const ease = (value, target, follow) => value + (target - value) * follow;
 
+    // Club programs keep the architecture as a dim silhouette so the show carries the room; Architectural is the
+    // house-lights look. `env` scales the environment reflections and `bounce` the shared ambient fill.
+    const HOUSE = Object.freeze({
+        club: Object.freeze({ env: 0.3, fill: 0.15, wash: 0.4, window: 0.7, bulb: 0.6, bounce: 0.35 }),
+        lit: Object.freeze({ env: 1, fill: 1, wash: 1, window: 1, bulb: 1, bounce: 1 })
+    });
+
     const ParadisoLighting = {
         /** Per frame: ease the hall's own light toward the cue, never flashing. */
         updateParadisoArchitecture(ctx) {
@@ -192,17 +199,26 @@
             const blackout = vj?.blackoutUntil > performance.now() || show?._blackoutBeats > 0;
             const dim = blackout ? 0.12 : master;
             const pulse = safe ? 0 : Math.min(1, this.kickPulse || 0);
+            const house = show?.program === 'architectural' ? HOUSE.lit : HOUSE.club;
             const current = state.current || (state.current = {
-                windowGlow: 1, washLevel: 0.8, fillLevel: 0.5, bulbLevel: 1,
+                windowGlow: house.window, washLevel: house.wash, fillLevel: 0.5 * house.fill, bulbLevel: house.bulb,
+                env: house.env, bounce: house.bounce,
                 wash: new BABYLON.Color3(1, 0.6, 0.3), fill: new BABYLON.Color3(1, 0.8, 0.55),
                 par: new BABYLON.Color3(1, 0.7, 0.4)
             });
             // Slow enough that no cue change reads as a flash.
             const follow = 1 - Math.exp(-dt / (safe ? 1.4 : 0.6));
-            current.windowGlow = ease(current.windowGlow, ramp(look.windowGlow, progress, 1) * dim, follow);
-            current.washLevel = ease(current.washLevel, ramp(look.washLevel, progress, 0.8) * dim, follow);
-            current.fillLevel = ease(current.fillLevel, ramp(look.fillLevel, progress, 0.5) * Math.max(0.3, dim), follow);
-            current.bulbLevel = ease(current.bulbLevel, ramp(look.bulbLevel, progress, 1) * Math.max(0.4, dim), follow);
+            current.windowGlow = ease(current.windowGlow, ramp(look.windowGlow, progress, 1) * dim * house.window, follow);
+            current.washLevel = ease(current.washLevel, ramp(look.washLevel, progress, 0.8) * dim * house.wash, follow);
+            current.fillLevel = ease(current.fillLevel,
+                ramp(look.fillLevel, progress, 0.5) * Math.max(0.3, dim) * house.fill, follow);
+            current.bulbLevel = ease(current.bulbLevel,
+                ramp(look.bulbLevel, progress, 1) * Math.max(0.4, dim) * house.bulb, follow);
+            current.env = ease(current.env, house.env, follow);
+            current.bounce = ease(current.bounce, house.bounce, follow);
+            const settings = this.isInVRMode ? this.vrSettings?.vr : this.vrSettings?.desktop;
+            this.scene.environmentIntensity = (settings?.environmentIntensity ?? 0.4) * current.env;
+            this._roomBounceScale = current.bounce;
             easeColour(current.wash, look.washColor || '#ff9a3c', follow);
             easeColour(current.fill, look.fillColor || '#ffc58a', follow);
             easeColour(current.par, look.parColor || '#ffb060', follow);
@@ -223,13 +239,13 @@
                 const b = current.bulbLevel * (1 + pulse * 0.1);
                 this._paradisoBulbMat.emissiveColor.set(b, 0.72 * b, 0.38 * b);
             }
-            if (state.parLens) state.parLens.emissiveColor.copyFrom(current.par).scaleInPlace(Math.min(1, current.washLevel));
+            if (state.parLens) state.parLens.emissiveColor.copyFrom(current.par).scaleInPlace(Math.min(1, current.washLevel / house.wash));
             state.fill.intensity = current.fillLevel;
             state.fill.diffuse.copyFrom(current.fill);
             if (state.stageLight) {
                 state.stageLight.diffuse.copyFrom(current.par);
                 // A floor under the wash keeps the DJ readable from the dance floor in quiet cues.
-                state.stageLight.intensity = 8 + 12 * current.washLevel;
+                state.stageLight.intensity = 11 + 10 * current.washLevel;
             }
         }
     };

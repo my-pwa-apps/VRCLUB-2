@@ -1891,15 +1891,16 @@ Third venue (`?venue=paradiso`): the main hall, the 1879 entrance wing with its 
 (`paradisoBuilding.js`) and a short Weteringschans; docs in `docs/paradiso/`. Rules:
 - `PARADISO_VENUE` (`paradisoLayout.js`) owns every dimension; +x is the guest's left facing the stage, +z the
   entrance. Change estimates there, not in geometry code; `ParadisoLayout.walkLevel()` is the walking authority
-  (beyond the rear wall only `OUTDOOR_SURFACES`; the stage is not climbable from the floor) and `viewpoints()`,
-  crowd and guest spots and walker rounds must stay on real surfaces (`test/paradiso.test.mjs`).
+  (beyond the rear wall only `OUTDOOR_SURFACES`; the stage is reached only by the `stage.steps` at both ends) and
+  `viewpoints()`, crowd and guest spots and walker rounds must stay on real surfaces (`test/paradiso.test.mjs`).
 - People: every dancer and guest is a distinct character model on every tier (no silhouettes). Walkers
   (`slot.walker`) replay a `MinglerClock` round of shared room time, so nobody sends positions; keep each leg on
   one floor level.
 - `Venues` (`js/venues.js`) namespaces relay rooms: Paradiso joins `<room>~paradiso` (no Worker change). Venue-specific
   branches key on `venueId === 'paradiso'`; NOCTURNE stays the default and its city, restroom and branding are not built.
 - Show programs live in `paradisoShow.js`; hall light (windows, washes, bulbs, stage light) eases there and never
-  flashes. Architectural replaces the strobing set-pieces.
+  flashes. Its `HOUSE` factors keep club programs dark (including `scene.environmentIntensity` and the ambient bounce
+  via `_roomBounceScale`); Architectural is the lit hall and replaces the strobing set-pieces.
 - Scoped lights (`paradisoFill`, `paradisoStageLight`) must reach meshes before their first draw (the DJ is added in
   `_applyDJ`); adding a light to compiled materials costs a rejected frame.
 - Original artwork only (`paradisoArt.js`); never copy the real stained glass.

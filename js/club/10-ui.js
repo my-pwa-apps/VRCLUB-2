@@ -834,7 +834,7 @@ class VRClubUI extends window.VRClubSocialUI {
     /** Surfaces the VR teleport arc may land on: the club floor, the balcony deck and stair, the entrance's floors and stair, the restroom floor, and the street. */
     _teleportFloorMeshes() {
         const venueFloors = this.venueId === 'paradiso'
-            ? [this._paradisoRaisedFloor, this._paradisoStageDeck, ...(this._paradisoWingFloors || []),
+            ? [this._paradisoRaisedFloor, this._paradisoStageDeck, this._paradisoStageSteps, ...(this._paradisoWingFloors || []),
                 ...(this._paradisoStreetFloors || []), ...(this._paradisoDecks || [])]
             : this.venueId === 'gashouder'
             ? [this.scene?.getMeshByName('gashouderStageTop'),

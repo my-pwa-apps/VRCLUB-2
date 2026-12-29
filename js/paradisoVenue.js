@@ -131,7 +131,7 @@
                 Object.assign(selected.dj_console.placement, { centerX: P.dj.x, centerZ: P.dj.tableZ - 0.1, bottomY: deckY });
             }
             if (selected.dj_monitor) {
-                Object.assign(selected.dj_monitor.placement, { centerX: -0.78, centerZ: P.dj.tableZ + 0.14, bottomY: deckY });
+                Object.assign(selected.dj_monitor.placement, { centerX: -0.78, centerZ: P.dj.tableZ + 0.3, bottomY: deckY });
             }
             for (const [key, x] of [['pa_speaker_left', -P.pa.x], ['pa_speaker_right', P.pa.x]]) {
                 const speaker = selected[key];
@@ -923,14 +923,15 @@
                 box('pWingSide', 0.06, stage.height, stage.frontZ - stage.rearZ, side * stage.wingHalfWidth, stage.height / 2,
                     (stage.frontZ + stage.rearZ) / 2);
                 // Monitor wedges at the front edge and side fills, as on the technical plan.
-                const wedge = box('pWedge', 0.62, 0.26, 0.45, side * 2.1, stage.height + 0.13, stage.frontZ - 0.35);
+                const wedge = box('pWedge', 0.62, 0.26, 0.45, side * 2.75, stage.height + 0.13, stage.frontZ - 0.35);
                 wedge.rotation.x = 0.35;
-                box('pSideFill', 0.62, 0.9, 0.55, side * 5.55, stage.height + 0.45, -7.75);
+                box('pSideFill', 0.62, 0.9, 0.55, side * 5.55, stage.height + 0.45, -9.0);
                 // Flight cases and racks in the wings stay out of the stage light so they read as dark gear.
-                box('pFlightCase', 1.1, 0.75, 0.7, side * 6.95, stage.height + 0.375, -8.6, wings);
-                box('pFlightCase', 0.8, 0.55, 0.6, side * 7.0, stage.height + 1.03, -8.55, wings);
-                box('pRack', 0.6, 1.25, 0.6, side * 7.35, stage.height + 0.625, -7.1, wings);
+                box('pFlightCase', 1.1, 0.75, 0.7, side * 6.55, stage.height + 0.375, -9.1, wings);
+                box('pFlightCase', 0.8, 0.55, 0.6, side * 6.6, stage.height + 1.03, -9.05, wings);
+                box('pRack', 0.6, 1.25, 0.6, side * 7.45, stage.height + 0.625, -9.1, wings);
             }
+            this._createParadisoStageSteps();
             // DJ table: a draped riser carrying the decks, mixer and monitors.
             const dj = P.dj;
             box('pDjTable', dj.tableWidth, dj.tableHeight - 0.05, dj.tableDepth, dj.x, stage.height + (dj.tableHeight - 0.05) / 2, dj.tableZ);
@@ -951,8 +952,8 @@
                 metal.push(mesh);
             };
             for (const side of [-1, 1]) {
-                for (const y of [0.02, 0.73]) trimStrip(1.12, 0.03, 0.72, side * 6.95, stage.height + y, -8.6);
-                trimStrip(0.62, 0.02, 0.02, side * 2.1, stage.height + 0.27, stage.frontZ - 0.13);
+                for (const y of [0.02, 0.73]) trimStrip(1.12, 0.03, 0.72, side * 6.55, stage.height + y, -9.1);
+                trimStrip(0.62, 0.02, 0.02, side * 2.75, stage.height + 0.27, stage.frontZ - 0.13);
             }
             merge(metal, 'paradisoCaseEdges', mats.metal);
 
@@ -962,16 +963,16 @@
                 path: points.map(([x, y, z]) => V3(x, y, z)), radius: 0.018, tessellation: 5
             }, this.scene));
             const y = stage.height + 0.02;
-            run([[-0.9, y, -8.2], [-2.2, y, -8.3], [-3.8, y, -7.6], [-5.4, y, -7.3], [-5.9, y, -7.0]]);
-            run([[0.9, y, -8.2], [2.4, y, -8.5], [4.1, y, -8.1], [5.5, y, -7.2], [5.9, y, -6.9]]);
-            run([[2.1, y, -7.2], [2.3, y, -6.6], [2.35, stage.height - 0.2, -6.41], [2.4, 0.1, -6.4]]);
+            run([[-2.3, y, -7.9], [-3.0, y, -8.3], [-3.8, y, -7.9], [-5.4, y, -7.6], [-5.9, y, -7.2]]);
+            run([[2.3, y, -7.9], [3.0, y, -8.5], [4.1, y, -8.1], [5.5, y, -7.6], [5.9, y, -7.2]]);
+            run([[2.45, y, -7.4], [2.35, y, -6.7], [2.35, stage.height - 0.2, -6.41], [2.4, 0.1, -6.4]]);
             merge(cables, 'paradisoCables', mats.gear);
 
             const leds = [];
             for (const side of [-1, 1]) {
                 for (let i = 0; i < 4; i++) {
                     const led = BABYLON.MeshBuilder.CreateBox('pRackLed', { width: 0.025, height: 0.025, depth: 0.01 }, this.scene);
-                    led.position.set(side * 7.35 - 0.18 + i * 0.12, stage.height + 1.05, -6.79);
+                    led.position.set(side * 7.45 - 0.18 + i * 0.12, stage.height + 1.05, -8.79);
                     leds.push(led);
                 }
             }
@@ -1001,6 +1002,33 @@
             if (typeof this.createVJDesk === 'function') {
                 this.createVJDesk({ top: stage.height + dj.tableHeight, frontZ: dj.tableZ - dj.tableDepth / 2 });
             }
+        },
+
+        /** Solid steps with lit nosings at both ends of the stage, climbing from the raised side floor. */
+        _createParadisoStageSteps() {
+            const P = window.PARADISO_VENUE, mats = this._paradisoMaterials();
+            const stage = P.stage, s = stage.steps, base = P.sideFloor.height;
+            const rise = (stage.height - base) / s.count, tread = s.run / s.count, width = s.x1 - s.x0;
+            const steps = [], nosings = [];
+            for (const side of [-1, 1]) {
+                const x = side * (s.x0 + s.x1) / 2;
+                for (let i = 0; i < s.count; i++) {
+                    const top = base + (i + 1) * rise, length = s.run - i * tread;
+                    const step = BABYLON.MeshBuilder.CreateBox('pStageStep', { width, height: top, depth: length }, this.scene);
+                    step.position.set(x, top / 2, stage.frontZ + length / 2);
+                    steps.push(step);
+                    const nosing = BABYLON.MeshBuilder.CreateBox('pStageNosing', { width, height: 0.02, depth: 0.03 }, this.scene);
+                    nosing.position.set(x, top + 0.002, stage.frontZ + length - 0.015);
+                    nosings.push(nosing);
+                }
+            }
+            const mesh = merge(steps, 'paradisoStageSteps', mats.gear, { pickable: true });
+            mesh.checkCollisions = true;
+            mesh.collisionGroup = 2;
+            this._paradisoStageSteps = mesh;
+            merge(nosings, 'paradisoStageNosings', this.materialFactory.createStandardMaterial('paradisoStageNosingMat', {
+                emissiveColor: [0.55, 0.36, 0.16], disableLighting: true
+            }));
         },
 
         _createParadisoRig() {
@@ -1036,11 +1064,12 @@
                 }
             };
             const y = t.y + 0.25;
-            for (const side of [-t.sideX, t.sideX]) truss(V3(side, y, t.rearZ - 0.4), V3(side, y, t.frontZ + 0.4));
-            for (const z of [t.frontZ + 0.4, t.midZ, t.rearZ - 0.4]) truss(V3(-t.sideX, y + 0.3, z), V3(t.sideX, y + 0.3, z));
+            const [firstZ, lastZ] = [t.crossZ[0], t.crossZ[t.crossZ.length - 1]];
+            for (const side of [-t.sideX, t.sideX]) truss(V3(side, y, firstZ), V3(side, y, lastZ));
+            for (const z of t.crossZ) truss(V3(-t.sideX, y + 0.3, z), V3(t.sideX, y + 0.3, z));
             // Steel wires from the vault.
             for (const x of [-t.sideX, 0, t.sideX]) {
-                for (const z of [t.frontZ + 0.4, t.midZ, t.rearZ - 0.4]) {
+                for (const z of t.crossZ) {
                     bar(V3(x, y + 0.45, z), V3(x, window.ParadisoLayout.ceilingY(x) - 0.1, z), 0.012);
                 }
             }
@@ -1063,9 +1092,13 @@
             };
             for (let x = -4.8; x <= 4.81; x += 1.2) {
                 can(x, t.y - 0.75, P.pa.z, 0);
-                can(x, y - 0.05, t.rearZ - 0.4, 0);
+                can(x, y - 0.05, firstZ, 0);
             }
-            for (const side of [-1, 1]) for (let z = -5.8; z <= 0.2; z += 2) can(side * t.sideX, y - 0.05, z, -side * 0.6);
+            // Downlighters on the other cross bars, clear of the mirror ball in the middle.
+            for (const z of t.crossZ.slice(1)) for (const x of [-3.6, -2.0, 2.0, 3.6]) can(x, y - 0.05, z, 0);
+            for (const side of [-1, 1]) {
+                for (let z = -5.8; z <= t.frontZ; z += 2) can(side * t.sideX, y - 0.05, z, -side * 0.6);
+            }
             merge(cans, 'paradisoPars', mats.gear);
             const lensMaterial = this.materialFactory.createStandardMaterial('paradisoParLensMat', {
                 mutable: true, emissiveColor: [0.8, 0.5, 0.25], disableLighting: true
@@ -1200,17 +1233,26 @@
                 const a = -half + (i / 12) * half * 2, b = -half + ((i + 1) / 12) * half * 2;
                 segment(a, L.apseWallZ(a) - 0.1, b, L.apseWallZ(b) - 0.1, 0, 10, 0.2);
             }
-            const stage = P.stage;
-            block(stage.wingHalfWidth * 2, stage.height - 0.05, 0.14, 0, (stage.height - 0.05) / 2, stage.frontZ - 0.07);
+            const stage = P.stage, steps = stage.steps, front = (stage.height - 0.05) / 2;
+            // The stage face, open where the two sets of steps arrive.
+            for (const [x0, x1] of [[-stage.wingHalfWidth, -steps.x1], [-steps.x0, steps.x0], [steps.x1, stage.wingHalfWidth]]) {
+                if (x1 - x0 > 0.01) block(x1 - x0, stage.height - 0.05, 0.14, (x0 + x1) / 2, front, stage.frontZ - 0.07);
+            }
             for (const side of [-1, 1]) {
+                // Low sides on the steps: just above the walking ramp, below a walker's body on the steps.
+                for (let i = 0; i < steps.count; i++) {
+                    const tread = steps.run / steps.count, z = stage.frontZ + steps.run - (i + 0.5) * tread;
+                    const h = P.sideFloor.height + (stage.height - P.sideFloor.height) * (i + 0.5) / steps.count + 0.1;
+                    for (const x of [steps.x0, steps.x1]) block(0.04, h, tread, side * x, h / 2, z);
+                }
                 block(0.14, stage.height - 0.05, stage.frontZ - stage.rearZ, side * stage.wingHalfWidth, (stage.height - 0.05) / 2,
                     (stage.frontZ + stage.rearZ) / 2);
                 for (const z of P.columns.z) block(0.24, 11, 0.24, side * P.columns.x, 5.5, z);
                 block(0.24, 7.6, 0.24, side * P.columns.rearX, 3.8, P.columns.rearZ);
                 block(1.3, 1.6, 1.0, side * P.pa.subX, stage.height + 0.8, P.pa.subZ);
-                block(0.7, 1.0, 0.65, side * 5.55, stage.height + 0.5, -7.75);
-                block(1.2, 1.5, 0.8, side * 7.0, stage.height + 0.75, -8.6);
-                block(0.7, 1.4, 0.7, side * 7.35, stage.height + 0.7, -7.1);
+                block(0.7, 1.0, 0.65, side * 5.55, stage.height + 0.5, -9.0);
+                block(1.2, 1.5, 0.8, side * 6.6, stage.height + 0.75, -9.1);
+                block(0.7, 1.4, 0.7, side * 7.45, stage.height + 0.7, -9.1);
             }
             block(P.dj.tableWidth, P.dj.tableHeight, P.dj.tableDepth, P.dj.x, stage.height + P.dj.tableHeight / 2, P.dj.tableZ);
             const bar = P.bar, base = P.sideFloor.height;
@@ -1304,11 +1346,18 @@
                 intensity: 0.5, diffuse: [1, 0.78, 0.55], groundColor: [0.35, 0.22, 0.16]
             });
             fill.renderPriority = 1;
-            const excluded = /^(paradisoWindow|paradisoWash|paradisoPilaster|paradisoParapetWash|paradisoSideWash|paradisoStage)/;
+            const excluded = /^(paradisoWindow|paradisoWash|paradisoPilaster|paradisoParapetWash|paradisoSideWash|paradisoStage|paradisoFoyer|paradisoStair)/;
             const architecture = this.scene.meshes.filter(mesh =>
                 /^paradiso/.test(mesh.name) && !excluded.test(mesh.name) && !mesh.material?.disableLighting && !mesh.material?.unlit);
             this._extendAccentLight(fill, architecture);
             this._paradisoState.fill = fill;
+            // The entrance wing and its stairs stay lit like a foyer, independent of the dimmed hall.
+            const foyer = this.lightFactory.createHemisphericLight('paradisoFoyerLight', V3(0.2, 1, -0.3), {
+                intensity: 1.6, diffuse: [1, 0.8, 0.58], groundColor: [0.3, 0.2, 0.14]
+            });
+            foyer.renderPriority = 1;
+            this._extendAccentLight(foyer, this.scene.meshes.filter(mesh =>
+                /^paradiso(Foyer|Stair)/.test(mesh.name) && !mesh.material?.disableLighting && !mesh.material?.unlit));
         },
 
         _createParadisoSeats() {

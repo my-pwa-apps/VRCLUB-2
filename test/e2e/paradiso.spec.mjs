@@ -40,7 +40,7 @@ test('Paradiso loads with its own hall, viewpoints, spectator camera and five sh
     });
     expect(state.venue).toBe('paradiso');
     expect(state.programs).toEqual(['paradisoClassic', 'amsterdamTechno', 'houseDisco', 'trance', 'architectural']);
-    expect(state.floors).toEqual(expect.arrayContaining(['paradisoStageDeck']));
+    expect(state.floors).toEqual(expect.arrayContaining(['paradisoStageDeck', 'paradisoStageSteps']));
     expect(state.floors.length).toBeGreaterThanOrEqual(4);
     for (const view of state.views) {
         expect(view.level, view.key).toBeCloseTo(view.wantLevel, 2);
@@ -96,6 +96,27 @@ test('a headset walks onto the raised rear floor and travels to the balcony from
     expect(climbed.x, JSON.stringify(climbed)).toBeGreaterThan(8.4);
     expect(climbed.level).toBeCloseTo(4.3, 2);
     expect(climbed.feet).toBeCloseTo(4.3, 1);
+
+    // Up the steps at the right-hand end of the stage, from the raised side floor.
+    const onStage = await page.evaluate(async () => {
+        const club = window.vrClub, cam = club.vrHelper.baseExperience.camera;
+        const frame = () => new Promise(r => club.scene.onAfterRenderObservable.addOnce(r));
+        cam.position.x = 7.3;
+        cam.position.z = -4.6;
+        club._walkLevel = 0.4;
+        cam.position.y = 0.4 + club._xrHeadHeight();
+        for (let i = 0; i < 5; i++) await frame();
+        const forward = cam.getDirection(BABYLON.Axis.Z);
+        const left = window.__iwerDevice.controllers.left;
+        left.updateAxes('thumbstick', 0, forward.z < 0 ? -1 : 1);
+        for (let i = 0; i < 600 && cam.position.z > -7; i++) await frame();
+        left.updateAxes('thumbstick', 0, 0);
+        for (let i = 0; i < 10; i++) await frame();
+        return { x: cam.position.x, z: cam.position.z, level: club._walkLevel, feet: cam.position.y - club._xrHeadHeight() };
+    });
+    expect(onStage.z, JSON.stringify(onStage)).toBeLessThan(-6.8);
+    expect(onStage.level).toBeCloseTo(1.2, 2);
+    expect(onStage.feet).toBeCloseTo(1.2, 1);
 
     const travelled = await page.evaluate(async () => {
         const club = window.vrClub, cam = club.vrHelper.baseExperience.camera;

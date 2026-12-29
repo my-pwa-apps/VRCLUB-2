@@ -843,8 +843,8 @@ const VenueDressing = {
             const tableY = P.stage.height + P.dj.tableHeight;
             return {
                 tableY, height: VENUE_MONITORS.height,
-                left: { x: -0.78, z: P.dj.tableZ + 0.14, yaw: Math.PI - 0.6 },
-                right: { x: 0.78, z: P.dj.tableZ + 0.14, yaw: Math.PI + 0.6 }
+                left: { x: -0.78, z: P.dj.tableZ + 0.3, yaw: Math.PI - 0.6 },
+                right: { x: 0.78, z: P.dj.tableZ + 0.3, yaw: Math.PI + 0.6 }
             };
         }
         if (this.venueId !== 'gashouder') return VENUE_MONITORS;

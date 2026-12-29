@@ -18,6 +18,7 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
   the stage, rear bar and FOH. You can walk out of the hall into the 1879 entrance vestibule, up its stairs to both galleries and through the front doors
   onto the Weteringschans. Spectators and walkers from the character cast are spread over the floor, galleries and entrance. Five lighting identities,
   VR and desktop viewpoints, a desktop spectator camera, its own room acoustics, per-tier crowd and separate multiplayer rooms. See `docs/paradiso/`.
+  Club programs keep the hall dark (Architectural lights it); steps at both ends lead onto the stage, and the lighting truss spans the dance floor.
   Not tested on a physical headset.
 
 ### Fixed

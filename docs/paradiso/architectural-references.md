@@ -63,8 +63,9 @@ than their values; the values printed on the plan were used.
 | Balustrade | 1.05 m | Medium |
 | Apse windows: sill 6.1 m, tops 10.1–10.5 m, widths 1.65 / 2.5 / 1.65 m | from photographs and the sections | Low–Medium |
 | Frieze band | 4.55–5.55 m | Low |
-| Lighting truss | 10.2 m high, ±5 m | Low |
-| PA top, DJ table position | 8.0 m, z −7.75 | Low |
+| Lighting truss | 10.2 m high, ±5 m, from over the stage to the back of the dance floor (z −7.6 to 6.6) | Low |
+| PA top, DJ table position | 8.0 m, z −7.6 (table 4.2 × 1.0 m to hold the club desk) | Low |
+| Steps at both ends of the stage front, from the raised side floor | added so the stage can be reached; not on the plan | — |
 
 ## Entrance wing, stairs and street (1879 drawings)
 

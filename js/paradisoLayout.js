@@ -25,8 +25,11 @@
         sideFloor: { stepHeight: 0.2, height: 0.4, inner: 5.57, upper: 5.97, outerEndZ: 1.89, upperEndZ: 1.49,
             cornerX: 6.57, cornerZ: 0.89, outerRadius: 1.0, upperRadius: 0.6 },
         rearFloor: { cornerX: 4.26, cornerZ: 6.38, outerRadius: 2.24, upperRadius: 1.84 },
-        stage: { halfWidth: 5.25, frontZ: -6.44, rearZ: -9.64, height: 1.2, rearHeight: 1.5, wingHalfWidth: 7.83 },
-        dj: { x: 0, tableZ: -7.75, tableWidth: 2.4, tableDepth: 0.8, tableHeight: 0.95 },
+        stage: { halfWidth: 5.25, frontZ: -6.44, rearZ: -9.64, height: 1.2, rearHeight: 1.5, wingHalfWidth: 7.83,
+            // Steps up from the raised side floor at each end of the stage front, between the column and the wing.
+            steps: { x0: 6.8, x1: 7.8, run: 1.2, count: 4 } },
+        // Wide and deep enough for the console, monitors and the VJ desk's three touch panels.
+        dj: { x: 0, tableZ: -7.6, tableWidth: 4.2, tableDepth: 1.0, tableHeight: 0.95 },
         balconies: [
             // edgeX 5.125 gives the plan's 10.25 m clearance between the balconies.
             { level: 1, y: 4.3, soffitY: 3.9, edgeX: 5.125, startZ: -9.64, rearZ: 6.8, bulgeRadius: 0.85 },
@@ -42,7 +45,7 @@
         sideWindows: { sillY: 5.2, topY: 6.6, upperSillY: 8.1, upperTopY: 10.4 },
         backdrop: { height: 2.7 },
         pa: { x: 5.7, topY: 8.0, z: -6.9, subX: 5.97, subZ: -6.95 },
-        truss: { y: 10.2, sideX: 5.0, frontZ: 1.2, midZ: -3.0, rearZ: -7.2 },
+        truss: { y: 10.2, sideX: 5.0, frontZ: 6.2, midZ: -0.5, rearZ: -7.2, crossZ: [-7.6, -4.2, -0.5, 3.0, 6.6] },
         bar: { frontX: -7.44, startZ: 5.14, turnZ: 9.83, endX: -3.65, height: 1.12, depth: 0.6 },
         foh: { x0: 2.78, x1: 6.46, z0: 8.57, z1: 9.72 },
         riser: { x0: 2.79, x1: 7.5, z0: 10.99, z1: 12.19, height: 0.4 },
@@ -122,6 +125,13 @@
         return Math.abs(x) <= P.apse.halfChord && z >= apseWallZ(x) ? stage.rearHeight : null;
     }
 
+    /** Height of the steps from the raised floor up to the stage, or null off them. */
+    function stageStepHeight(x, z) {
+        const stage = P.stage, s = stage.steps, ax = Math.abs(x);
+        if (ax < s.x0 || ax > s.x1 || z < stage.frontZ || z > stage.frontZ + s.run) return null;
+        return P.sideFloor.height + (stage.height - P.sideFloor.height) * (stage.frontZ + s.run - z) / s.run;
+    }
+
     /**
      * Walkable surfaces behind the hall's rear wall (z > rearZ): flats (y0 = y1) and ramps along x or z, rising from
      * y0 at the low coordinate to y1 at the high one. The highest one within a step of the walker wins.
@@ -167,6 +177,8 @@
         let best = floorHeight(x, z);
         const stage = stageHeight(x, z);
         if (stage !== null && stage <= reach && stage > best) best = stage;
+        const step = stageStepHeight(x, z);
+        if (step !== null && step <= reach && step > best) best = step;
         for (const balcony of P.balconies) {
             if (balcony.y <= reach && balcony.y > best && inBalcony(balcony, x, z)) best = balcony.y;
         }
@@ -280,13 +292,15 @@
             mountY: t.y,
             fixturePositions: heads,
             strobePositions: [
-                { x: -4.2, y: t.y, z: -0.4, aimZ: -3 }, { x: 4.2, y: t.y, z: -0.4, aimZ: -3 },
+                { x: -4.2, y: t.y, z: 3.6, aimZ: 1 }, { x: 4.2, y: t.y, z: 3.6, aimZ: 1 },
                 { x: -4.2, y: t.y, z: -5.4, aimZ: -3 }, { x: 4.2, y: t.y, z: -5.4, aimZ: -3 }
             ],
             laserPositions: [
                 { x: -t.sideX, z: -5.0, trussY: t.y - 0.25, type: 'multi' },
                 { x: 0, z: t.rearZ, trussY: t.y - 0.25, type: 'multi' },
-                { x: t.sideX, z: -5.0, trussY: t.y - 0.25, type: 'multi' }
+                { x: t.sideX, z: -5.0, trussY: t.y - 0.25, type: 'multi' },
+                { x: -t.sideX, z: 3.0, trussY: t.y - 0.25, type: 'multi' },
+                { x: t.sideX, z: 3.0, trussY: t.y - 0.25, type: 'multi' }
             ],
             laserSheetPositions: [{ x: -3.8, y: t.y - 0.6, z: t.rearZ, yaw: 0.2 }, { x: 3.8, y: t.y - 0.6, z: t.rearZ, yaw: -0.2 }],
             fogMachinePositions: [-4.6, 4.6].map(x => ({
@@ -302,8 +316,8 @@
             canopyPitch: 0.08,
             mirrorBall: { x: 0, y: 8.7, z: -1.0 },
             mirrorPinspotPositions: [
-                { x: -t.sideX, y: t.y - 0.35, z: t.frontZ }, { x: t.sideX, y: t.y - 0.35, z: t.frontZ },
-                { x: -t.sideX, y: t.y - 0.35, z: t.midZ }, { x: t.sideX, y: t.y - 0.35, z: t.midZ }
+                { x: -t.sideX, y: t.y - 0.35, z: 1.2 }, { x: t.sideX, y: t.y - 0.35, z: 1.2 },
+                { x: -t.sideX, y: t.y - 0.35, z: -3.0 }, { x: t.sideX, y: t.y - 0.35, z: -3.0 }
             ]
         };
     }
@@ -425,7 +439,7 @@
 
     window.PARADISO_VENUE = PARADISO_VENUE;
     window.ParadisoLayout = Object.freeze({
-        ceilingY, apseWallZ, inBalcony, floorHeight, stageHeight, walkLevel, viewpoints, crowdSlots, guestSlots,
+        ceilingY, apseWallZ, inBalcony, floorHeight, stageHeight, stageStepHeight, walkLevel, viewpoints, crowdSlots, guestSlots,
         rigLayout, acousticZones, intersect, outdoorAmount, enclosure, OUTDOOR_SURFACES,
         vault: Object.freeze({ radius: VAULT_RADIUS, centreY: VAULT_CENTRE_Y }),
         STEP_UP

@@ -26,8 +26,8 @@ surfaces, spawns, optics and tests follow.
 - Venue resolution (`01-core.js`, `ui-init.js`), room bounds and lights; the NOCTURNE street,
   restroom and branding are not built in Paradiso.
 - Walking: `mezzanine.js` follows `ParadisoLayout.walkLevel()` (0.2 m steps, 0.4 m raised areas,
-  stage only from the stage, two galleries). XR teleport floors are the hall floor, raised areas,
-  stage and gallery decks.
+  the stage by the steps at both ends of its front, two galleries). XR teleport floors are the hall
+  floor, raised areas, stage and its steps, and gallery decks.
 - Leaving the hall: walk out through the open centre doors into the entrance vestibule (1879 plan).
   A straight stair climbs outward on each side to the first gallery; from there a long flight
   behind the hall's rear wall leads to the second gallery. The front doors open onto the steps and
@@ -41,6 +41,9 @@ surfaces, spawns, optics and tests follow.
 - Show: `ShowDirector.programsForVenue('paradiso')` returns Paradiso Classic, Amsterdam Techno,
   House & Disco, Trance and Architectural. Cues keep the shared musical structure; Architectural
   replaces strobing set-pieces with calm ones. Safe Mode rules are the shared ones.
+- Hall light: the four club programs keep the architecture as a dim silhouette (environment
+  reflections, fill, ambient and wall washes turned down) so the show carries the room.
+  **Architectural** is the house-lights look.
 - Audio: PA positions, a brick-hall reverb profile (`roomAcoustics.js`), listener zones under the
   galleries and on the gallery levels, procedural bar glasses and applause on a drop (quiet,
   follows the Ambience slider).
@@ -64,6 +67,4 @@ still be placed there. The spectator camera is local: others keep seeing you whe
 - The front rooms, upstairs small hall and toilets are not modelled; the street is a short,
   illustrative stretch with painted façades.
 - Heights of the second gallery, windows, truss and DJ table are estimates.
-- In quiet cues the stage is deliberately dark, as in a club night; use **Architectural** for a
-  lit hall.
-- The stage is for the DJ and cannot be climbed from the floor.
+- The stage steps are an addition for access; the floor plan shows none.
