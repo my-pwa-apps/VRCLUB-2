@@ -63,9 +63,8 @@ class VRClubCore {
         const venueSelect = document.getElementById('venueSelect');
         const requestedVenue = params.get('venue');
         this.gashouderDemo = VRClubCore.isGashouderDemoRequested(window.location.search);
-        this.venueId = this.gashouderDemo ? 'gashouder' : venueSelect
-            ? venueSelect.value === 'gashouder' ? 'gashouder' : 'nocturne'
-            : ['nocturne', 'gashouder'].includes(requestedVenue) ? requestedVenue : 'nocturne';
+        this.venueId = this.gashouderDemo ? 'gashouder'
+            : window.Venues.resolve(venueSelect ? venueSelect.value : requestedVenue);
         this.gashouderPreset = 'techno';
         if (venueSelect) venueSelect.value = this.venueId;
         this.venueConfig = this.venueId === 'gashouder' ? window.GASHOUDER_VENUE : null;
@@ -106,6 +105,23 @@ class VRClubCore {
                 restroomDoor: { z0: Infinity, z1: Infinity, height: 0, frame: 0 }
             }
             : ROOM_INTERIOR;
+        if (this.venueId === 'paradiso') {
+            const { hall, vault, apse } = window.PARADISO_VENUE;
+            const farZ = apse.centreZ - apse.radius;
+            this.roomBounds = {
+                x: { min: -hall.halfWidth, max: hall.halfWidth, width: hall.halfWidth * 2 },
+                y: { min: 0, max: vault.apexY, height: vault.apexY },
+                z: { min: farZ, max: hall.rearZ, depth: hall.rearZ - farZ }
+            };
+            this.roomInterior = {
+                x: { min: -hall.halfWidth, max: hall.halfWidth },
+                y: { min: 0, max: vault.apexY },
+                z: { min: farZ, max: hall.rearZ },
+                entrance: { halfWidth: 0, height: 0 },
+                columns: { z: [], halfWidth: 0.1, faceX: hall.halfWidth },
+                restroomDoor: { z0: Infinity, z1: Infinity, height: 0, frame: 0 }
+            };
+        }
         this.canvas = document.getElementById('canvas');
         this._renderExperiments = {
             precision: VRClubCore.readRenderExperiment('precision'),
@@ -401,7 +417,7 @@ class VRClubCore {
         this.vrSeatedMode = VRClubCore.resolveSeatedMode();
         // Opt-in: lower the graphics tier (this session only) when frames keep missing the budget. See js/frameStats.js.
         this.autoQuality = VRClubCore.resolveAutoQuality();
-        if (!this.autoQuality && this.venueId === 'gashouder' && this.isQuestBrowser) {
+        if (!this.autoQuality && ['gashouder', 'paradiso'].includes(this.venueId) && this.isQuestBrowser) {
             try {
                 if (localStorage.getItem('vrclub.autoQuality') === null) this.autoQuality = true;
             } catch (_) {

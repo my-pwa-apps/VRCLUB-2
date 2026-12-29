@@ -2864,3 +2864,8 @@ button:active,
 .lighting-presets button:disabled { opacity: 0.5; }
 .lighting-presets :focus-visible { outline: 3px solid #39d0ff; outline-offset: 2px; }
 .lighting-presets [data-preset-status] { min-height: 3em; line-height: 1.5; }
+
+/* Paradiso's desktop spectator camera: a clean presentation with the interface hidden. */
+body.paradiso-spectator #mainExperience > :not(canvas),
+body.paradiso-spectator .payment-toggle,
+body.paradiso-spectator #fpsCounter { visibility: hidden !important; }

@@ -17,6 +17,10 @@ function _paListenerZones(x, y, z, venueId) {
     _paZoneScratch.cover = 0;
     _paZoneScratch.onDeck = 0;
     _paZoneScratch.shelf = 0;
+    if (venueId === 'paradiso') {
+        window.ParadisoLayout.acousticZones(x, y, z, _paZoneScratch);
+        return _paZoneScratch;
+    }
     if (venueId === 'gashouder') {
         // Under the 1.8 m event stage the open-fronted steel deck is between the listener and the flown PA. The
         // front is open, so this is a partial cover (an estimate, never measured), eased in over 1.5 m inside the edge.
@@ -165,7 +169,12 @@ class VRClubAudio extends VRClubUI {
             // flown from the truss, coupled with physical sub-bass in the room
             // and distance-dependent air absorption.
             try {
-                const paPositions = this.venueId === 'gashouder'
+                const paPositions = this.venueId === 'paradiso'
+                    ? {
+                        left: { x: -window.PARADISO_VENUE.pa.x, y: window.PARADISO_VENUE.pa.topY - 0.6, z: window.PARADISO_VENUE.pa.z },
+                        right: { x: window.PARADISO_VENUE.pa.x, y: window.PARADISO_VENUE.pa.topY - 0.6, z: window.PARADISO_VENUE.pa.z }
+                    }
+                    : this.venueId === 'gashouder'
                     ? {
                         left: { x: -10, y: window.GASHOUDER_VENUE.rig.centreY, z: -11.85 },
                         right: { x: 10, y: window.GASHOUDER_VENUE.rig.centreY, z: -11.85 }
@@ -575,8 +584,9 @@ class VRClubAudio extends VRClubUI {
     /** The acoustic situation (zone amounts) at a point: the same terms updateSpatialAudioListener uses for the ear. */
     _fillAcousticPoint(point) {
         const gashouder = this.venueId === 'gashouder';
-        const city = !gashouder && typeof window !== 'undefined' ? window.CityLayout : null;
-        const venue = !gashouder && typeof window !== 'undefined' ? window.VenueLayout : null;
+        const outdoorsPossible = !gashouder && this.venueId !== 'paradiso' && typeof window !== 'undefined';
+        const city = outdoorsPossible ? window.CityLayout : null;
+        const venue = outdoorsPossible ? window.VenueLayout : null;
         point.exterior = city ? city.exteriorAmount(point.x, point.z) : 0;
         point.enclosure = venue && venue.vestibule ? venue.vestibule.enclosure(point.z) : 1;
         point.cover = _paListenerZones(point.x, point.y, point.z, this.venueId).cover;
@@ -1327,8 +1337,10 @@ class VRClubAudio extends VRClubUI {
         // Real-world acoustic zone attenuation:
         // In NOCTURNE, PA is at z = -16; in Gashouder, front & rear truss PA arrays cover both halves of the arena.
         const isGashouder = this.venueId === 'gashouder';
-        // Gashouder's front stacks hang at z -11.85 (not NOCTURNE's -14 reference).
-        const frontStageDist = Math.sqrt(pos.x * pos.x + Math.pow(pos.z - (isGashouder ? -11.85 : -14), 2));
+        const isParadiso = this.venueId === 'paradiso';
+        // Gashouder's front stacks hang at z -11.85, Paradiso's at its stage front (not NOCTURNE's -14 reference).
+        const stageZ = isGashouder ? -11.85 : isParadiso ? window.PARADISO_VENUE.pa.z : -14;
+        const frontStageDist = Math.sqrt(pos.x * pos.x + Math.pow(pos.z - stageZ, 2));
         const distToStage = isGashouder
             ? Math.min(frontStageDist, Math.sqrt(pos.x * pos.x + Math.pow(pos.z - 11.85, 2)))
             : frontStageDist;
@@ -1338,13 +1350,13 @@ class VRClubAudio extends VRClubUI {
 
         // How far outdoors the listener is (0 in the club and vestibule, 1 on the street) and how far from the door.
         // Gashouder is a sealed 54 m circular indoor hall with no street vestibule: never apply NOCTURNE's street/stair muffling.
-        const city = !isGashouder && typeof window !== 'undefined' ? window.CityLayout : null;
+        const city = !isGashouder && !isParadiso && typeof window !== 'undefined' ? window.CityLayout : null;
         const exterior = city ? city.exteriorAmount(pos.x, pos.z) : 0;
         const doorDistance = city ? city.doorDistance(pos.x, pos.z) : 0;
         // How enclosed in the room the listener is: 1 on the dance floor, easing to 0 at the top of the entrance
         // stair. Everything the room itself produces — the direct PA, its tail, its early reflection and the chatter
         // — follows this one curve, so walking down the stair opens the club up gradually instead of all at once.
-        const venue = !isGashouder && typeof window !== 'undefined' ? window.VenueLayout : null;
+        const venue = !isGashouder && !isParadiso && typeof window !== 'undefined' ? window.VenueLayout : null;
         const enclosure = venue && venue.vestibule ? venue.vestibule.enclosure(pos.z) : 1;
 
         // Listener-local PA presence for character performance only. Beat/BPM/show analysis remains on the
@@ -1373,7 +1385,8 @@ class VRClubAudio extends VRClubUI {
                 VRClubAudio._setAudioTarget(this.monitorGain.gain, monLevel, now, 0.05);
                 monitorLevel = monLevel;
             } else {
-                const boothDist = Math.hypot(pos.x / 2.2, pos.z - (-18.9));
+                const boothZ = isParadiso ? window.PARADISO_VENUE.dj.tableZ - 0.85 : -18.9;
+                const boothDist = Math.hypot(pos.x / 2.2, pos.z - boothZ);
                 const boothProximity = Math.max(0, Math.min(1, 1 - Math.max(0, boothDist - 0.6) / 3.2));
                 const monLevel = 0.58 * boothProximity * boothProximity * (3 - 2 * boothProximity) * enclosure * (1 - exterior);
                 VRClubAudio._setAudioTarget(this.monitorGain.gain, monLevel, now, 0.05);

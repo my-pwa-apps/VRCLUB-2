@@ -1,5 +1,17 @@
 'use strict';
 
+/** Dancer or guest count for the club's venue and graphics tier. */
+function venueCrowdSize(club, kind) {
+    if (club.venueId === 'gashouder') {
+        return kind === 'dancers' ? club.getGashouderCrowdSize() : club.getGashouderGuestSize();
+    }
+    if (club.venueId === 'paradiso') {
+        const sizes = window.PARADISO_VENUE.crowd;
+        return (sizes[club.graphicsTier] || sizes.balanced)[kind];
+    }
+    return kind === 'dancers' ? club.tierSettings.crowdSize : club.tierSettings.guestSize;
+}
+
 class VRClubCrowd extends window.VRClubAvatars {
     async createDancingNPCs() {
         // === CROWD + DJ ===
@@ -7,9 +19,7 @@ class VRClubCrowd extends window.VRClubAvatars {
         // instantiating it per dancer. That gives every dancer its own skeleton and
         // animation group (so nobody moves in lockstep) off a single download and a
         // single set of geometry buffers and materials.
-        const crowdSize = Math.max(0, (this.venueId === 'gashouder'
-            ? this.getGashouderCrowdSize()
-            : this.tierSettings.crowdSize) | 0);
+        const crowdSize = Math.max(0, venueCrowdSize(this, 'dancers') | 0);
         const at = id => VRClubAudioCrowd.sourceIndex(id);
 
         // Hand-placed rather than randomised: the list is ordered so that the first
@@ -35,6 +45,8 @@ class VRClubCrowd extends window.VRClubAvatars {
         ];
         if (this.venueId === 'gashouder') {
             this._crowdSlots = this.gashouderCrowdSlots(at);
+        } else if (this.venueId === 'paradiso') {
+            this._crowdSlots = window.ParadisoLayout.crowdSlots(at);
         } else {
             this._crowdSlots = crowdSlots;
         }
@@ -70,7 +82,7 @@ class VRClubCrowd extends window.VRClubAvatars {
         // === THE BARTENDER ===
         // Behind the counter, washing the persistent service glass through AvatarRig so her hands can actually reach
         // the counter. She is not a guest slot (no tier removes her) and takes the bar's accent light like the stools.
-        const barCrew = this.venueId === 'gashouder' ? null : containers[at('bartender')];
+        const barCrew = this.venueId === 'gashouder' || this.venueId === 'paradiso' ? null : containers[at('bartender')];
         if (barCrew) {
             let bartender = this._spawnWorkingBartender(barCrew);
             if (!bartender) {
@@ -105,6 +117,9 @@ class VRClubCrowd extends window.VRClubAvatars {
     _guestSlots() {
         if (this.venueId === 'gashouder') {
             return this.gashouderGuestSlots(id => VRClubAudioCrowd.sourceIndex(id));
+        }
+        if (this.venueId === 'paradiso') {
+            return window.ParadisoLayout.guestSlots(id => VRClubAudioCrowd.sourceIndex(id));
         }
         const towardDJ = (x, z) => Math.atan2(-x, -18 - z);
         const at = id => VRClubAudioCrowd.sourceIndex(id);
@@ -141,16 +156,27 @@ class VRClubCrowd extends window.VRClubAvatars {
         ];
     }
 
+    venueCrowdSize(kind) {
+        if (this.venueId === 'gashouder') {
+            return kind === 'dancers' ? this.getGashouderCrowdSize() : this.getGashouderGuestSize();
+        }
+        if (this.venueId === 'paradiso') {
+            const sizes = window.PARADISO_VENUE.crowd;
+            return (sizes[this.graphicsTier] || sizes.balanced)[kind];
+        }
+        return kind === 'dancers' ? this.tierSettings.crowdSize : this.tierSettings.guestSize;
+    }
+
     /**
      * Source indices the active tier shows: the player's body, the bartender, the first N dancers and the first N
      * guests. A group the visitor has sent home is not fetched at all (see isPeopleVisible); turning it back on
      * tops up the missing files in the background.
      */
     _requiredCrowdSources(crowdSize = this.isPeopleVisible('dancers')
-        ? (this.venueId === 'gashouder' ? this.getGashouderCrowdSize() : this.tierSettings.crowdSize)
+        ? venueCrowdSize(this, 'dancers')
         : 0,
     guestSize = this.isPeopleVisible('bystanders')
-        ? (this.venueId === 'gashouder' ? this.getGashouderGuestSize() : this.tierSettings.guestSize)
+        ? venueCrowdSize(this, 'guests')
         : 0) {
         const needsDefaultDancers = this.venueId === 'gashouder'
             ? crowdSize > 0 && this.getCharacterStyle() !== 'diverse'
@@ -163,7 +189,7 @@ class VRClubCrowd extends window.VRClubAvatars {
             need.add(VRClubAudioCrowd.sourceIndex('dancerF'));
             need.add(VRClubAudioCrowd.sourceIndex('dancerM'));
         }
-        if (this.venueId !== 'gashouder' && this.isPeopleVisible('bystanders')) need.add(VRClubAudioCrowd.sourceIndex('bartender'));
+        if (this.venueId !== 'gashouder' && this.venueId !== 'paradiso' && this.isPeopleVisible('bystanders')) need.add(VRClubAudioCrowd.sourceIndex('bartender'));
         (this._crowdSlots || []).slice(0, Math.max(0, crowdSize | 0)).forEach(slot => need.add(slot.src));
         this._guestSlots().slice(0, Math.max(0, guestSize | 0)).forEach(slot => need.add(slot.src));
         return [...need].filter(index => index >= 0);
@@ -249,7 +275,7 @@ class VRClubCrowd extends window.VRClubAvatars {
                 entry = this._spawnAvatar(
                     source,
                     name,
-                    new BABYLON.Vector3(slot.x, 0, slot.z),
+                    new BABYLON.Vector3(slot.x, slot.y || 0, slot.z),
                     Math.PI + slot.facing,
                     slot.height,
                     0.85 + (index % 5) * 0.07,
@@ -548,12 +574,8 @@ class VRClubCrowd extends window.VRClubAvatars {
         // back on restores exactly the crowd this tier would have had.
         const dancersOn = this.isPeopleVisible('dancers');
         const bystandersOn = this.isPeopleVisible('bystanders');
-        const target = dancersOn ? Math.max(0, (this.venueId === 'gashouder'
-            ? this.getGashouderCrowdSize()
-            : this.tierSettings.crowdSize) | 0) : 0;
-        const guestTarget = bystandersOn ? Math.max(0, (this.venueId === 'gashouder'
-            ? this.getGashouderGuestSize()
-            : this.tierSettings.guestSize) | 0) : 0;
+        const target = dancersOn ? Math.max(0, venueCrowdSize(this, 'dancers') | 0) : 0;
+        const guestTarget = bystandersOn ? Math.max(0, venueCrowdSize(this, 'guests') | 0) : 0;
         if (this.venueId === 'gashouder' && !this._characterStyles?.loading) {
             for (let i = this.npcAvatars.length - 1; i >= 0; i--) {
                 const npc = this.npcAvatars[i];

@@ -26,7 +26,7 @@ class VRClubUI extends window.VRClubSocialUI {
 
     _simulatedSeatOccupant(id) {
         const client = this.networkManager;
-        if (!client?.connected || client.room !== 'private-000032') return null;
+        if (!client?.connected || (client.relayRoom ?? client.room) !== 'private-000032') return null;
         for (const [peerId, peer] of client.peers) {
             if (peer.simulated && peer.state?.seat === id && peer.state.seated) return { id: peerId, peer };
         }
@@ -833,7 +833,9 @@ class VRClubUI extends window.VRClubSocialUI {
 
     /** Surfaces the VR teleport arc may land on: the club floor, the balcony deck and stair, the entrance's floors and stair, the restroom floor, and the street. */
     _teleportFloorMeshes() {
-        const venueFloors = this.venueId === 'gashouder'
+        const venueFloors = this.venueId === 'paradiso'
+            ? [this._paradisoRaisedFloor, this._paradisoStageDeck, this._paradisoStairs, ...(this._paradisoDecks || [])]
+            : this.venueId === 'gashouder'
             ? [this.scene?.getMeshByName('gashouderStageTop'),
                 this.scene?.getMeshByName('gashouderStageStairs'),
                 ...['Left', 'Right'].flatMap(side =>
@@ -977,7 +979,13 @@ class VRClubUI extends window.VRClubSocialUI {
             // On the pavement outside the street door, looking across the avenue at the far row of buildings.
             street: { label: 'Street', pos: new BABYLON.Vector3(0, street + 1.7, 8.2), target: new BABYLON.Vector3(0, street + 8, 30), level: street }
         };
-        const presets = this.venueId === 'gashouder' ? {
+        const paradisoPresets = this.venueId === 'paradiso' && Object.fromEntries(
+            Object.entries(window.ParadisoLayout.viewpoints()).map(([key, view]) => [key, {
+                label: view.label, level: view.level,
+                pos: new BABYLON.Vector3(view.x, view.y, view.z),
+                target: new BABYLON.Vector3(view.tx, view.ty, view.tz)
+            }]));
+        const presets = paradisoPresets || (this.venueId === 'gashouder' ? {
             arrival: { label: 'Arrival', pos: new BABYLON.Vector3(0, 1.7, 21), target: new BABYLON.Vector3(0, 4, -19), level: 0 },
             danceFloor: { label: 'Dance Floor', pos: new BABYLON.Vector3(window.GASHOUDER_VENUE.danceFloorView.x, 1.7, window.GASHOUDER_VENUE.danceFloorView.z), target: new BABYLON.Vector3(0, 4, -19), level: 0 },
             djBooth: {
@@ -989,14 +997,15 @@ class VRClubUI extends window.VRClubSocialUI {
             lightingGallery: { label: 'Rig View', pos: new BABYLON.Vector3(17, 1.7, 2), target: new BABYLON.Vector3(0, 9.5, 0), level: 0 },
             balcony: { label: 'Hall Perimeter', pos: new BABYLON.Vector3(20, 1.7, 0), target: new BABYLON.Vector3(0, 3.5, -19), level: 0 },
             street: { label: 'Main Entrance', pos: new BABYLON.Vector3(window.GASHOUDER_VENUE.vrEntry.x, 1.7, window.GASHOUDER_VENUE.vrEntry.z), target: new BABYLON.Vector3(0, 4, 0), level: 0 }
-        } : nocturnePresets;
+        } : nocturnePresets);
         
         const p = presets[preset];
-        if (this.venueId !== 'gashouder' && preset === 'street' && !(this._streetDoor && this._streetDoor.open)) {
+        if (this.venueId === 'nocturne' && preset === 'street' && !(this._streetDoor && this._streetDoor.open)) {
             this.showErrorMessage('The street is not available yet.', 'info');
             return;
         }
         if (p) {
+            this.stopParadisoSpectator?.();
             // The resident DJ stands at the decks: arrive beside them, not inside their head.
             if (preset === 'djBooth' && !this.performingAsDJ && this.isPeopleVisible?.('dj')) p.pos.x += 1.2;
             const xrCamera = this.isInVRMode ? this.vrHelper?.baseExperience?.camera : null;

@@ -257,6 +257,7 @@ const Mezzanine = {
      * straight into the stage at floor level and being inside it until a jump landed on top.
      */
     _walkSurfaceLevel(x, z, level) {
+        if (this.venueId === 'paradiso') return window.ParadisoLayout.walkLevel(x, z, level);
         if (this.venueId === 'gashouder') {
             const stage = window.GASHOUDER_VENUE.stage;
             const frontEdge = stage.z + stage.depth / 2;
@@ -284,6 +285,12 @@ const Mezzanine = {
      */
     _easeRiserLevel(x, z, current, target, dt) {
         if (this.venueId === 'gashouder') return target;
+        if (this.venueId === 'paradiso') {
+            // Ease the 0.2 m side steps; balcony and preset changes land at once.
+            if (Math.abs(target - current) > window.ParadisoLayout.STEP_UP) return target;
+            const step = RISER_STEP_SPEED * Math.min(0.1, Math.max(0.001, dt));
+            return current + Math.max(-step, Math.min(step, target - current));
+        }
         const R = DJ_RISER;
         const near = x > R.x0 - 0.8 && x < R.x1 + 0.8 && z > R.z0 - 0.8 && z < R.z1 + 0.8;
         if (!near || current < -1e-6 || current > R.top + 1e-6 || target < -1e-6 || target > R.top + 1e-6) return target;
@@ -382,6 +389,7 @@ const Mezzanine = {
             return;
         }
         this._containLEDWall(camera);
+        if (this._paradisoSpectator) return;
         const level = this._walkLevel || 0;
         const frameDt = this.engine && this.engine.getDeltaTime ? this.engine.getDeltaTime() / 1000 : 1 / 60;
         let next = this._walkSurfaceLevel(camera.position.x, camera.position.z, level);

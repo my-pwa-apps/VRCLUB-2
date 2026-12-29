@@ -107,6 +107,20 @@ class TextureLoader {
                 maps: { diffuse: 'diff.jpg', normal: 'normal.jpg', orm: 'orm.jpg' },
                 scale: { u: 1, v: 1 }
             },
+            // Venue-only sets (`venue`) are loaded by that venue, never at start-up for the others.
+            // Poly Haven "Wood Floor Worn", "Dark Wooden Planks" and "Painted Plaster Wall" (CC0), 2 x 2 m.
+            paradisoFloor: {
+                name: 'Paradiso worn plank floor', venue: 'paradiso', baseUrl: `${baseUrl}/paradisoFloor`,
+                maps: { diffuse: 'diff.jpg', normal: 'normal.jpg', orm: 'orm.jpg' }, scale: { u: 1, v: 1 }
+            },
+            paradisoStage: {
+                name: 'Paradiso dark stage planks', venue: 'paradiso', baseUrl: `${baseUrl}/paradisoStage`,
+                maps: { diffuse: 'diff.jpg', normal: 'normal.jpg', orm: 'orm.jpg' }, scale: { u: 1, v: 1 }
+            },
+            paradisoPlaster: {
+                name: 'Paradiso painted plaster', venue: 'paradiso', baseUrl: `${baseUrl}/paradisoPlaster`,
+                maps: { diffuse: 'diff.jpg', normal: 'normal.jpg', orm: 'orm.jpg' }, scale: { u: 1, v: 1 }
+            },
             // Five of karlwirbelwind's "Decal - Graffiti Textures" (CC BY 4.0) packed into one RGBA atlas by
             // scripts/build-graffiti-atlas.mjs. Painted on the walls by createGraffiti().
             graffiti: {
@@ -265,7 +279,7 @@ class TextureLoader {
         
         try {
             // Every configured set, so a new surface only needs a config entry.
-            const types = Object.keys(this.textureConfigs);
+            const types = Object.keys(this.textureConfigs).filter(type => !this.textureConfigs[type].venue);
             const results = await Promise.allSettled(types.map(type => this.loadTextureSet(type)));
 
             const textures = {};

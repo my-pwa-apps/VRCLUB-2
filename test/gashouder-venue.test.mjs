@@ -24,6 +24,9 @@ test('Gashouder deployment hosts select the venue while explicit choices and NOC
         ['gashouder.mitwee.nl', '?venue=nocturne', 'nocturne'],
         ['nocturne.mitwee.nl', '', 'nocturne'],
         ['localhost', '?venue=gashouder', 'gashouder'],
+        ['localhost', '?venue=paradiso', 'paradiso'],
+        ['gashouder.mitwee.nl', '?venue=paradiso', 'paradiso'],
+        ['localhost', '?venue=unknown', 'nocturne'],
         ['not-gashouder-vr.pages.dev', '', 'nocturne']
     ]) {
         const select = { value: 'nocturne' };
@@ -33,6 +36,7 @@ test('Gashouder deployment hosts select the venue while explicit choices and NOC
             URLSearchParams,
             console
         });
+        vm.runInContext(readFileSync(new URL('../js/venues.js', import.meta.url), 'utf8'), context);
         vm.runInContext(uiSource, context);
         assert.equal(select.value, expected, `${hostname}${search}`);
     }

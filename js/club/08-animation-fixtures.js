@@ -503,7 +503,8 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
                     targetGain = 0.64 + 0.38 * (0.5 + 0.5 * Math.cos(k * 0.9 - phase * 1.1 + bi));
                 }
 
-                if (targetPitch < minPitch) targetPitch = minPitch;
+                // A venue with galleries raises the whole fan so beams pass over the audience on them.
+                targetPitch = Math.max(minPitch, targetPitch) + (this.paradisoRig?.canopyPitch || 0);
 
                 if (beam._yaw === null) {
                     beam._yaw = targetYaw;
@@ -1865,8 +1866,9 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         if (direction.y < -0.01) {
             const invNegY = -1 / direction.y;
             distToFloor = emissionPoint.y * invNegY;
-            // Mezzanine deck (y = 3.0), DJ table (y = 1.42), bar counter (y = 1.1), DJ riser (y = 0.5)
-            const slabs = window.VRClubOpticalSlabs || SPOT_FALLBACK_SLABS;
+            // Mezzanine deck (y = 3.0), DJ table (y = 1.42), bar counter (y = 1.1), DJ riser (y = 0.5);
+            // other venues publish their own raised surfaces.
+            const slabs = this.opticalSlabs || window.VRClubOpticalSlabs || SPOT_FALLBACK_SLABS;
             for (const slab of slabs) {
                 if (emissionPoint.y <= slab.top) continue;
                 const t = (emissionPoint.y - slab.top) * invNegY;

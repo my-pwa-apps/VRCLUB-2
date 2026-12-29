@@ -5,7 +5,7 @@
         .map(id => [id, document.getElementById(id)]));
     const params = new URLSearchParams(window.location.search);
     const venue = params.get('venue');
-    if (venue === 'nocturne' || venue === 'gashouder') {
+    if (['nocturne', 'gashouder', 'paradiso'].includes(venue)) {
         const clubUrl = new URL('../', window.location.href);
         clubUrl.searchParams.set('liveInput', '1');
         clubUrl.searchParams.set('venue', venue);

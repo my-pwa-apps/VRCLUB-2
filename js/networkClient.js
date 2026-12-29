@@ -129,8 +129,9 @@ class NetworkClient {
      * @param {string[]} [options.blocked] public ids to keep invisible, from the user's saved block list
      */
     constructor({ serverUrl, room = 'lobby', eventId = null, name = 'Guest', uid = null, blocked = [], avatarPool = 'any', avatar = null, appearance = null,
-        voiceActivityContext = null } = {}) {
+        voiceActivityContext = null, venue = 'nocturne' } = {}) {
         this.serverUrl = serverUrl;
+        this.venue = venue;
         this.eventId = eventId;
         this.liveEventsSupported = false;
         this.liveEvent = null;
@@ -350,7 +351,8 @@ class NetworkClient {
     async _open() {
         const revision = this._openRevision = (this._openRevision || 0) + 1;
         let serverUrl = this.serverUrl;
-        if (this.room === 'private-000032') {
+        const relayRoom = window.Venues ? window.Venues.relayRoom(this.venue, this.room) : this.room;
+        if (relayRoom === 'private-000032') {
             this._opening = true;
             try {
                 if (!window.VRPayment?.prepareDevRoom) throw new Error('Update the club app before joining DEV room 000032.');
@@ -374,7 +376,9 @@ class NetworkClient {
             this.onError(new Error('Invalid multiplayer server URL'));
             return;
         }
-        url.searchParams.set('room', this.room);
+        url.searchParams.set('room', relayRoom);
+        // The relay's own room name, for requests that name the room (the welcome confirms it).
+        this.relayRoom = relayRoom;
         if (this.eventId) {
             url.searchParams.set('event', this.eventId);
             url.searchParams.delete('room');
@@ -511,10 +515,22 @@ class NetworkClient {
 
         switch (msg.type) {
             case 'welcome':
+                if (typeof msg.room === 'string' && this.eventId && window.Venues &&
+                    !window.Venues.acceptsRoom(this.venue, msg.room.slice(0, 64))) {
+                    // A live event lives in one venue's hall; another venue's coordinates would put guests in walls.
+                    this.disconnect();
+                    this._setStatus('error');
+                    this.onError(new Error('This live event is in another venue. Choose that venue on the start screen and open the invitation again.'));
+                    break;
+                }
                 this._hasConnected = true;
                 this._reconnectAttempts = 0;
                 this.selfId = msg.id;
-                if (typeof msg.room === 'string') this.room = msg.room.slice(0, 64);
+                if (typeof msg.room === 'string') {
+                    const joined = msg.room.slice(0, 64);
+                    this.relayRoom = joined;
+                    this.room = window.Venues?.localRoom(this.venue, joined) ?? joined;
+                }
                 this.liveEventsSupported = msg.liveEvents === true;
                 this.liveEvent = msg.liveEvent || null;
                 this.selfPid = NetworkClient.PID.test(msg.pid) ? msg.pid : null;
@@ -1093,7 +1109,7 @@ class NetworkClient {
     }
 
     requestDevSeat(seat) {
-        if (!this.connected || this.room !== 'private-000032' ||
+        if (!this.connected || (this.relayRoom ?? this.room) !== 'private-000032' ||
             !/^(?:bar-[0234]|lounge-[01]|balcony-[01]|toilet-[01])$/.test(seat)) return false;
         this._send({ type: 'dev-seat', seat });
         return true;

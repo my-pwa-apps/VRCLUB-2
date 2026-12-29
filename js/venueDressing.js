@@ -838,6 +838,15 @@ const VenueDressing = {
     },
 
     _djMonitorLayout() {
+        if (this.venueId === 'paradiso') {
+            const P = window.PARADISO_VENUE;
+            const tableY = P.stage.height + P.dj.tableHeight;
+            return {
+                tableY, height: VENUE_MONITORS.height,
+                left: { x: -0.78, z: P.dj.tableZ + 0.14, yaw: Math.PI - 0.6 },
+                right: { x: 0.78, z: P.dj.tableZ + 0.14, yaw: Math.PI + 0.6 }
+            };
+        }
         if (this.venueId !== 'gashouder') return VENUE_MONITORS;
         const stage = window.GASHOUDER_VENUE.stage;
         return {

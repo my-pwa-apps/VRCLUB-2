@@ -500,7 +500,12 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'GPU BACKGROUND DANCERS', action: 'gashouderGPUCrowd' },
                 common.back, common.close
             ],
-            travel: [
+            travel: this.venueId === 'paradiso' ? [
+                ...this._paradisoTravelButtons().slice(0, 9),
+                { label: 'MORE PLACES', action: 'page', target: 'travelMore' },
+                common.back,
+                common.close
+            ] : [
                 { label: 'ENTRANCE', control: 'arrival', action: 'travel' },
                 { label: 'DANCE FLOOR', control: 'danceFloor', action: 'travel' },
                 { label: 'DJ BOOTH', control: 'djBooth', action: 'travel' },
@@ -509,7 +514,18 @@ class VRClubMenu extends window.VRClubControls {
                 common.back,
                 common.close
             ],
-            show: [
+            travelMore: this.venueId === 'paradiso' ? [...this._paradisoTravelButtons().slice(9), common.back, common.close] : null,
+            show: this.venueId === 'paradiso' ? [
+                ...window.ShowDirector.programsForVenue(this.venueId).map(value => ({
+                    label: window.ShowDirector.PROGRAM_LABELS[value], action: 'showMood', value
+                })),
+                { label: 'DROP NOW', action: 'showPeak' },
+                { label: 'BLACKOUT', action: 'showBlackout' },
+                { label: 'LASER CANOPY', control: 'laserCanopyActive' },
+                { label: 'GO TO VJ BOOTH', control: 'djBooth', action: 'travel' },
+                common.back,
+                common.close
+            ] : [
                 ...(window.ShowDirector?.programsForVenue?.(this.venueId)
                     || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic'])).map(value => {
                     const labels = window.ShowDirector?.PROGRAM_LABELS
@@ -604,6 +620,12 @@ class VRClubMenu extends window.VRClubControls {
         return pages[page] || pages.home;
     }
 
+    _paradisoTravelButtons() {
+        return Object.entries(window.ParadisoLayout.viewpoints()).map(([control, view]) => ({
+            label: view.label.toUpperCase(), control, action: 'travel'
+        }));
+    }
+
     _showVRQuickMenuPage(page) {
         const multiplayer = this._multiplayer();
         if (page === 'online' && multiplayer && !multiplayer.connected && !multiplayer.hasAcceptedOnlineSafety()) {
@@ -665,7 +687,7 @@ class VRClubMenu extends window.VRClubControls {
             context.font = 'bold 66px sans-serif';
             context.textAlign = 'left';
             context.textBaseline = 'middle';
-            const titles = { home: 'VR CLUB', onlineSafety: 'BEFORE YOU GO ONLINE', room: 'JOIN ROOM', look: 'RANDOM LOOK', gestures: 'REACT', chat: 'CHAT', crowd: 'WHO IS HERE', gashouderCrowd: 'DANCER COUNT',
+            const titles = { home: 'VR CLUB', travelMore: 'MORE PLACES', onlineSafety: 'BEFORE YOU GO ONLINE', room: 'JOIN ROOM', look: 'RANDOM LOOK', gestures: 'REACT', chat: 'CHAT', crowd: 'WHO IS HERE', gashouderCrowd: 'DANCER COUNT',
                 sheetSettings: 'FIXTURE BRIGHTNESS / SHEET',
                 me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', audio: 'AUDIO', graphics: 'ADVANCED GRAPHICS',
                 character: 'YOUR CHARACTER', uploadedSharing: 'SHARE YOUR UPLOADED MODEL',
@@ -725,6 +747,7 @@ class VRClubMenu extends window.VRClubControls {
                 crowd: 'HOST CHOOSES STYLE; LIGHTWEIGHT FOR ME IS PERSONAL',
                 gashouderCrowd: 'OVER 24: REPEATED LOOKS; HIGH MEMORY AND FRAME COST',
                 travel: 'POINT AT A PLACE TO JUMP THERE',
+                travelMore: 'POINT AT A PLACE TO JUMP THERE',
                 music: 'CONTROL THE CURRENT TRACK OR CHANGE SOURCE',
                 musicSources: 'SAVED LINKS AND THIS SESSION\u2019S LOCAL FOLDER',
                 onlineSafety: 'KEEP DETAILS PRIVATE \u2022 LEAVE \u2022 REPORT + BLOCK'

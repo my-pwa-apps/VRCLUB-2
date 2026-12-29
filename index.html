@@ -137,6 +137,7 @@
             <select class="audio-input splash-venue-select" id="venueSelect">
                 <option value="nocturne">NOCTURNE</option>
                 <option value="gashouder">Gashouder Amsterdam</option>
+                <option value="paradiso">Paradiso Amsterdam</option>
             </select>
             <div class="splash-room-invite" id="splashRoomInvite" hidden>
                 <div class="splash-room-title" id="splashRoomLabel">Joining room</div>
@@ -1182,6 +1183,7 @@
          MUST load before textureLoader.js and modelLoader.js, which depend on it. -->
     <script src="js/assetCache.js?v=20261021-5"></script>
     <script src="js/audioUtils.js?v=20261021-5"></script>
+    <script src="js/venues.js?v=20261021-5"></script>
     <script src="js/roomAcoustics.js?v=20261021-5"></script>
     <!-- Saved music links and Colourizon relay resolution (needs audioUtils + assetCache). -->
     <script src="js/musicLibrary.js?v=20261021-5"></script>
@@ -1269,6 +1271,12 @@
     <script src="js/gashouderExperience.js?v=20261021-5"></script>
     <script src="js/gashouderGPUCrowd.js?v=20261021-5"></script>
     <script src="js/laserSheetShadows.js?v=20261021-5"></script>
+    <!-- Selectable Paradiso Amsterdam main hall: plan and layout maths, original artwork, shows, geometry, runtime. -->
+    <script src="js/paradisoLayout.js?v=20261021-5"></script>
+    <script src="js/paradisoArt.js?v=20261021-5"></script>
+    <script src="js/paradisoShow.js?v=20261021-5"></script>
+    <script src="js/paradisoVenue.js?v=20261021-5"></script>
+    <script src="js/paradisoExperience.js?v=20261021-5"></script>
 
     <!-- VRClub implementation layers. Each extends the previous class; keep this order. -->
     <script src="js/club/01-core.js?v=20261021-5"></script>

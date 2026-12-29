@@ -8,12 +8,34 @@ class VRClubControls extends VRClubAnimationFinish {
         );
     }
 
+    /** Paradiso has its own viewpoints, plus the desktop spectator camera. */
+    _buildParadisoViewpoints(grid) {
+        const original = Array.from(grid.children);
+        this._restoreViewpoints = () => grid.replaceChildren(...original);
+        grid.replaceChildren();
+        const add = (label, title) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.title = title;
+            grid.appendChild(button);
+            return button;
+        };
+        for (const [key, view] of Object.entries(window.ParadisoLayout.viewpoints())) {
+            add(view.label, `Go to the ${view.label.toLowerCase()}`).dataset.cameraPreset = key;
+        }
+        const spectator = add('Spectator camera', 'Slow camera moves with the interface hidden; any key returns');
+        spectator.id = 'paradisoSpectatorButton';
+        spectator.addEventListener('click', () => this.startParadisoSpectator());
+    }
+
     setupUI(vrHelper) {
         this._setupVRButton(vrHelper);
 
         const cameraControls = document.getElementById('cameraControls');
         const cameraPresetToggle = document.getElementById('cameraPresetToggle');
         const cameraPresetGrid = document.getElementById('cameraPresetGrid');
+        if (this.venueId === 'paradiso' && cameraPresetGrid) this._buildParadisoViewpoints(cameraPresetGrid);
         if (this.venueId === 'gashouder' && cameraPresetGrid) {
             const labels = {
                 lightingGallery: ['Rig view', 'Look across the hall beneath the lighting rig'],

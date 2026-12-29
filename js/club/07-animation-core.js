@@ -41,6 +41,7 @@ class VRClubAnimationCore extends VRClubEffects {
         if (typeof this.updateVJDesk === 'function') this.updateVJDesk(ctx);
         if (typeof this.updateRestroomMirror === 'function') this.updateRestroomMirror(ctx);
         this.updateSessionExperience?.(ctx.dt);
+        this.updateParadiso?.(ctx);
     }
 
     /**
@@ -90,15 +91,19 @@ class VRClubAnimationCore extends VRClubEffects {
             }
         }
         const position = cam.globalPosition || cam.position;
+        // While the desktop spectator camera flies, others keep seeing the guest where they left them.
+        const spectator = this._paradisoSpectator?.saved;
+        const own = spectator?.position || position;
+        if (spectator) rotY = Math.atan2(spectator.target.x - own.x, spectator.target.z - own.z);
         const state = this._networkPose || (this._networkPose = {
             x: 0, y: 0, z: 0, rotY: 0, hands: null, seated: false, floorY: 0, eh: 1.7
         });
         const djPose = (this.performingAsDJ && !this.isInVRMode) ? this._selfDJPose : null;
         const seat = djPose ? null : this._activeSeat;
         state.eh = Math.round(this._bodyEyeHeight() * 100) / 100;
-        state.x = djPose ? djPose.x : (seat ? seat.x : position.x);
-        state.y = djPose ? (djPose.groundY + state.eh) : position.y;
-        state.z = djPose ? djPose.z : (seat ? seat.z : position.z);
+        state.x = djPose ? djPose.x : (seat ? seat.x : own.x);
+        state.y = djPose ? (djPose.groundY + state.eh) : own.y;
+        state.z = djPose ? djPose.z : (seat ? seat.z : own.z);
         state.rotY = djPose ? ((djPose.headYaw || 0) * 0.35) : (seat ? seat.facing : rotY);
         state.seated = !!seat;
         state.floorY = djPose ? djPose.groundY : (seat ? seat.floorY : (this._walkLevel || 0));
@@ -876,12 +881,15 @@ class VRClubAnimationCore extends VRClubEffects {
                     particle._airGrounded = false;
                     particle._airGroundAge = currentAge;
                 }
-                const stage = typeof window !== 'undefined' ? window.GASHOUDER_VENUE?.stage : null;
+                const paradisoStage = this.venueId === 'paradiso' ? window.ParadisoLayout.stageHeight(pos.x, pos.z) : null;
+                const stage = typeof window !== 'undefined' && this.venueId !== 'paradiso' ? window.GASHOUDER_VENUE?.stage : null;
                 let surface = 0;
-                if (stage && Math.abs(pos.x - stage.x) <= stage.width * 0.5 &&
+                if (paradisoStage !== null) {
+                    surface = paradisoStage;
+                } else if (stage && Math.abs(pos.x - stage.x) <= stage.width * 0.5 &&
                     Math.abs(pos.z - stage.z) <= stage.depth * 0.5) {
                     surface = stage.height;
-                } else if (!this.gashouderLighting && pos.x >= -3 && pos.x <= 3 &&
+                } else if (!this.gashouderLighting && !this.paradisoRig && pos.x >= -3 && pos.x <= 3 &&
                     pos.z >= -20.5 && pos.z <= -16) {
                     surface = 0.5;
                 }
@@ -1467,7 +1475,7 @@ class VRClubAnimationCore extends VRClubEffects {
             const distSq = vx * vx + vy * vy + vz * vz;
             const d = Math.sqrt(distSq) || 1;
             // Parabolic reflector floods inward and downward toward the dance floor centre (0, 2.0, -12)
-            const aimX = -sx, aimY = 2.0 - sy, aimZ = -12 - sz;
+            const aimX = -sx, aimY = 2.0 - sy, aimZ = (this.paradisoRig ? 1 : -12) - sz;
             const aimLen = Math.sqrt(aimX * aimX + aimY * aimY + aimZ * aimZ) || 1;
             const cosFlood = (vx * aimX + vy * aimY + vz * aimZ) / (d * aimLen);
             const flood = Math.max(0.18, Math.min(1, (cosFlood + 0.25) / 0.95));

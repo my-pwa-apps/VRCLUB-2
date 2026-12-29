@@ -10,8 +10,13 @@
             const scene = this.scene;
             const isGashouder = this.venueId === 'gashouder' && window.GASHOUDER_VENUE;
             const stage = isGashouder ? window.GASHOUDER_VENUE.stage : null;
+            const paradiso = this.venueId === 'paradiso' ? window.PARADISO_VENUE : null;
             // Gashouder omits the self-service water station until a dedicated bar is added.
             const hasWaterStation = !isGashouder;
+            const counterTop = paradiso ? paradiso.sideFloor.height + paradiso.bar.height : 1.11;
+            const cupSpot = slot => (paradiso
+                ? { x: paradiso.bar.frontX - 0.22, y: counterTop + 0.06, z: 6.2 + slot * 0.3 }
+                : { x: 9.9, y: counterTop + 0.06, z: WATER_Z[slot] });
             const cups = [];
             if (hasWaterStation) {
                 const material = this.materialFactory.createPBRMaterial('sessionWaterMat', {
@@ -46,20 +51,26 @@
             };
             let station = null;
             if (hasWaterStation) {
-                station = makePanel('sessionWaterStation', 0.9, 0.3, 9.69, 1.48, -7.45);
-                station.mesh.rotation.y = Math.PI / 2;
+                station = paradiso
+                    ? makePanel('sessionWaterStation', 0.9, 0.3, paradiso.bar.frontX + 0.012, counterTop - 0.3, 6.6)
+                    : makePanel('sessionWaterStation', 0.9, 0.3, 9.69, 1.48, -7.45);
+                station.mesh.rotation.y = paradiso ? -Math.PI / 2 : Math.PI / 2;
                 station.mesh.isPickable = true;
                 station.mesh.metadata = { vrclubSession: 'water' };
             }
-            const booth = makePanel('sessionBoothFeedback', 0.9, 0.3,
-                0,
-                isGashouder ? stage.consoleTop - 0.22 : 1.35,
-                isGashouder ? stage.consoleZ + 0.61 : -18.85);
+            // Faces the DJ from the back of the table, like the panel in the other venues.
+            const booth = paradiso
+                ? makePanel('sessionBoothFeedback', 0.9, 0.3, paradiso.dj.x, paradiso.stage.height + 0.5,
+                    paradiso.dj.tableZ - paradiso.dj.tableDepth / 2 - 0.02)
+                : makePanel('sessionBoothFeedback', 0.9, 0.3,
+                    0,
+                    isGashouder ? stage.consoleTop - 0.22 : 1.35,
+                    isGashouder ? stage.consoleZ + 0.61 : -18.85);
             if (isGashouder && !window.GASHOUDER_PRESETS?.[this.getGashouderPreset?.()]?.stage) {
                 booth.mesh.setEnabled(false);
             }
             const state = this._sessionExperience = {
-                cups, station, booth, drinks: hasWaterStation ? (this._pendingSessionWater || []) : [], clock: 0, signature: '',
+                cups, cupSpot, station, booth, drinks: hasWaterStation ? (this._pendingSessionWater || []) : [], clock: 0, signature: '',
                 reactions: new Map(), up: new BABYLON.Vector3(), forward: new BABYLON.Vector3(), normal: new BABYLON.Vector3(),
                 hand: {}, sounds: new Set(), disposed: false, observer: null
             };
@@ -79,7 +90,7 @@
             ctx.fillStyle = '#9dd9e2'; ctx.font = 'bold 42px sans-serif'; ctx.fillText(title, 384, 58);
             ctx.fillStyle = '#ffffff'; ctx.font = '36px sans-serif'; ctx.fillText(line, 384, 126);
             ctx.fillStyle = '#b7c8ce'; ctx.font = '25px sans-serif'; ctx.fillText(detail, 384, 199);
-            texture.update(false);
+            texture.update(true);
         },
 
         setSessionWater(value) {
@@ -186,7 +197,8 @@
                 if (!self && !peer) continue;
                 visible |= 1 << drink.slot;
                 if (!mesh.isEnabled()) mesh.setEnabled(true);
-                mesh.position.set(9.9, 1.17, WATER_Z[drink.slot]);
+                const spot = state.cupSpot(drink.slot);
+                mesh.position.set(spot.x, spot.y, spot.z);
                 mesh.rotationQuaternion.set(0, 0, 0, 1);
                 if (!drink.held) continue;
                 const person = self ? this._mirrorDouble?.shown ? this._mirrorDouble : null

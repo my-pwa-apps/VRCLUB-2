@@ -495,7 +495,7 @@ class VRClubFixtures extends VRClubEnvironment {
         
         // NOCTURNE uses two truss-mounted emitters; Gashouder hangs eight units around
         // the circular overhead truss (and stage bridge) and aims each plume downward and inward.
-        const fogMachinePositions = this.gashouderLighting
+        const fogMachinePositions = this.paradisoRig?.fogMachinePositions || (this.gashouderLighting
             ? (this.gashouderLighting.fogMachinePositions || Array.from({ length: this.gashouderLighting.fogMachineCount || 8 }, (_, i) => {
                 const count = this.gashouderLighting.fogMachineCount || 8;
                 const angle = Math.PI * 2 * (i + 0.5) / count;
@@ -515,7 +515,7 @@ class VRClubFixtures extends VRClubEnvironment {
             : [
                 { x: -6, y: 7.8, z: -8, rotY: Math.PI - 0.3 },
                 { x: 6, y: 7.8, z: -8, rotY: Math.PI + 0.3 }
-            ];
+            ]);
         
         this.fogMachines = [];
         const sharedLedMat = this.materialFactory.createStandardMaterial('fogMachineLEDShared', {
@@ -719,16 +719,22 @@ class VRClubFixtures extends VRClubEnvironment {
         this.haze.particleTexture = smokeTexture;
         
         // Emitter covers dance floor area
-        const hazeCenter = this.gashouderLighting
-            ? new BABYLON.Vector3(0, 6, 0)
-            : new BABYLON.Vector3(0, 4, -12);
+        const hazeCenter = this.paradisoRig
+            ? new BABYLON.Vector3(0, 4.5, -1.5)
+            : this.gashouderLighting
+                ? new BABYLON.Vector3(0, 6, 0)
+                : new BABYLON.Vector3(0, 4, -12);
         this.haze.emitter = hazeCenter;
-        this.haze.minEmitBox = this.gashouderLighting
-            ? new BABYLON.Vector3(-18, -5.5, -18)
-            : new BABYLON.Vector3(-10, -3, -8);
-        this.haze.maxEmitBox = this.gashouderLighting
-            ? new BABYLON.Vector3(18, 6.5, 18)
-            : new BABYLON.Vector3(10, 3, 8);
+        this.haze.minEmitBox = this.paradisoRig
+            ? new BABYLON.Vector3(-8.5, -3, -8)
+            : this.gashouderLighting
+                ? new BABYLON.Vector3(-18, -5.5, -18)
+                : new BABYLON.Vector3(-10, -3, -8);
+        this.haze.maxEmitBox = this.paradisoRig
+            ? new BABYLON.Vector3(8.5, 5, 9)
+            : this.gashouderLighting
+                ? new BABYLON.Vector3(18, 6.5, 18)
+                : new BABYLON.Vector3(10, 3, 8);
         
         // Visible ambient haze - makes light beams stand out. color1/color2 carry the
         // peak alpha (vrSettings.hazeAlpha, asserted by tests and rewritten on a VR/desktop
@@ -783,15 +789,21 @@ class VRClubFixtures extends VRClubEnvironment {
             : this.graphicsTier === 'high' ? 900 : 400;
         this.dustMotes = new BABYLON.ParticleSystem("dustMotes", moteCapacity, this.scene);
         this.dustMotes.particleTexture = dustTexture;
-        this.dustMotes.emitter = this.gashouderLighting
-            ? new BABYLON.Vector3(0, 6, 0)
-            : new BABYLON.Vector3(0, 4, -12);
-        this.dustMotes.minEmitBox = this.gashouderLighting
-            ? new BABYLON.Vector3(-19, -5, -19)
-            : new BABYLON.Vector3(-11, -3.5, -8);
-        this.dustMotes.maxEmitBox = this.gashouderLighting
-            ? new BABYLON.Vector3(19, 6, 19)
-            : new BABYLON.Vector3(11, 3.5, 8);
+        this.dustMotes.emitter = this.paradisoRig
+            ? new BABYLON.Vector3(0, 4.5, -1.5)
+            : this.gashouderLighting
+                ? new BABYLON.Vector3(0, 6, 0)
+                : new BABYLON.Vector3(0, 4, -12);
+        this.dustMotes.minEmitBox = this.paradisoRig
+            ? new BABYLON.Vector3(-9, -3.5, -8.5)
+            : this.gashouderLighting
+                ? new BABYLON.Vector3(-19, -5, -19)
+                : new BABYLON.Vector3(-11, -3.5, -8);
+        this.dustMotes.maxEmitBox = this.paradisoRig
+            ? new BABYLON.Vector3(9, 5.5, 10)
+            : this.gashouderLighting
+                ? new BABYLON.Vector3(19, 6, 19)
+                : new BABYLON.Vector3(11, 3.5, 8);
         this.dustMotes.color1 = new BABYLON.Color4(1, 0.98, 0.92, 0.5);
         this.dustMotes.color2 = new BABYLON.Color4(0.9, 0.94, 1.0, 0.38);
         this.dustMotes.colorDead = new BABYLON.Color4(0, 0, 0, 0);
@@ -867,8 +879,8 @@ class VRClubFixtures extends VRClubEnvironment {
         // Where the side cross beams (x = ±sideTrussX) cross the three main trusses (z -8, -12, -16).
         // Must match spotPositions in createLights().
         const sideX = CLUB_POSITIONS.sideTrussX;
-        const mountY = this.gashouderLighting?.mountY ?? 7.8;
-        const lightPositions = this.gashouderLighting?.fixturePositions || [
+        const mountY = (this.gashouderLighting || this.paradisoRig)?.mountY ?? 7.8;
+        const lightPositions = (this.gashouderLighting || this.paradisoRig)?.fixturePositions || [
             { x: -sideX, z: -8 },   // Left, front truss
             { x: -sideX, z: -12 },  // Left, middle truss
             { x: -sideX, z: -16 },  // Left, rear truss
@@ -1098,8 +1110,8 @@ class VRClubFixtures extends VRClubEnvironment {
     
     createStrobeLights() {
         const sideX = CLUB_POSITIONS.sideTrussX;
-        const mountY = this.gashouderLighting?.mountY ?? 8.0;
-        const strobePositions = this.gashouderLighting?.strobePositions || [
+        const mountY = (this.gashouderLighting || this.paradisoRig)?.mountY ?? 8.0;
+        const strobePositions = (this.gashouderLighting || this.paradisoRig)?.strobePositions || [
             { x: -sideX, z: -9.2 },
             { x: sideX, z: -9.2 },
             { x: -sideX, z: -14.8 },
@@ -1302,7 +1314,7 @@ class VRClubFixtures extends VRClubEnvironment {
         // The side units hang from the side cross beams at z -14, between the moving heads.
         const sideX = CLUB_POSITIONS.sideTrussX;
         const gashouderMount = Boolean(this.gashouderLighting);
-        const laserPositions = this.gashouderLighting?.laserPositions || [
+        const laserPositions = (this.gashouderLighting || this.paradisoRig)?.laserPositions || [
             { x: -sideX, z: -14, trussY: 7.55, type: 'multi' },  // left cross beam
             { x: 0, z: -8, trussY: 7.55, type: 'multi' },        // centre, under the front truss
             { x: sideX, z: -14, trussY: 7.55, type: 'multi' }    // right cross beam

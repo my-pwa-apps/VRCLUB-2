@@ -22,6 +22,16 @@ const ROOM_PROFILES = Object.freeze({
         earlyPaths: Object.freeze([8.5, 11.2, 14.6, 17.0, 21.4, 26.8]),
         earlyGain: 0.62
     }),
+    // A working music venue: occupied, with drapes and treatment, so well short of the empty church. Estimate.
+    paradiso: Object.freeze({
+        seed: 0x50415241,
+        rt60: Object.freeze({ low: 1.9, mid: 1.5, high: 1.0 }),
+        lengthSeconds: 1.8,
+        attackSeconds: 0.018,
+        predelaySeconds: 0.016,
+        earlyPaths: Object.freeze([9.5, 13.0, 17.5, 20.5, 25.0, 30.0]),
+        earlyGain: 0.55
+    }),
     gashouder: Object.freeze({
         seed: 0x47415348,
         rt60: Object.freeze({ low: 3.2, mid: 2.8, high: 1.8 }),

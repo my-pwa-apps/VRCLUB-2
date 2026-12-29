@@ -680,6 +680,8 @@ class VRClubAvatars extends window.VRClubAudio {
             || this._spawnAvatar(container, 'djPerformer', fallbackPosition, 0, look.height, 0.55, { clip: 'Idle_Loop' });
         this._djId = id;
         this._djCharacterStyle = style;
+        // Light a new performer before his first draw: adding a light to compiled shaders costs a rejected frame.
+        if (this.venueId === 'paradiso') this._lightParadisoDJ?.();
         if (this.performingAsDJ) this._applyDJVisibility();
         if (this._refreshContactShadows) this._refreshContactShadows();
         if (this._refreshShadowCasters) this._refreshShadowCasters();
@@ -1043,6 +1045,22 @@ class VRClubAvatars extends window.VRClubAudio {
 
     /** The controller on the DJ table, measured from the scene, with the numbers it had when this was written as fallback. */
     _djDesk() {
+        if (this.venueId === 'paradiso') {
+            const P = window.PARADISO_VENUE;
+            const top = P.stage.height + P.dj.tableHeight;
+            const tableBack = P.dj.tableZ - P.dj.tableDepth / 2;
+            const mesh = this.scene?.getMeshByName?.('console_final');
+            const box = mesh?.isEnabled() ? (mesh.computeWorldMatrix(true), mesh.getBoundingInfo().boundingBox) : null;
+            return {
+                cx: box ? (box.minimumWorld.x + box.maximumWorld.x) / 2 : P.dj.x,
+                // Never stand forward of the table's rear edge, so the DJ's legs stay clear of it.
+                near: Math.min(box ? box.minimumWorld.z : tableBack, tableBack - 0.06),
+                far: box ? box.maximumWorld.z : P.dj.tableZ,
+                top: box ? box.maximumWorld.y : top + 0.12,
+                halfWidth: box ? (box.maximumWorld.x - box.minimumWorld.x) / 2 : 0.51,
+                groundY: P.stage.height
+            };
+        }
         if (this.venueId === 'gashouder') {
             const stage = window.GASHOUDER_VENUE.stage;
             const tableBackZ = stage.consoleZ - 0.6; // rear edge of gashouderDJTable (-19.8)
@@ -1256,10 +1274,10 @@ class VRClubAvatars extends window.VRClubAudio {
     _showPerformingDJView() {
         if (!this.performingAsDJ || this.isInVRMode || !this.camera) return;
         this.moveCameraToPreset('djBooth');
-        if (this.venueId === 'gashouder' && this._selfDJPose) {
+        if ((this.venueId === 'gashouder' || this.venueId === 'paradiso') && this._selfDJPose) {
             const pose = this._selfDJPose;
             this.camera.position.set(pose.x, pose.groundY + this._shownBodyEye(), pose.z);
-            this.camera.setTarget(new BABYLON.Vector3(pose.x, 2.7, -12));
+            this.camera.setTarget(new BABYLON.Vector3(pose.x, this.venueId === 'paradiso' ? 2.4 : 2.7, this.venueId === 'paradiso' ? 4 : -12));
             this._walkLevel = pose.groundY;
         }
     }
@@ -1361,6 +1379,8 @@ class VRClubAvatars extends window.VRClubAudio {
     _updateLocalPlayerBody(dt) {
         // The eased body height drives whichever body is shown (the character's scale, or the mannequin's fit).
         const eye = this._easedBodyEyeHeight(dt);
+        // The spectator camera flies on its own: the body and any seat stay where the guest left them.
+        if (this._paradisoSpectator) return;
         // Every body needs this, so it cannot live in the mannequin's own update (a character body used to stay on the couch).
         this._releaseSeatWhenAway();
         this._syncPerformingSelfVisibility?.();

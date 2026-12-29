@@ -1015,6 +1015,11 @@ const VJDesk = {
         const camera = typeof this._playerCamera === 'function' ? this._playerCamera() : (this.scene && this.scene.activeCamera);
         const p = camera && (camera.globalPosition || camera.position);
         if (!p) return false;
+        if (this.venueId === 'paradiso') {
+            const P = window.PARADISO_VENUE;
+            return Math.abs(p.x - P.dj.x) <= 2.4 && p.y > P.stage.height + 0.6 &&
+                p.z >= P.dj.tableZ - 2.2 && p.z <= P.dj.tableZ + 0.5;
+        }
         if (this.venueId === 'gashouder' && window.GASHOUDER_VENUE) {
             const stage = window.GASHOUDER_VENUE.stage;
             return Math.abs(p.x - stage.x) <= 3.4 && p.z >= stage.consoleZ - 2.6 && p.z <= stage.consoleZ + 0.8;

@@ -72,21 +72,27 @@ class ShowDirector {
 
     /** Look keys that describe the cue itself and must never be written onto the club. */
     static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel',
-        'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion', 'hueCycle', 'canopyMode', 'canopyHarmony']);
+        'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion', 'hueCycle', 'canopyMode', 'canopyHarmony',
+        // Paradiso hall light, read by js/paradisoShow.js.
+        'windowGlow', 'washColor', 'washLevel', 'fillColor', 'fillLevel', 'bulbLevel', 'parColor']);
     static GASHOUDER_PROGRAMS = Object.freeze(['gashouder']);
     static NOCTURNE_PROGRAMS = Object.freeze(['nocturne', 'aesthetic']);
+    static PARADISO_PROGRAMS = Object.freeze(['paradisoClassic', 'amsterdamTechno', 'houseDisco', 'trance', 'architectural']);
     static PROGRAM_LABELS = Object.freeze({
         monolith: 'GASHOUDER IMMERSION', gashouder: 'GASHOUDER',
-        nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC'
+        nocturne: 'NOCTURNE', aesthetic: 'AESTHETIC',
+        paradisoClassic: 'PARADISO CLASSIC', amsterdamTechno: 'AMSTERDAM TECHNO', houseDisco: 'HOUSE & DISCO',
+        trance: 'TRANCE', architectural: 'ARCHITECTURAL'
     });
 
     static programsForVenue(venueId) {
+        if (venueId === 'paradiso') return ShowDirector.PARADISO_PROGRAMS;
         return venueId === 'gashouder' ? ShowDirector.GASHOUDER_PROGRAMS : ShowDirector.NOCTURNE_PROGRAMS;
     }
 
     static remoteProgram(venueId, program) {
-        if (ShowDirector.programsForVenue(venueId).includes(program)) return program;
-        return venueId === 'gashouder' ? 'gashouder' : 'nocturne';
+        const programs = ShowDirector.programsForVenue(venueId);
+        return programs.includes(program) ? program : programs[0];
     }
     // Names only; VJDirector.LED_HARMONIES owns the hue maths (a unit test keeps them in step).
     static LED_HARMONY_NAMES = new Set(['match', 'analogous', 'complement', 'triad', 'follow']);
@@ -167,6 +173,7 @@ class ShowDirector {
 
         // Open on ARRIVAL so the room reveals itself rather than starting at peak.
         if (club.venueId === 'gashouder') this.setProgram('gashouder');
+        else if (club.venueId === 'paradiso') this.setProgram('paradisoClassic');
         else this._enterMovement('arrival');
 
         if (typeof log !== 'undefined') {
@@ -614,6 +621,7 @@ class ShowDirector {
             }
         }
         if (program === 'monolith') this._buildImmersion();
+        if (ShowDirector.PARADISO_PROGRAMS.includes(program)) window.ParadisoShow.build(this, program);
         this._setPiece = null;
         this._blackoutBeats = 0;
         this._hold = null;

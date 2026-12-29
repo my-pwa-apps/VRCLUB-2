@@ -84,6 +84,12 @@ class VRClubLifecycle extends VRClubCore {
         
         try {
             this.concreteTextures = await this.textureLoader.loadAllTextures();
+            if (this.venueId === 'paradiso') {
+                for (const key of ['paradisoFloor', 'paradisoStage', 'paradisoPlaster']) {
+                    this.concreteTextures[key] = await this.textureLoader.loadTextureSet(key)
+                        .catch(error => { log.warn(`⚠️ Paradiso texture set ${key} unavailable:`, error); return null; });
+                }
+            }
             log.info('✅ All textures loaded and cached');
         } catch (error) {
             log.warn('⚠️ Failed to load some textures, using fallback materials:', error);
@@ -99,6 +105,8 @@ class VRClubLifecycle extends VRClubCore {
         });
         if (this.venueId === 'gashouder') {
             this.modelLoader.modelConfigs = this.configureGashouderModelConfigs(this.modelLoader.modelConfigs);
+        } else if (this.venueId === 'paradiso') {
+            this.modelLoader.modelConfigs = this.configureParadisoModelConfigs(this.modelLoader.modelConfigs);
         }
         await this.modelLoader.init();
         this._reportInitProgress(0.38, 'Building the club...');
@@ -119,7 +127,7 @@ class VRClubLifecycle extends VRClubCore {
             log.warn('⚠️ Some models failed to load, using procedural fallbacks:', error);
         }).then(() => {
             // The street outside loads last and never blocks anything: if it fails the street door stays shut.
-            if (this._disposed || this.venueId === 'gashouder' || typeof this.createCityDistrict !== 'function') return;
+            if (this._disposed || this.venueId !== 'nocturne' || typeof this.createCityDistrict !== 'function') return;
             return this.createCityDistrict();
         });
         
@@ -159,7 +167,7 @@ class VRClubLifecycle extends VRClubCore {
         this._setupXRSession(vrHelper);
         
         this._buildVenue();
-        if (this.venueId !== 'gashouder' && window.VenueBranding?.requested()) {
+        if (this.venueId === 'nocturne' && window.VenueBranding?.requested()) {
             this._venueBranding = new window.VenueBranding(this);
             const artworkReady = this._venueBranding.mount().catch(error => {
                 this._venueBranding.dispose();
@@ -431,6 +439,10 @@ class VRClubLifecycle extends VRClubCore {
             this.createGashouderVenue();
             return;
         }
+        if (this.venueId === 'paradiso') {
+            this.createParadisoVenue();
+            return;
+        }
         // Continue building club
         this.createWalls();
         this.createCollisionBoundaries(); // Add invisible collision walls
@@ -690,6 +702,20 @@ class VRClubLifecycle extends VRClubCore {
         if (vrHelper?.baseExperience) this._xrHeadHeight();
         if (vrHelper?.baseExperience) {
             vrHelper.baseExperience.onInitialXRPoseSetObservable.add(camera => {
+                if (this.venueId === 'paradiso') {
+                    const entry = window.PARADISO_VENUE.vrEntry;
+                    this.standFromSeat(false);
+                    this.stopParadisoSpectator?.();
+                    camera.position.set(entry.x, window.ParadisoLayout.floorHeight(entry.x, entry.z), entry.z);
+                    camera.rotationQuaternion.set(0, 1, 0, 0);
+                    camera.cameraDirection.set(0, 0, 0);
+                    camera.cameraRotation.set(0, 0);
+                    camera._deferredUpdated = false;
+                    this._walkLevel = camera.position.y;
+                    this._vrFallSpeed = 0;
+                    if (this.jumpState) this.jumpState.active = false;
+                    return;
+                }
                 if (this.venueId === 'gashouder') {
                     this.standFromSeat(false);
                     camera.position.set(window.GASHOUDER_VENUE.vrEntry.x, 0, window.GASHOUDER_VENUE.vrEntry.z);
@@ -755,7 +781,7 @@ class VRClubLifecycle extends VRClubCore {
                         const xrCamera = vrHelper.baseExperience.camera;
                         xrCamera.checkCollisions = true;
                         // Collision group 2 is the walk surfaces (balcony deck and treads, the entrance stair): followed, not collided with.
-                        xrCamera.collisionMask = (this._mezzDeck || this._vestibuleStair) ? ~2 : -1;
+                        xrCamera.collisionMask = (this._mezzDeck || this._vestibuleStair || this._paradisoStageDeck) ? ~2 : -1;
                         // Body-sized collider; _fitVRCollisionBody() re-hangs it from the real head height every step.
                         xrCamera.ellipsoid = new BABYLON.Vector3(0.25, 0.5, 0.25);
                         xrCamera.inertia = 0.1; // Reduce sliding (default 0.9)
@@ -1008,6 +1034,8 @@ class VRClubLifecycle extends VRClubCore {
         this._avatarSharing?.dispose();
         this._customAvatarBytes = null;
         if (this._disposed) return;
+        this.stopParadisoSpectator?.();
+        this._restoreViewpoints?.();
         this._disposeGashouderLookahead?.();
         this._disposeLaserCanopy?.();
         this.disposeGashouderExperience?.();

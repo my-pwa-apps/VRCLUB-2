@@ -21,10 +21,10 @@ const defaultVenue = venueHost === 'gashouder.mitwee.nl' ||
     venueHost === 'gashouder-vr.pages.dev' || venueHost.endsWith('.gashouder-vr.pages.dev')
     ? 'gashouder' : 'nocturne';
 const initialVenue = gashouderDemo ? 'gashouder' : venueParams.get('venue') || defaultVenue;
-if (venueSelect && ['nocturne', 'gashouder'].includes(initialVenue)) {
+if (venueSelect && window.Venues.isKnown(initialVenue)) {
     venueSelect.value = initialVenue;
 }
-const venueName = venueId => venueId === 'gashouder' ? 'Gashouder' : 'NOCTURNE';
+const venueName = venueId => window.Venues.name(venueId);
 
 function ensureMusicLibrary(club) {
     if (!club.musicLibrary) {
@@ -2853,8 +2853,9 @@ function initNetworkMenu() {
     const ownerHelp = document.getElementById('networkDevOwner');
     const ownerSignIn = document.getElementById('networkDevOwnerSignIn');
     const renderOwnerHelp = () => {
+        // Only venues without their own room namespace can reach the shared DEV room.
         if (ownerHelp) ownerHelp.hidden = !window.VRPayment?.ownerSignInUrl ||
-            ClubMultiplayer.roomFromCode(roomInput?.value || '') !== 'private-000032';
+            window.Venues.relayRoom(vrClubInstance.venueId, ClubMultiplayer.roomFromCode(roomInput?.value || '')) !== 'private-000032';
         if (ownerSignIn && window.VRPayment?.ownerSignInUrl) ownerSignIn.href = window.VRPayment.ownerSignInUrl;
     };
     roomInput?.addEventListener('input', renderOwnerHelp);

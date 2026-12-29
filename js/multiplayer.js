@@ -352,9 +352,7 @@ class ClubMultiplayer {
         url.hash = '';
         if (this.hasLiveEvent) url.searchParams.set('event', this.liveEvent.id);
         else url.searchParams.set('room', this.currentRoom);
-        if (['nocturne', 'gashouder'].includes(this.club.venueId)) {
-            url.searchParams.set('venue', this.club.venueId);
-        }
+        if (this.club.venueId) url.searchParams.set('venue', this.club.venueId);
         return url.href;
     }
     get hasLiveEvent() { return !!(this.connected && this.liveEvent && !this.liveEvent.ended); }
@@ -390,9 +388,7 @@ class ClubMultiplayer {
         const url = new URL('broadcast/', window.location.href);
         url.searchParams.set('event', this.liveEvent.id);
         url.searchParams.set('server', this.client.serverUrl);
-        if (['nocturne', 'gashouder'].includes(this.club.venueId)) {
-            url.searchParams.set('venue', this.club.venueId);
-        }
+        if (this.club.venueId) url.searchParams.set('venue', this.club.venueId);
         url.hash = this._publisherToken;
         return url.href;
     }
@@ -640,7 +636,7 @@ class ClubMultiplayer {
         const client = new NetworkClient({ serverUrl, room, eventId, name, uid: this.uid, avatarPool: this.avatarPool,
             avatar: typeof club.getLocalCharacter === 'function' ? club.getLocalCharacter() : null,
             appearance: club.getPersonalAppearance?.() || null,
-            blocked: this.blockedList().map(item => item.pid) });
+            blocked: this.blockedList().map(item => item.pid), venue: club.venueId });
         if (!club.avatarManager) club.avatarManager = new AvatarManager(club);
         this.manager = club.avatarManager;
         this.manager.setPersonalSpace(this.personalSpace);
@@ -711,11 +707,17 @@ class ClubMultiplayer {
         return this.connect({ room });
     }
 
+    /** The relay namespace of this venue: rooms bookmarked in one venue are not listed in another. */
+    _roomSuffix() {
+        return window.Venues ? window.Venues.roomSuffix(this.club?.venueId) : '';
+    }
+
     savedPrivateRooms(serverUrl = this.serverUrl) {
         try {
             const saved = JSON.parse(this.storage?.getItem(ClubMultiplayer.PREFS.privateRooms) || '[]');
             if (!Array.isArray(saved)) throw new Error('Saved room data is invalid.');
-            return saved.filter(item => item && item.serverUrl === serverUrl &&
+            const suffix = this._roomSuffix();
+            return saved.filter(item => item && item.serverUrl === serverUrl && (item.suffix || '') === suffix &&
                 typeof item.room === 'string' && /^private-/i.test(item.room) && item.room.length <= 64 &&
                 item.room === item.room.trim() && !/[\u0000-\u001f\u007f]/.test(item.room)).slice(0, 12);
         } catch (error) {
@@ -735,8 +737,12 @@ class ClubMultiplayer {
             if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password) throw new Error('Enter a valid WebSocket relay address.');
             const previous = JSON.parse(this._read(ClubMultiplayer.PREFS.privateRooms) || '[]');
             if (!Array.isArray(previous)) throw new Error('Saved room data is invalid.');
-            const saved = [{ room, serverUrl }, ...previous.filter(item => item &&
-                !(item.room === room && item.serverUrl === serverUrl))].slice(0, 12);
+            const suffix = this._roomSuffix();
+            const same = item => item.serverUrl === serverUrl && (item.suffix || '') === suffix;
+            const entry = suffix ? { room, serverUrl, suffix } : { room, serverUrl };
+            const valid = previous.filter(item => item && !(item.room === room && same(item)));
+            // Each venue keeps its own twelve bookmarks.
+            const saved = [entry, ...valid.filter(same).slice(0, 11), ...valid.filter(item => !same(item))];
             if (!this.storage) throw new Error('Browser storage is unavailable.');
             this.storage.setItem(ClubMultiplayer.PREFS.privateRooms, JSON.stringify(saved));
             this._emit();
@@ -752,8 +758,9 @@ class ClubMultiplayer {
         try {
             const previous = JSON.parse(this._read(ClubMultiplayer.PREFS.privateRooms) || '[]');
             if (!Array.isArray(previous) || !this.storage) throw new Error('Browser storage is unavailable.');
+            const suffix = this._roomSuffix();
             this.storage.setItem(ClubMultiplayer.PREFS.privateRooms, JSON.stringify(previous.filter(item =>
-                item && !(item.room === room && item.serverUrl === this._directoryServer))));
+                item && !(item.room === room && item.serverUrl === this._directoryServer && (item.suffix || '') === suffix))));
             this.roomDirectory.privateRooms = this.roomDirectory.privateRooms.filter(item => item.room !== room);
             this._emit();
         } catch (error) {
@@ -791,14 +798,21 @@ class ClubMultiplayer {
             };
             const publicData = await request(base.href);
             const saved = this.savedPrivateRooms(serverUrl);
+            // Venues with their own floor plan keep their own relay rooms; show only this venue's, by their plain names.
+            const venue = this.club.venueId;
+            const localRooms = rooms => window.Venues ? rooms.flatMap(item => {
+                const room = window.Venues.localRoom(venue, item.room);
+                return room ? [{ ...item, room }] : [];
+            }) : rooms;
+            const relayRoom = room => (window.Venues ? window.Venues.relayRoom(venue, room) : room);
             base.pathname = '/rooms/status'; base.search = '';
             const privateData = saved.length ? await request(base.href, { method: 'POST',
-                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rooms: saved.map(item => item.room) }) }) : { rooms: [] };
+                headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rooms: saved.map(item => relayRoom(item.room)) }) }) : { rooms: [] };
             if (this._disposed) return;
-            const publicRooms = publicData.rooms.filter(item => !/^private-/i.test(item.room));
+            const publicRooms = localRooms(publicData.rooms).filter(item => !/^private-/i.test(item.room));
             state.publicRooms = more && this._directoryServer === serverUrl
                 ? [...new Map([...state.publicRooms, ...publicRooms].map(item => [item.room, item])).values()] : publicRooms;
-            state.privateRooms = privateData.rooms.filter(item => saved.some(entry => entry.room === item.room));
+            state.privateRooms = localRooms(privateData.rooms).filter(item => saved.some(entry => entry.room === item.room));
             state.next = typeof publicData.next === 'string' ? publicData.next : null;
             state.loaded = true;
             this._directoryServer = serverUrl;

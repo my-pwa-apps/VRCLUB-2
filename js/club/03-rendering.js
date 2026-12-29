@@ -453,6 +453,10 @@ class VRClubRendering extends VRClubLifecycle {
             this.createGashouderFloor();
             return;
         }
+        if (this.venueId === 'paradiso') {
+            this.createParadisoFloor();
+            return;
+        }
         // The floor ends at the club's front wall (z 0.25): the street outside is a separate surface (see
         // CityDistrict). It used to be 35 x 45 m centred on z -10, which ran 12 m out past the facade.
         const floor = BABYLON.MeshBuilder.CreateGround("floor", {
@@ -536,7 +540,7 @@ class VRClubRendering extends VRClubLifecycle {
         const probe = new BABYLON.ReflectionProbe("floorReflectionProbe", this.tierSettings.probeResolution, this.scene);
         probe.position = this.venueId === 'gashouder'
             ? new BABYLON.Vector3(0, 0.5, 0)
-            : new BABYLON.Vector3(0, 0.5, -12);
+            : new BABYLON.Vector3(0, 0.5, this.venueId === 'paradiso' ? -1.5 : -12);
         
         // CRITICAL: Render only ONCE (frozen probe) - zero runtime cost after first frame
         probe.refreshRate = BABYLON.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
@@ -553,7 +557,7 @@ class VRClubRendering extends VRClubLifecycle {
                 n.includes('brace') || n.includes('pillar') || n.includes('speaker') ||
                 n.includes('djtable') || n.includes('platform') || n.includes('rail') ||
                 n.includes('pipe') || n.includes('led') || n.includes('brick') ||
-                n.includes('mirrorball') || n.includes('fixture') || n.includes('sign')) {
+                n.includes('mirrorball') || n.includes('fixture') || n.includes('sign') || n.includes('paradisowindow')) {
                 renderList.push(mesh);
             }
         });

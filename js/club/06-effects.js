@@ -97,8 +97,8 @@ class VRClubEffects extends VRClubFixtures {
         // NOCTURNE's six heads use the three main trusses; venue-specific rigs provide
         // their own positions and counts through gashouderLighting.
         const sideX = CLUB_POSITIONS.sideTrussX;
-        const mountY = this.gashouderLighting?.mountY ?? 7.8;
-        const spotPositions = this.gashouderLighting?.fixturePositions || [
+        const mountY = (this.gashouderLighting || this.paradisoRig)?.mountY ?? 7.8;
+        const spotPositions = (this.gashouderLighting || this.paradisoRig)?.fixturePositions || [
             { x: -sideX, z: -8 },   // Left on truss1 (front)
             { x: -sideX, z: -12 },  // Left on truss2 (middle)
             { x: -sideX, z: -16 },  // Left on truss3 (back)
@@ -666,6 +666,8 @@ class VRClubEffects extends VRClubFixtures {
     }
 
     _laserCanopyMounts() {
+        // A venue with its own stage publishes where its projectors stand.
+        if (this.paradisoRig?.canopyMounts) return this.paradisoRig.canopyMounts;
         const gashouder = Boolean(this.gashouderLighting);
         if (gashouder) {
             const stage = this.venueConfig?.stage || window.GASHOUDER_VENUE?.stage
@@ -1687,7 +1689,7 @@ class VRClubEffects extends VRClubFixtures {
         };
         const mountPositions = this.gashouderLighting
             ? this._gashouderLaserSheetMounts()
-            : [{ x: -6, y: 7.55, z: -16 }, { x: 6, y: 7.55, z: -16 }];
+            : this.paradisoRig?.laserSheetPositions || [{ x: -6, y: 7.55, z: -16 }, { x: 6, y: 7.55, z: -16 }];
         if (this.gashouderLighting) this.gashouderLighting.laserSheetPositions = mountPositions;
         this._laserSheetMounts = {
             ceilingLeft: createMount('laserSheetSource', 'laserSheetAperture', mountPositions[0]),
@@ -1981,8 +1983,9 @@ class VRClubEffects extends VRClubFixtures {
         // === DRAMATIC MIRROR/DISCO BALL EFFECT ===
         // Professional mirror ball suspended from center truss with dedicated spotlight
         
-        const ballY = this.gashouderLighting ? this.gashouderLighting.mountY - 1.5 : 6.5;
-        const ballZ = this.gashouderLighting ? 0 : -12;
+        const rigBall = this.paradisoRig?.mirrorBall;
+        const ballY = rigBall ? rigBall.y : this.gashouderLighting ? this.gashouderLighting.mountY - 1.5 : 6.5;
+        const ballZ = rigBall ? rigBall.z : this.gashouderLighting ? 0 : -12;
         const ballPosition = new BABYLON.Vector3(0, ballY, ballZ);
         
         // === MIRROR BALL SPHERE ===
@@ -2106,7 +2109,8 @@ class VRClubEffects extends VRClubFixtures {
         };
         
         // === HANGING CABLE/CHAIN ===
-        const cableTop = this.gashouderLighting ? window.GASHOUDER_VENUE.dimensions.centreHeight - 0.35 : ballY + 1.5;
+        const cableTop = this.gashouderLighting ? window.GASHOUDER_VENUE.dimensions.centreHeight - 0.35
+            : rigBall ? window.ParadisoLayout.ceilingY(0) - 0.1 : ballY + 1.5;
         const cableHeight = cableTop - ballY;
         const cable = BABYLON.MeshBuilder.CreateCylinder("mirrorBallCable", {
             diameter: 0.02,
@@ -2198,8 +2202,9 @@ class VRClubEffects extends VRClubFixtures {
             detailScale: 4
         }, true);
         
-        const spotlightConfigs = this.gashouderLighting
-            ? this.gashouderLighting.mirrorPinspotPositions.map((position, index) => {
+        const rigPinspots = (this.gashouderLighting || this.paradisoRig)?.mirrorPinspotPositions;
+        const spotlightConfigs = rigPinspots
+            ? rigPinspots.map((position, index) => {
                 return {
                     pos: new BABYLON.Vector3(position.x, position.y, position.z),
                     name: `Ring-${index + 1}`
@@ -2742,6 +2747,7 @@ class VRClubEffects extends VRClubFixtures {
      * ceiling lasers. Writes distance, hit point and the inward surface normal into `out`; allocates nothing.
      */
     _intersectRoomInterior(ox, oy, oz, dx, dy, dz, out) {
+        if (this.venueId === 'paradiso') return window.ParadisoLayout.intersect(ox, oy, oz, dx, dy, dz, out);
         if (this.venueId === 'gashouder') {
             const { dimensions } = window.GASHOUDER_VENUE;
             const radius = dimensions.innerRadius - 0.02;

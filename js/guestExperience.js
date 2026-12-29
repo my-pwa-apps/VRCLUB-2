@@ -179,7 +179,15 @@ const GuestExperience = {
             return mesh;
         };
         const vestibule = window.VenueLayout.vestibule;
-        if (this.venueId !== 'gashouder') {
+        if (this.venueId === 'paradiso') {
+            const { hall } = window.PARADISO_VENUE;
+            const z = (hall.rearZ + hall.porchZ) / 2;
+            create('tonightBoard', hall.porchHalfWidth - 0.02, 1.55, z, Math.PI / 2,
+                'TONIGHT', 'rooms', 'ROOMS AND YOUR LIVE EVENT');
+            create('mirrorWardrobe', -hall.porchHalfWidth + 0.02, 1.55, z, -Math.PI / 2,
+                'WARDROBE', 'wardrobe', 'YOUR BODY AND OUTFIT');
+        }
+        if (this.venueId === 'nocturne' || !this.venueId) {
             create('tonightBoard', -2.7, vestibule.streetLevel + 1.55, vestibule.farZ - 0.24, 0,
                 'TONIGHT', 'rooms', 'ROOMS AND YOUR LIVE EVENT');
             const restroom = window.VenueLayout.restroom;
@@ -224,7 +232,7 @@ const GuestExperience = {
         context.textAlign = 'center';
         context.fillStyle = '#b7eee2';
         context.font = 'bold 58px sans-serif';
-        context.fillText('TONIGHT AT NOCTURNE', 384, 85, 700);
+        context.fillText(`TONIGHT AT ${this.venueId === 'paradiso' ? 'PARADISO' : 'NOCTURNE'}`, 384, 85, 700);
         context.fillStyle = '#ffffff';
         context.font = '34px sans-serif';
         context.fillText(mp?.hasLiveEvent ? 'LIVE EVENT IN THIS ROOM' : 'FIND A ROOM / MEET FRIENDS', 384, 160, 700);

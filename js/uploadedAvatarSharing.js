@@ -91,7 +91,7 @@ class UploadedAvatarSharing {
         url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
         url.pathname = extra.event ? `/live/${encodeURIComponent(extra.event)}/avatar` : '/avatars';
         url.search = '';
-        if (!extra.event) url.searchParams.set('room', client.room);
+        if (!extra.event) url.searchParams.set('room', client.relayRoom ?? client.room);
         if (extra.id) url.searchParams.set('id', extra.id);
         if (extra.hash) url.searchParams.set('hash', extra.hash);
         const controller = new AbortController();
