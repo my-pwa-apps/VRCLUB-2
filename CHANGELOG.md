@@ -14,9 +14,11 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
 ### Added
 
 - **Paradiso Amsterdam venue** (`?venue=paradiso` or the splash **Venue** selector): a recreation of the main hall from its published 1:100 floor plan
-  and the 1879 sections, with both horseshoe galleries and a walkable stair to them, cast-iron columns, the wooden barrel vault, original stained glass in the three apse windows,
-  the stage, rear bar and FOH. Five lighting identities, VR and desktop viewpoints, a desktop spectator camera, its own room acoustics, per-tier crowd
-  and balcony audience, and separate multiplayer rooms. See `docs/paradiso/`. Not tested on a physical headset.
+  and G.B. Salm's 1879 drawings, with both horseshoe galleries, cast-iron columns, the wooden barrel vault, original stained glass in the three apse windows,
+  the stage, rear bar and FOH. You can walk out of the hall into the 1879 entrance vestibule, up its stairs to both galleries and through the front doors
+  onto the Weteringschans. Spectators and walkers from the character cast are spread over the floor, galleries and entrance. Five lighting identities,
+  VR and desktop viewpoints, a desktop spectator camera, its own room acoustics, per-tier crowd and separate multiplayer rooms. See `docs/paradiso/`.
+  Not tested on a physical headset.
 
 ### Fixed
 

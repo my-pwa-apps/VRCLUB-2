@@ -1,6 +1,6 @@
 'use strict';
-// Paradiso runtime: the balcony audience silhouettes, gradual detail reduction, off-gaze guest animation LOD,
-// quiet room ambience (glasses at the bar, applause on a drop) and the desktop-only spectator camera.
+// Paradiso runtime: wandering spectators, gradual detail reduction, off-gaze guest animation LOD, entrance/street
+// visibility, quiet room ambience (glasses at the bar, applause on a drop) and the desktop-only spectator camera.
 
 (function () {
     /**
@@ -44,8 +44,6 @@
         }
     }
 
-    const AUDIENCE_PER_TIER = Object.freeze({ ultra: 76, high: 52, balanced: 30 });
-
     const SHOTS = Object.freeze([
         { from: [0, 2.2, 9.6], to: [0, 2.6, 2.5], look: [0, 4.4, -9] },
         { from: [-6.5, 6.4, 6.0], to: [-6.5, 6.4, -2.0], look: [1.0, 2.2, -7] },
@@ -57,92 +55,43 @@
     ]);
 
     const ParadisoExperience = {
-        _createParadisoAudience() {
-            const state = this._paradisoState;
-            const parts = [];
-            // Vertex colours separate skin, hair and clothing; the per-instance colour then varies each person.
-            const part = (mesh, r, g, b) => {
-                const count = mesh.getTotalVertices();
-                const colors = new Float32Array(count * 4);
-                for (let i = 0; i < count; i++) colors.set([r, g, b, 1], i * 4);
-                mesh.setVerticesData(BABYLON.VertexBuffer.ColorKind, colors);
-                parts.push(mesh);
-                return mesh;
-            };
-            const profile = [[0.02, 0.86], [0.165, 0.9], [0.17, 0.98], [0.14, 1.12], [0.18, 1.28], [0.215, 1.4],
-                [0.15, 1.47], [0.055, 1.5], [0.05, 1.56]].map(([r, y]) => new BABYLON.Vector3(r, y, 0));
-            const torso = part(BABYLON.MeshBuilder.CreateLathe('pAudienceTorso', {
-                shape: profile, tessellation: 10, sideOrientation: BABYLON.Mesh.DOUBLESIDE
-            }, this.scene), 1, 1, 1);
-            torso.scaling.z = 0.6;
-            for (const side of [-1, 1]) {
-                const leg = part(BABYLON.MeshBuilder.CreateCylinder('pAudienceLeg', {
-                    diameterTop: 0.15, diameterBottom: 0.09, height: 0.92, tessellation: 6
-                }, this.scene), 0.65, 0.65, 0.7);
-                leg.position.set(side * 0.085, 0.46, 0);
-                const arm = part(BABYLON.MeshBuilder.CreateCylinder('pAudienceArm', {
-                    diameterTop: 0.095, diameterBottom: 0.06, height: 0.62, tessellation: 6
-                }, this.scene), 0.95, 0.95, 0.95);
-                arm.position.set(side * 0.235, 1.11, 0.01);
-                arm.rotation.z = side * 0.1;
+        /**
+         * Spectators who walk a round (guest slots with `walker`). The position is a pure function of shared room time,
+         * so everyone in a room sees the same person in the same place without any messages.
+         */
+        _updateParadisoWalkers() {
+            if (!this.npcAvatars) return;
+            const now = (Date.now() + (this.multiplayer?.client?.serverOffset || 0)) / 1000;
+            for (const npc of this.npcAvatars) {
+                const walker = npc.walker;
+                if (!walker || !npc.root.isEnabled()) continue;
+                if (!walker.clock) {
+                    walker.clock = new window.MinglerClock(walker.route, walker.seed,
+                        (x, z, level) => window.ParadisoLayout.walkLevel(x, z, level || walker.y), () => null);
+                }
+                const sample = walker.clock.sample(now + walker.offset);
+                npc.root.position.set(sample.x, sample.level, sample.z);
+                npc.root.rotation.y = sample.yaw;
+                npc.collider?.position.set(sample.x, sample.level + 0.85, sample.z);
+                if (!npc.animPaused) {
+                    const walking = sample.phase === 'walk';
+                    VRClubAudioCrowd._playClip(npc, walking ? 'Walk' : 'Idle', walking ? walker.route.speed / 1.4 : npc.baseSpeed);
+                }
+                this._moveContactShadow(npc);
             }
-            const head = part(BABYLON.MeshBuilder.CreateSphere('pAudienceHead', { diameter: 0.2, segments: 5 }, this.scene), 2.1, 1.5, 1.25);
-            head.position.y = 1.66;
-            head.scaling.set(0.9, 1.15, 0.95);
-            const hair = part(BABYLON.MeshBuilder.CreateSphere('pAudienceHair', { diameter: 0.215, segments: 5 }, this.scene), 0.55, 0.42, 0.34);
-            hair.position.set(0, 1.71, -0.02);
-            hair.scaling.set(0.95, 0.85, 1);
-            const figure = BABYLON.Mesh.MergeMeshes(parts, true, true, undefined, false, false);
-            figure.name = 'paradisoAudience';
-            figure.useVertexColors = true;
-            figure.material = this.materialFactory.createPBRMaterial('paradisoAudienceMat', {
-                baseColor: [0.16, 0.13, 0.12], metallic: 0, roughness: 0.9, emissiveColor: [0.006, 0.004, 0.004], mutable: true
-            });
-            figure.isPickable = false;
-            figure.alwaysSelectAsActiveMesh = true;
-
-            const spots = window.ParadisoLayout.audienceSpots();
-            const matrices = new Float32Array(spots.length * 16);
-            const colors = new Float32Array(spots.length * 4);
-            spots.forEach((spot, i) => {
-                const tone = 0.55 + ((i * 29) % 17) / 17 * 0.8;
-                colors.set([tone * (i % 5 === 0 ? 1.4 : 1), tone, tone * (i % 3 === 0 ? 1.2 : 0.95), 1], i * 4);
-            });
-            figure.thinInstanceSetBuffer('matrix', matrices, 16, false);
-            figure.thinInstanceSetBuffer('color', colors, 4, true);
-            state.audience = {
-                mesh: figure, spots, matrices, clock: 1, time: 0,
-                matrix: BABYLON.Matrix.Identity(), rotation: BABYLON.Quaternion.Identity(),
-                scale: new BABYLON.Vector3(1, 1, 1), position: new BABYLON.Vector3()
-            };
-            this._writeParadisoAudience(0, 0);
         },
 
-        _paradisoAudienceCount() {
-            const audience = this._paradisoState?.audience;
-            if (!audience || (this.isPeopleVisible && !this.isPeopleVisible('bystanders'))) return 0;
-            const tierCount = AUDIENCE_PER_TIER[this.graphicsTier] || AUDIENCE_PER_TIER.balanced;
-            const level = this._paradisoDetail?.level || 0;
-            return Math.min(audience.spots.length, level >= 3 ? Math.ceil(tierCount / 2) : tierCount);
-        },
-
-        _writeParadisoAudience(beat, energy) {
-            const audience = this._paradisoState.audience;
-            const count = this._paradisoAudienceCount();
-            audience.mesh.setEnabled(count > 0);
-            audience.mesh.thinInstanceCount = count;
-            for (let i = 0; i < count; i++) {
-                const spot = audience.spots[i];
-                const phase = (i * 0.37) % 1;
-                const bob = energy * 0.035 * Math.abs(Math.sin((beat + phase * 0.3) * Math.PI));
-                const sway = Math.sin(audience.time * (0.5 + (i % 4) * 0.1) + i) * 0.12;
-                audience.position.set(spot.x + sway * 0.12, spot.y + bob, spot.z);
-                audience.scale.setAll(0.94 + ((i * 13) % 9) * 0.012);
-                BABYLON.Quaternion.RotationYawPitchRollToRef(spot.yaw + sway, 0, sway * 0.18, audience.rotation);
-                BABYLON.Matrix.ComposeToRef(audience.scale, audience.rotation, audience.position, audience.matrix);
-                audience.matrix.copyToArray(audience.matrices, i * 16);
+        /** Show the entrance wing and street only from near or beyond the rear of the hall, and thin the haze outside. */
+        _updateParadisoOutdoors(dt) {
+            const cam = this._playerCamera();
+            const position = cam && (cam.globalPosition || cam.position);
+            if (!position) return;
+            const near = !!this._paradisoSpectator || position.z > 6;
+            for (const root of [this._paradisoFoyerRoot, this._paradisoStreetRoot]) {
+                if (root && root.isEnabled() !== near) root.setEnabled(near);
             }
-            if (count) audience.mesh.thinInstanceBufferUpdated('matrix');
+            const target = window.ParadisoLayout.outdoorAmount(position.x, position.z);
+            this._exterior = (this._exterior || 0) + (target - (this._exterior || 0)) * (1 - Math.exp(-dt * 3));
         },
 
         /** Pause the guests clearly behind the viewer; same hysteresis as the street queue. */
@@ -349,19 +298,8 @@
                 step.dt = (this._paradisoDetail?.level || 0) < 3 ? dt : dt * 2;
                 this.updateParadisoArchitecture(step);
             }
-            const audience = state.audience;
-            if (audience) {
-                audience.time += dt;
-                audience.clock += dt;
-                const rate = (this._paradisoDetail?.level || 0) >= 1 ? 1 / 8 : 1 / 15;
-                if (audience.clock >= rate) {
-                    audience.clock = 0;
-                    const vj = this.vjDirector;
-                    const beat = vj ? vj.beatNumber + (this.barPhase * 4 % 1 || 0) : audience.time * 2;
-                    const energy = this._unanalysedDanceMusic?.() ? 0.6 : Math.min(1, (this.showDirector?._energy || 0) * 2);
-                    this._writeParadisoAudience(beat, energy * (this._localPaPresence ?? 1));
-                }
-            }
+            this._updateParadisoWalkers();
+            this._updateParadisoOutdoors(dt);
             this._updateParadisoCrowdActivity();
             this._updateParadisoAmbience(dt);
             this._updateParadisoDetail(performance.now() / 1000);

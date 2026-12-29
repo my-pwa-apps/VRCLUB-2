@@ -47,14 +47,22 @@
         foh: { x0: 2.78, x1: 6.46, z0: 8.57, z1: 9.72 },
         riser: { x0: 2.79, x1: 7.5, z0: 10.99, z1: 12.19, height: 0.4 },
         stools: [5.95, 7.05, 8.15].map(z => ({ x: -6.9, z })),
-        // Switchback stair to both galleries in the entrance wing behind the rear wall, where the 1879 plan has the
-        // gallery stairs; position and size are estimates. Lane A (x > spineX) climbs away from the hall, lane B back.
-        stairs: { x0: 4.9, x1: 9.55, spineX: 7.25, backZ: 12.59, landingZ: 13.75, farZ: 16.55, endZ: 17.75,
-            doorX0: 7.6, doorX1: 9.35, doorHeight: 2.3, ceilingY: 10.0 },
+        // Entrance wing behind the hall, from G.B. Salm's 1879 plans (Stadsarchief Amsterdam 010056918964/965):
+        // a vestibule about 9 m deep to the front doors, a straight stair climbing outward on each side to the first
+        // gallery, and a long flight along the hall's rear wall to the second. The street level and steps follow the
+        // front elevation (010056918968).
+        foyer: {
+            wallZ: 12.59, halfX: 4.0, corridorHalfX: 2.5, stairZ0: 16.35, stairZ1: 18.0, stairTopX: 8.2,
+            frontZ: 21.6, frontDepth: 0.4, frontDoorHalf: 1.75, frontDoorHeight: 3.2, ceilingY: 4.1, roofY: 10.0,
+            flight: { x0: -5.9, x1: 4.4, z0: 14.6, z1: 16.0 }, landingX0: -8.2,
+            firstDoor: { x0: 8.2, x1: 9.4 }, secondDoor: { x0: -7.6, x1: -6.4 }, doorHeight: 2.3
+        },
+        street: { y: -0.75, stepsZ0: 22.0, stepsZ1: 23.2, stepsHalfX: 2.2, pavementZ: 26.5, roadZ: 34, housesZ: 37, halfX: 24 },
         spawn: { x: 0, z: 6.4 },
         vrEntry: { x: 0, z: 5.4 },
         clearances: { stageWidth: 10.5, betweenBalconies: 10.25, betweenSubs: 10.73 },
-        crowd: { ultra: { dancers: 16, guests: 10 }, high: { dancers: 12, guests: 7 }, balanced: { dancers: 7, guests: 4 } }
+        // One person per spot: 31 distinct character models exist, and Ultra shows exactly all of them.
+        crowd: { ultra: { dancers: 14, guests: 17 }, high: { dancers: 12, guests: 13 }, balanced: { dancers: 7, guests: 8 } }
     });
 
     const P = PARADISO_VENUE;
@@ -114,43 +122,68 @@
         return Math.abs(x) <= P.apse.halfChord && z >= apseWallZ(x) ? stage.rearHeight : null;
     }
 
-    /** Walking heights of the stair: hall floor, half landing, gallery 1, half landing, gallery 2. */
-    const STAIR_LEVELS = Object.freeze({
-        ground: P.sideFloor.height, half1: (P.sideFloor.height + P.balconies[0].y) / 2, first: P.balconies[0].y,
-        half2: (P.balconies[0].y + P.balconies[1].y) / 2, second: P.balconies[1].y
-    });
+    /**
+     * Walkable surfaces behind the hall's rear wall (z > rearZ): flats (y0 = y1) and ramps along x or z, rising from
+     * y0 at the low coordinate to y1 at the high one. The highest one within a step of the walker wins.
+     */
+    const OUTDOOR_SURFACES = Object.freeze((() => {
+        const f = P.foyer, s = P.street, [first, second] = P.balconies, back = P.hall.rearZ;
+        const flat = (x0, x1, z0, z1, y) => ({ x0, x1, z0, z1, y0: y, y1: y, axis: 'x' });
+        const ramp = (x0, x1, z0, z1, y0, y1, axis) => ({ x0, x1, z0, z1, y0, y1, axis });
+        const half = P.hall.halfWidth;
+        return [
+            flat(-f.halfX, f.halfX, back, f.stairZ0, 0),
+            flat(-f.corridorHalfX, f.corridorHalfX, f.stairZ0, f.frontZ + f.frontDepth, 0),
+            ramp(f.corridorHalfX, f.stairTopX, f.stairZ0, f.stairZ1, 0, first.y, 'x'),
+            ramp(-f.stairTopX, -f.corridorHalfX, f.stairZ0, f.stairZ1, first.y, 0, 'x'),
+            flat(-half, half, back, f.stairZ0, first.y),
+            flat(f.stairTopX, half, f.stairZ0, f.stairZ1, first.y),
+            flat(-half, -f.stairTopX, f.stairZ0, f.stairZ1, first.y),
+            ramp(f.flight.x0, f.flight.x1, f.flight.z0, f.flight.z1, second.y, first.y, 'x'),
+            flat(f.landingX0, f.flight.x0, back, f.flight.z1, second.y),
+            ramp(-s.stepsHalfX, s.stepsHalfX, s.stepsZ0, s.stepsZ1, 0, s.y, 'z'),
+            flat(-s.halfX, s.halfX, f.frontZ + f.frontDepth, s.housesZ, s.y)
+        ].map(surface => Object.freeze(surface));
+    })());
 
-    const step = (height, reach, best) => (height <= reach && height > best ? height : best);
-
-    /** Highest stair surface at (x, z) within reach, or `best`. Allocation-free: this runs every frame. */
-    function stairLevel(x, z, reach, best) {
-        const s = P.stairs, h = STAIR_LEVELS;
-        if (z <= P.hall.rearZ || z > s.endZ || x < s.x0 || x > s.x1) return best;
-        if (z <= s.backZ) {
-            // The thickness of the rear wall: only the doorway column.
-            if (x < s.doorX0 || x > s.doorX1) return best;
-            return step(h.second, reach, step(h.first, reach, step(h.ground, reach, best)));
+    /** Height of the surface to stand on behind the rear wall, or `feet` when nothing is within reach. */
+    function outsideLevel(x, z, feet, reach) {
+        let best = -Infinity;
+        for (let i = 0; i < OUTDOOR_SURFACES.length; i++) {
+            const surface = OUTDOOR_SURFACES[i];
+            if (x < surface.x0 || x > surface.x1 || z < surface.z0 || z > surface.z1) continue;
+            const t = surface.axis === 'x' ? (x - surface.x0) / (surface.x1 - surface.x0) : (z - surface.z0) / (surface.z1 - surface.z0);
+            const height = surface.y0 + (surface.y1 - surface.y0) * t;
+            if (height <= reach && height > best) best = height;
         }
-        if (z <= s.landingZ) return step(h.second, reach, step(h.first, reach, step(h.ground, reach, best)));
-        if (z >= s.farZ) return step(h.half2, reach, step(h.half1, reach, step(h.ground, reach, best)));
-        const t = (z - s.landingZ) / (s.farZ - s.landingZ);
-        if (x > s.spineX) {
-            return step(h.first + t * (h.half2 - h.first), reach, step(h.ground + t * (h.half1 - h.ground), reach, best));
-        }
-        return step(h.second - t * (h.second - h.half2), reach, step(h.first - t * (h.first - h.half1), reach,
-            step(h.ground, reach, best)));
+        return best === -Infinity ? feet : best;
     }
 
     /** The surface a walker whose feet are at `feet` stands on at (x, z). */
     function walkLevel(x, z, feet) {
+        const level = Number.isFinite(feet) ? feet : 0;
+        const reach = level + STEP_UP;
+        if (z > P.hall.rearZ) return outsideLevel(x, z, level, reach);
         let best = floorHeight(x, z);
-        const reach = (Number.isFinite(feet) ? feet : 0) + STEP_UP;
         const stage = stageHeight(x, z);
         if (stage !== null && stage <= reach && stage > best) best = stage;
         for (const balcony of P.balconies) {
             if (balcony.y <= reach && balcony.y > best && inBalcony(balcony, x, z)) best = balcony.y;
         }
-        return stairLevel(x, z, reach, best);
+        return best;
+    }
+
+    /** 0 inside the building, easing to 1 just outside the front doors. */
+    function outdoorAmount(x, z) {
+        const t = Math.min(1, Math.max(0, (z - P.foyer.frontZ) / 1.0));
+        return t * t * (3 - 2 * t);
+    }
+
+    /** How open the hall's sound is at z: 1 in the hall, muffled through the rear wall into the entrance wing. */
+    function enclosure(z) {
+        if (z <= P.hall.rearZ) return 1;
+        const t = Math.min(1, (z - P.hall.rearZ) / 1.8);
+        return 1 - 0.7 * t * t * (3 - 2 * t);
     }
 
     /** Named travel points; `level` is the walking surface under the eye. */
@@ -169,7 +202,9 @@
             balcony: at('First balcony centre', 0, 4.3, 6.6, 0, 3.4, -8),
             balcony2: at('Second balcony centre', 0, 7.2, 9.1, 0, 3.8, -8),
             foh: at('FOH desk', 4.6, 0.4, 10.4, 0, 3.0, -9),
-            stairs: at('Gallery stairs', 8.45, 0.4, 10.4, 8.45, 2.4, 15),
+            stairs: at('Gallery stairs', 0, 0, 13.6, 5, 2.6, 17.2),
+            foyer: at('Entrance hall', 0, 0, 20.6, 0, 2.0, 12),
+            street: at('Weteringschans', 6.5, P.street.y, 32.5, -1.5, 5, 22),
             lightingGallery: at('Architectural overview', 8.0, 7.2, 6.2, -1.5, 3.0, -7)
         };
     }
@@ -188,63 +223,50 @@
         }));
     }
 
-    /** Guests who are not dancing: balcony rails, the bar, the side aisles, FOH and the rear. */
+    /**
+     * Guests who are not dancing: spectators spread over both galleries, the floor, the vestibule and the street,
+     * and a few who wander their own round (`walker`). Ordered so a lower tier's first N are still spread out.
+     * Each uses a different character model, and none shares one with the dancers.
+     */
     function guestSlots(sourceIndex) {
-        const b1 = P.balconies[0].y, b2 = P.balconies[1].y;
+        const b1 = P.balconies[0].y, b2 = P.balconies[1].y, street = P.street.y;
         const toward = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
-        const slot = (id, x, y, z, yaw, height, clip = 'Idle_Loop', extra = {}) => ({
+        const slot = (id, x, y, z, yaw, height, clip = 'Idle_Loop') => ({
             src: sourceIndex(id), clip, x, y, z, yaw, height,
             ambient: clip === 'Idle_Loop'
                 ? { yawRange: 0.14, speedVariation: 0.045, period: 17 + Math.abs(Math.round(x * 3)), phase: x + z }
-                : { speedVariation: 0.025, period: 23 + Math.abs(Math.round(z)), phase: x - z },
-            ...extra
+                : { speedVariation: 0.025, period: 23 + Math.abs(Math.round(z)), phase: x - z }
         });
+        // A walker's round: [x, z] points; one with a yaw is a stop where they stand and look that way.
+        const walker = (id, y, height, points) => {
+            const nodes = points.map(([x, z, yaw]) => (yaw === undefined ? { x, z }
+                : { x, z, yaw, activity: 'watch', clip: 'Idle', dwell: { min: 6, max: 16 } }));
+            const start = nodes[0];
+            return {
+                src: sourceIndex(id), clip: 'Idle', clips: ['Walk', 'Idle'], x: start.x, y, z: start.z,
+                yaw: start.yaw || 0, height,
+                walker: { nodes, home: 0, speed: 0.85, dwell: { min: 6, max: 16 } }
+            };
+        };
         return [
-            slot('f7', 5.55, b1, -3.4, toward(5.55, -3.4, -2, -6), 1.66, 'Idle_Railing_Loop'),
-            slot('m4', -6.85, 0.4, 6.4, -Math.PI / 2, 1.8),
-            slot('m6', -5.55, b1, 2.4, toward(-5.55, 2.4, 1, -6), 1.84, 'Idle_Railing_Loop'),
-            slot('f8', -0.45, b1, 6.35, Math.PI, 1.68),
-            slot('m8', 6.05, floorHeight(6.05, -1.4), -1.4, toward(6.05, -1.4, 0, -7), 1.77),
+            slot('f7', 5.5, b1, -3.4, toward(5.5, -3.4, -2, -7), 1.66, 'Idle_Railing_Loop'),
+            walker('vf2', b1, 1.69, [[-7.0, -7.5, toward(-7, -7.5, 0, -8)], [-6.8, -3.2], [-6.8, 1.0, Math.PI / 2], [-6.9, 5.4]]),
+            slot('m6', -5.5, b1, 2.4, toward(-5.5, 2.4, 1, -6), 1.84, 'Idle_Railing_Loop'),
+            walker('vm3', 0, 1.78, [[1.1, 13.6, Math.PI], [1.2, 17.0], [0.9, 20.6], [0.9, 23.6], [3.6, 25.4, Math.PI], [8.5, 25.6]]),
             slot('vf5', 7.2, b2, -2.2, toward(7.2, -2.2, -1, -6), 1.68),
-            slot('f6', -8.25, 0.4, 7.6, Math.PI / 2, 1.66),
+            slot('f8', -0.45, b1, 7.4, Math.PI, 1.68),
+            slot('bouncer', 2.45, street, 23.7, -0.15, 1.92),
+            walker('vf3', 0.4, 1.66, [[-8.3, 1.0, Math.PI], [-8.2, -0.8], [-8.3, -2.6, Math.PI / 2], [-8.4, -5.4]]),
+            slot('vf6', 5.5, b1, 1.8, toward(5.5, 1.8, -1, -7), 1.7, 'Idle_Railing_Loop'),
+            slot('m4', -8.25, 0.4, 7.6, Math.PI / 2, 1.8),
+            slot('m8', 6.05, floorHeight(6.05, -1.4), -1.4, toward(6.05, -1.4, 0, -7), 1.77),
+            walker('vm4', b2, 1.8, [[-5.8, 10.0, Math.PI], [-1.6, 10.2], [2.8, 9.9, Math.PI], [6.6, 10.1]]),
             slot('vm5', 4.2, 0.4, 10.25, Math.PI, 1.77),
-            slot('vf4', 1.3, 0, 8.6, toward(1.3, 8.6, 0, -7), 1.7),
-            slot('vm4', -5.55, b1, -5.6, toward(-5.55, -5.6, 1, -7), 1.82)
+            slot('f6', -2.55, 0, 13.3, Math.PI / 2, 1.66),
+            slot('vm6', -1.8, 0, 13.85, toward(-1.8, 13.85, -2.55, 13.3), 1.79),
+            slot('vf7', -2.7, street, 24.0, toward(-2.7, 24, 0, 21.6), 1.7),
+            walker('vm7', b1, 1.76, [[-6.8, 9.6, Math.PI], [-2.4, 9.8], [2.2, 9.5, Math.PI], [6.4, 9.6], [6.8, 4.2, -Math.PI / 2]])
         ];
-    }
-
-    /** Cheap audience silhouettes that fill the balconies behind the animated guests (x, y, z, yaw). */
-    function audienceSpots() {
-        const spots = [];
-        const [first, second] = P.balconies;
-        const push = (x, y, z) => spots.push({ x, y, z, yaw: Math.atan2(-x, -7.5 - z) });
-        // Deterministic jitter so rows never read as a fence.
-        const jitter = (i, k) => (((i * 7 + k * 13) % 11) / 11 - 0.5) * 0.3;
-        for (let i = 0; i < 16; i++) {
-            const z = -8.6 + i * 0.95;
-            for (const side of [-1, 1]) {
-                push(side * (first.edgeX + 1.35 + jitter(i, 1)), first.y, z + jitter(i, side));
-                push(side * (second.edgeX + 0.45 + jitter(i, 2)), second.y, z + 0.35 + jitter(i, side + 3));
-            }
-        }
-        for (let i = 0; i < 12; i++) {
-            const x = -6.6 + i * 1.2;
-            push(x + jitter(i, 4), first.y, first.rearZ + 1.1 + jitter(i, 5));
-            if (i % 2 === 0) push(x + jitter(i, 6), second.y, second.rearZ + 0.45);
-        }
-        // Nobody stands where a guest arrives by a travel point, or fills the view just in front of one.
-        const views = Object.values(viewpoints());
-        const clear = spot => !views.some(view => {
-            if (Math.abs(view.level - spot.y) >= 1) return false;
-            const dx = spot.x - view.x, dz = spot.z - view.z, near = Math.hypot(dx, dz);
-            if (near < 2.4) return true;
-            const fx = view.tx - view.x, fz = view.tz - view.z;
-            return near < 6.5 && (dx * fx + dz * fz) / (near * Math.hypot(fx, fz)) > 0.82;
-        });
-        // Spread so a lower tier's prefix still covers every gallery.
-        const free = spots.filter(clear);
-        return free.map((spot, i) => ({ spot, key: (i * 37) % free.length })).sort((a, b) => a.key - b.key)
-            .map(entry => entry.spot);
     }
 
     /** Lighting rig positions: six heads on two side trusses, strobes, ceiling lasers, fog and pinspots. */
@@ -311,9 +333,9 @@
         if (y < 3 && Math.abs(x) < P.hall.porchHalfWidth && z > P.hall.porchZ - 1.2) {
             out.cover = Math.max(out.cover, 0.35);
         }
-        // The stairwell is behind the rear wall: fully sheltered at every height.
-        if (z > P.stairs.backZ) {
-            out.cover = 1;
+        // The stairwells and vestibule are behind the rear wall: fully sheltered at every height.
+        if (z > P.hall.rearZ) {
+            out.cover = z <= P.foyer.frontZ ? 1 : 0;
             out.onDeck = 0;
         }
         return out;
@@ -404,7 +426,7 @@
     window.PARADISO_VENUE = PARADISO_VENUE;
     window.ParadisoLayout = Object.freeze({
         ceilingY, apseWallZ, inBalcony, floorHeight, stageHeight, walkLevel, viewpoints, crowdSlots, guestSlots,
-        audienceSpots, rigLayout, acousticZones, intersect, STAIR_LEVELS,
+        rigLayout, acousticZones, intersect, outdoorAmount, enclosure, OUTDOOR_SURFACES,
         vault: Object.freeze({ radius: VAULT_RADIUS, centreY: VAULT_CENTRE_Y }),
         STEP_UP
     });

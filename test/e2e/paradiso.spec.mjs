@@ -75,24 +75,27 @@ test('a headset walks onto the raised rear floor and travels to the balcony from
     expect(walked.level).toBeCloseTo(0.4, 2);
     expect(walked.feet).toBeCloseTo(0.4, 1);
 
-    // Through the stair door and up the first flight to the half landing.
+    // Into the entrance vestibule and up the right-hand stair of the 1879 plan to the first gallery.
     const climbed = await page.evaluate(async () => {
         const club = window.vrClub, cam = club.vrHelper.baseExperience.camera;
         const frame = () => new Promise(r => club.scene.onAfterRenderObservable.addOnce(r));
-        cam.position.x = 8.45;
-        cam.position.z = 11;
+        cam.position.x = 0.5;
+        cam.position.z = 17.2;
+        club._walkLevel = 0;
+        cam.position.y = club._xrHeadHeight();
         for (let i = 0; i < 5; i++) await frame();
         const forward = cam.getDirection(BABYLON.Axis.Z);
         const left = window.__iwerDevice.controllers.left;
-        left.updateAxes('thumbstick', 0, forward.z > 0 ? -1 : 1);
-        for (let i = 0; i < 900 && cam.position.z < 16.9; i++) await frame();
+        // Strafe toward +x: the thumbstick's x axis is to the right of the heading.
+        left.updateAxes('thumbstick', forward.z > 0 ? 1 : -1, 0);
+        for (let i = 0; i < 900 && cam.position.x < 8.7; i++) await frame();
         left.updateAxes('thumbstick', 0, 0);
         for (let i = 0; i < 10; i++) await frame();
         return { x: cam.position.x, z: cam.position.z, level: club._walkLevel, feet: cam.position.y - club._xrHeadHeight() };
     });
-    expect(climbed.z, JSON.stringify(climbed)).toBeGreaterThan(16.6);
-    expect(climbed.level).toBeCloseTo(2.35, 2);
-    expect(climbed.feet).toBeCloseTo(2.35, 1);
+    expect(climbed.x, JSON.stringify(climbed)).toBeGreaterThan(8.4);
+    expect(climbed.level).toBeCloseTo(4.3, 2);
+    expect(climbed.feet).toBeCloseTo(4.3, 1);
 
     const travelled = await page.evaluate(async () => {
         const club = window.vrClub, cam = club.vrHelper.baseExperience.camera;

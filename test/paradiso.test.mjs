@@ -46,51 +46,57 @@ test('walking levels follow the floor plan: keyhole floor, steps, raised sides, 
     near(L.walkLevel(second.edgeX + 1, 0, second.y), second.y);
 });
 
-test('every travel point, dancer, guest and audience figure stands on a real surface', () => {
-    const onSurface = (x, z, y, label) => near(L.walkLevel(x, z, y), y, 0.01, label);
-    for (const [key, view] of Object.entries(L.viewpoints())) {
-        assert.ok(Math.abs(view.x) < P.hall.halfWidth && view.z < P.hall.rearZ && view.z > L.apseWallZ(view.x), key);
-        onSurface(view.x, view.z, view.level, key);
+const walk = (points, feet) => {
+    for (let i = 1; i < points.length; i++) {
+        const [ax, az] = points[i - 1], [bx, bz] = points[i];
+        const count = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08);
+        for (let k = 1; k <= count; k++) {
+            const x = ax + (bx - ax) * k / count, z = az + (bz - az) * k / count;
+            const next = L.walkLevel(x, z, feet);
+            assert.ok(Math.abs(next - feet) < 0.2, `jump ${feet} -> ${next} at ${x.toFixed(2)}, ${z.toFixed(2)}`);
+            feet = next;
+        }
     }
+    return feet;
+};
+
+test('every travel point, dancer and guest stands on a real surface', () => {
+    const onSurface = (x, z, y, label) => near(L.walkLevel(x, z, y), y, 0.01, label);
+    for (const [key, view] of Object.entries(L.viewpoints())) onSurface(view.x, view.z, view.level, key);
     const id = () => 0;
     for (const slot of [...L.crowdSlots(id), ...L.guestSlots(id)]) onSurface(slot.x, slot.z, slot.y, 'slot');
-    const views = Object.values(L.viewpoints());
-    const spots = L.audienceSpots();
-    assert.ok(spots.length >= 30);
-    for (const spot of spots) {
-        onSurface(spot.x, spot.z, spot.y, 'audience');
-        for (const view of views) {
-            if (Math.abs(view.level - spot.y) < 1) assert.ok(Math.hypot(view.x - spot.x, view.z - spot.z) >= 2.4);
-        }
+    // A wanderer's round stays on its floor: no leg drops off an edge or jumps a step.
+    for (const slot of L.guestSlots(id).filter(s => s.walker)) {
+        walk(slot.walker.nodes.map(node => [node.x, node.z]), slot.y);
     }
 });
 
-test('the gallery stair climbs from the floor to both balconies and back, one step at a time', () => {
-    const s = P.stairs;
-    const walk = (points, feet) => {
-        for (let i = 1; i < points.length; i++) {
-            const [ax, az] = points[i - 1], [bx, bz] = points[i];
-            const count = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08);
-            for (let k = 1; k <= count; k++) {
-                const x = ax + (bx - ax) * k / count, z = az + (bz - az) * k / count;
-                const next = L.walkLevel(x, z, feet);
-                assert.ok(Math.abs(next - feet) < 0.2, `jump ${feet} -> ${next} at ${x.toFixed(2)}, ${z.toFixed(2)}`);
-                feet = next;
-            }
-        }
-        return feet;
-    };
-    const A = 8.45, B = 6, nearZ = 13.15, farZ = 17.15;
-    const [first, second] = P.balconies;
-    let feet = walk([[A, 11], [A, nearZ], [A, farZ], [B, farZ], [B, nearZ], [A, nearZ], [A, 11], [6, 9]], P.sideFloor.height);
+test('each dancer and guest is a different character model that exists, on every tier', () => {
+    const ids = [...read('js/club/11-avatars.js').matchAll(/\{ id: '(\w+)'/g)].map(match => match[1]);
+    const source = name => ids.indexOf(name);
+    for (const [tier, size] of Object.entries(P.crowd)) {
+        const cast = [...L.crowdSlots(source).slice(0, size.dancers), ...L.guestSlots(source).slice(0, size.guests)];
+        assert.equal(cast.length, size.dancers + size.guests, tier);
+        assert.ok(cast.every(slot => slot.src >= 0), `${tier}: unknown model`);
+        assert.equal(new Set(cast.map(slot => slot.src)).size, cast.length, `${tier}: a model appears twice`);
+    }
+});
+
+test('the entrance wing and the 1879 stairs lead to both galleries and out into the street', () => {
+    const f = P.foyer, [first, second] = P.balconies;
+    // From the dance floor through the porch and vestibule, up the right-hand stair to the first gallery.
+    let feet = walk([[0, 8], [0, 15], [0, 17.2], [8.8, 17.2], [8.8, 13.5], [8.8, 11]], 0);
     near(feet, first.y, 0.01);
-    feet = walk([[6, 9], [A, 11], [A, farZ], [B, farZ], [B, nearZ], [A, nearZ], [A, 11]], feet);
+    // Back to the wing, up the long flight behind the rear wall to the second gallery.
+    feet = walk([[8.8, 11], [8.8, 13.5], [6, 13.5], [4.8, 15.3], [-6.5, 15.3], [-7, 13.5], [-7, 10]], feet);
     near(feet, second.y, 0.01);
-    // Down again the same way.
-    feet = walk([[A, 11], [A, nearZ], [B, nearZ], [B, farZ], [A, farZ], [A, nearZ], [B, nearZ], [B, farZ], [A, farZ],
-        [A, nearZ], [A, 11]], feet);
-    near(feet, P.sideFloor.height, 0.01);
-    assert.ok(s.doorX0 > P.riser.x1 && s.doorX1 < P.hall.halfWidth, 'the door clears the FOH riser and the side wall');
+    // Down again, out of the front doors and across the street.
+    feet = walk([[-7, 10], [-7, 15.3], [4.8, 15.3], [6, 13.5], [8.8, 13.5], [8.8, 17.2], [0, 17.2], [0, 23.5], [0, 31]], feet);
+    near(feet, P.street.y, 0.01);
+    assert.equal(L.outdoorAmount(0, 0), 0);
+    assert.equal(L.outdoorAmount(0, 30), 1);
+    assert.equal(L.enclosure(0), 1);
+    assert.ok(L.enclosure(f.frontZ) < 0.4);
 });
 
 test('optics stop at the apse, the vault and the galleries', () => {

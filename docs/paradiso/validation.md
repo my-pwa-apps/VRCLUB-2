@@ -2,14 +2,15 @@
 
 ## Automated
 
-- `test/paradiso.test.mjs`: venue registry and room namespaces, floor and walk levels, the stair
-  walked up to both galleries and back, every viewpoint/dancer/guest/audience spot on a real
-  surface, optics, the five show programs (known look keys, Architectural never strobes) and the
-  detail governor.
+- `test/paradiso.test.mjs`: venue registry and room namespaces, floor and walk levels, the walk
+  from the floor into the vestibule, up both entrance stairs to both galleries, down again and out
+  into the street, every viewpoint, dancer and guest spot and walker round on a real surface,
+  distinct characters per tier, optics, the five show programs (known look keys, Architectural
+  never strobes) and the detail governor.
 - `test/gashouder-venue.test.mjs`: venue URL selection, including Paradiso.
 - `test/e2e/paradiso.spec.mjs` (Chromium with an emulated Quest 3): all viewpoints at the right
-  level, spectator camera and return, Safe Mode, VR walking onto the raised rear floor and up the
-  first stair flight, VR travel to a gallery and the VR Show page.
+  level, spectator camera and return, Safe Mode, VR walking onto the raised rear floor and up an
+  entrance stair, VR travel to a gallery and the VR Show page.
 - `npm run check`, `npm run lint`, `npm run build` (production bundle loaded Paradiso without
   errors).
 
@@ -24,9 +25,10 @@ glowing under stage light). Final views are in [screenshots/](screenshots/).
 | ![Entrance](screenshots/entrance.jpg) | ![From the stage](screenshots/from-the-stage.jpg) |
 | ![Second gallery](screenshots/second-balcony.jpg) | ![Side gallery](screenshots/side-balcony.jpg) |
 | ![Rear of hall](screenshots/rear-of-hall.jpg) | ![Trance peak](screenshots/trance-peak.jpg) |
+| ![Vestibule](screenshots/vestibule.jpg) | ![Weteringschans](screenshots/street.jpg) |
 
-The full stair (floor, both galleries and back, including the top guard rail) was walked on
-desktop with real camera collisions.
+The whole route (vestibule, both front stairs, the long flight, both galleries and their guard
+rails, back down and out into the street) was walked on desktop with real camera collisions.
 
 Multiplayer was checked against the relay code running locally (presence and show following
 between two Paradiso clients; a NOCTURNE client in the same-named room saw nobody). Voice, SFU

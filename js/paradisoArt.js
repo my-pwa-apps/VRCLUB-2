@@ -329,8 +329,241 @@
         ctx.globalCompositeOperation = 'source-over';
     }
 
+    function paintSign(ctx, w, h, text) {
+        ctx.fillStyle = '#14100c';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#c99d52';
+        ctx.lineWidth = h * 0.06;
+        ctx.strokeRect(h * 0.08, h * 0.08, w - h * 0.16, h - h * 0.16);
+        ctx.fillStyle = '#f1dfb4';
+        ctx.font = `bold ${Math.round(h * 0.52)}px serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, w / 2, h * 0.53);
+    }
+
+    /** A lit window: warm room behind glazing bars; `arched` gives it a round head. */
+    function paintWindow(ctx, x, y, w, h, arched, glow) {
+        const outline = () => {
+            if (arched) lancetPath(ctx, x, y, w, h);
+            else { ctx.beginPath(); ctx.rect(x, y, w, h); }
+        };
+        outline();
+        ctx.fillStyle = glow;
+        ctx.fill();
+        ctx.strokeStyle = '#d8c7a2';
+        ctx.lineWidth = Math.max(3, w * 0.08);
+        ctx.stroke();
+        ctx.strokeStyle = '#3a2416';
+        ctx.lineWidth = Math.max(1.5, w * 0.03);
+        ctx.beginPath();
+        ctx.moveTo(x + w / 2, y);
+        ctx.lineTo(x + w / 2, y + h);
+        for (let k = 1; k < 4; k++) {
+            ctx.moveTo(x, y + h * k / 4);
+            ctx.lineTo(x + w, y + h * k / 4);
+        }
+        ctx.stroke();
+    }
+
+    /**
+     * The Weteringschans front after G.B. Salm's 1879 elevation: red brick with stone bands, round-arched windows,
+     * corbel frieze, a central gabled bay and the roof. Transparent above the roof line. `image` gives the metres.
+     */
+    function paintFacade(ctx, w, h, image) {
+        const rng = random(1879);
+        const px = x => (x - image.x0) / (image.x1 - image.x0) * w;
+        // Heights in metres above the street (the image's bottom edge), as measured on the drawing.
+        const py = height => (1 - height / (image.y1 - image.y0)) * h;
+        const rect = (x0, x1, y0, y1, colour) => {
+            ctx.fillStyle = colour;
+            ctx.fillRect(px(x0), py(y1), px(x1) - px(x0), py(y0) - py(y1));
+        };
+        ctx.clearRect(0, 0, w, h);
+        // Body, central gable and roof (heights above the street, as on the drawing).
+        rect(-10.2, 10.2, 0, 17.1, '#7a3a28');
+        ctx.fillStyle = '#3a3d45';
+        ctx.beginPath();
+        ctx.moveTo(px(-9.9), py(17.1));
+        ctx.lineTo(px(-8.4), py(19.2));
+        ctx.lineTo(px(8.4), py(19.2));
+        ctx.lineTo(px(9.9), py(17.1));
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#7a3a28';
+        ctx.beginPath();
+        ctx.moveTo(px(-2.9), py(17.1));
+        ctx.lineTo(px(0), py(20.3));
+        ctx.lineTo(px(2.9), py(17.1));
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#c9b48c';
+        ctx.lineWidth = 7;
+        ctx.stroke();
+        // Brick courses and bond.
+        ctx.globalCompositeOperation = 'source-atop';
+        for (let row = 0, y = 0; y < h; row++, y += 6) {
+            for (let x = (row % 2) * 7; x < w; x += 14) {
+                ctx.fillStyle = `rgba(${rng() < 0.5 ? '40,14,8' : '180,100,70'},${0.08 + rng() * 0.14})`;
+                ctx.fillRect(x, y, 13, 5);
+            }
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        // Stone plinth, bands, frieze and parapet.
+        rect(-10.3, 10.3, 0, 1.2, '#8f8270');
+        for (const [a, b] of [[5.8, 6.1], [11.7, 12.0], [15.0, 15.2], [16.5, 16.75]]) rect(-10.3, 10.3, a, b, '#c6b08a');
+        ctx.strokeStyle = '#c6b08a';
+        ctx.lineWidth = 4;
+        for (let x = -9.8; x <= 9.8; x += 0.7) {
+            ctx.beginPath();
+            ctx.arc(px(x), py(15.75), (px(0.7) - px(0)) / 2 * 0.85, Math.PI, 0);
+            ctx.stroke();
+            rect(x - 0.35, x - 0.27, 15.3, 15.75, '#c6b08a');
+        }
+        for (let x = -10.1; x < 10.1; x += 0.55) rect(x, x + 0.3, 17.1, 17.45, '#a8957a');
+        // Pinnacles at the corners and beside the gable.
+        for (const [x, top] of [[-10, 18.8], [10, 18.8], [-2.9, 18.6], [2.9, 18.6]]) {
+            rect(x - 0.22, x + 0.22, 16.8, top - 0.5, '#8f5440');
+            ctx.fillStyle = '#c6b08a';
+            ctx.beginPath();
+            ctx.moveTo(px(x - 0.3), py(top - 0.5));
+            ctx.lineTo(px(x), py(top + 0.2));
+            ctx.lineTo(px(x + 0.3), py(top - 0.5));
+            ctx.fill();
+        }
+        // Pilasters dividing the bays.
+        for (const x of [-9.9, -6.3, -2.85, 2.85, 6.3, 9.9]) rect(x - 0.16, x + 0.16, 1.2, 15.2, '#8f5440');
+
+        const lit = () => pick(['#f3b45c', '#e79a45', '#ffd08a', '#c77b36', '#4a2a1c'], rng);
+        const window_ = (x, y0, y1, width, arched) => paintWindow(ctx, px(x - width / 2), py(y1), px(width) - px(0),
+            py(y0) - py(y1), arched, lit());
+        for (const side of [-1, 1]) {
+            for (const x of [4.9, 7.9]) {
+                window_(side * x, 1.8, 5.0, 1.7, false);
+                window_(side * x, 7.0, 10.6, 1.8, true);
+                for (const dx of [-0.45, 0.45]) window_(side * x + dx, 12.5, 14.3, 0.75, true);
+            }
+            window_(side * 1.25, 7.0, 10.8, 1.75, true);
+        }
+        for (const dx of [-0.95, 0, 0.95]) window_(dx, 12.4, dx === 0 ? 15.0 : 14.6, 0.8, true);
+        // Rosette in the gable and the dark doorway the portal frames.
+        ctx.fillStyle = '#e79a45';
+        ctx.beginPath();
+        ctx.arc(px(0), py(16.0), (px(0.75) - px(0)), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#d8c7a2';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        for (let k = 0; k < 8; k++) {
+            ctx.beginPath();
+            ctx.moveTo(px(0), py(16.0));
+            ctx.lineTo(px(0) + Math.cos(k * Math.PI / 4) * (px(0.75) - px(0)), py(16.0) + Math.sin(k * Math.PI / 4) * (px(0.75) - px(0)));
+            ctx.stroke();
+        }
+        ctx.fillStyle = '#e8a050';
+        lancetPath(ctx, px(-1.6), py(6.0), px(1.6) - px(-1.6), py(4.0) - py(6.0));
+        ctx.fill();
+        for (const x of [-7.9, -4.9, 4.9, 7.9]) rect(x - 0.6, x + 0.6, 0.25, 0.8, '#2a1a12');
+    }
+
+    /** Four Amsterdam canal houses side by side; each fills a quarter and ends in its own gable. */
+    function paintCanalHouses(ctx, w, h) {
+        const rng = random(1612), slot = w / 4;
+        ctx.clearRect(0, 0, w, h);
+        const bricks = ['#4f2a20', '#2f2a2c', '#6a3b27', '#3d2b1f'];
+        for (let i = 0; i < 4; i++) {
+            const x = i * slot, top = h * 0.2;
+            ctx.fillStyle = bricks[i];
+            ctx.beginPath();
+            ctx.moveTo(x + 2, h);
+            ctx.lineTo(x + 2, top);
+            if (i === 0) {
+                for (let step = 1; step <= 4; step++) {
+                    ctx.lineTo(x + slot * 0.1 * step, top - h * 0.035 * (step - 1));
+                    ctx.lineTo(x + slot * 0.1 * step, top - h * 0.035 * step);
+                }
+                for (let step = 4; step >= 1; step--) {
+                    ctx.lineTo(x + slot - slot * 0.1 * step, top - h * 0.035 * step);
+                    ctx.lineTo(x + slot - slot * 0.1 * step, top - h * 0.035 * (step - 1));
+                }
+            } else if (i === 1) {
+                ctx.lineTo(x + slot * 0.28, top);
+                ctx.lineTo(x + slot * 0.3, top - h * 0.13);
+                ctx.lineTo(x + slot * 0.7, top - h * 0.13);
+                ctx.lineTo(x + slot * 0.72, top);
+            } else if (i === 2) {
+                ctx.quadraticCurveTo(x + slot * 0.3, top, x + slot * 0.32, top - h * 0.1);
+                ctx.quadraticCurveTo(x + slot * 0.5, top - h * 0.18, x + slot * 0.68, top - h * 0.1);
+                ctx.quadraticCurveTo(x + slot * 0.7, top, x + slot - 2, top);
+            } else {
+                ctx.lineTo(x + 2, top - h * 0.03);
+                ctx.lineTo(x + slot - 2, top - h * 0.03);
+            }
+            ctx.lineTo(x + slot - 2, top);
+            ctx.lineTo(x + slot - 2, h);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#d9d0c0';
+            ctx.lineWidth = 6;
+            ctx.stroke();
+            for (let floor = 0; floor < 4; floor++) {
+                const wy = h * (0.25 + floor * 0.17), wh = h * (floor === 3 ? 0.14 : 0.11);
+                for (let col = 0; col < 3; col++) {
+                    const wx = x + slot * (0.1 + col * 0.29);
+                    ctx.fillStyle = '#d9d0c0';
+                    ctx.fillRect(wx - 4, wy - 4, slot * 0.22 + 8, wh + 8);
+                    ctx.fillStyle = rng() < 0.35 ? pick(['#f0b660', '#ffd690', '#c9843c'], rng) : '#141a24';
+                    ctx.fillRect(wx, wy, slot * 0.22, wh);
+                    ctx.fillStyle = '#d9d0c0';
+                    ctx.fillRect(wx + slot * 0.105, wy, 3, wh);
+                    ctx.fillRect(wx, wy + wh * 0.4, slot * 0.22, 3);
+                }
+            }
+        }
+    }
+
+    function paintPavement(ctx, size) {
+        const rng = random(31);
+        ctx.fillStyle = '#4a3b33';
+        ctx.fillRect(0, 0, size, size);
+        const brick = size / 16;
+        for (let row = 0; row * brick / 2 < size; row++) {
+            for (let col = -1; col * brick < size; col++) {
+                const tone = 58 + rng() * 34;
+                ctx.fillStyle = `rgb(${tone + 14},${tone - 4},${tone - 14})`;
+                ctx.fillRect(col * brick + (row % 2) * brick / 2 + 1, row * brick / 2 + 1, brick - 2, brick / 2 - 2);
+            }
+        }
+    }
+
+    /** One 12 m tile of the carriageway: asphalt, two tram tracks and the centre line, running across the image. */
+    function paintRoad(ctx, w, h) {
+        const rng = random(12);
+        ctx.fillStyle = '#23232a';
+        ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 9000; i++) {
+            const tone = 25 + rng() * 40;
+            ctx.fillStyle = `rgb(${tone},${tone},${tone + 4})`;
+            ctx.fillRect(rng() * w, rng() * h, 2, 2);
+        }
+        ctx.fillStyle = '#9a9ea6';
+        for (const y of [0.18, 0.37, 0.63, 0.82]) ctx.fillRect(0, y * h - 2, w, 4);
+        ctx.fillStyle = '#c9c4b4';
+        for (let x = 0; x < w; x += w / 6) ctx.fillRect(x, h * 0.5 - 3, w / 12, 6);
+    }
+
+    function paintNightSky(ctx, w, h) {
+        const gradient = ctx.createLinearGradient(0, 0, 0, h);
+        gradient.addColorStop(0, '#05070f');
+        gradient.addColorStop(0.42, '#121a30');
+        gradient.addColorStop(0.5, '#3a2a2c');
+        gradient.addColorStop(1, '#0a0a0e');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, w, h);
+    }
+
     window.ParadisoArt = Object.freeze({
         paintStainedGlass, paintFriezePanel, paintSpandrel, paintValance, paintWainscot, paintVaultBoards,
-        paintDrape, paintWash, lancetPath
+        paintDrape, paintWash, lancetPath, paintSign, paintFacade, paintCanalHouses, paintPavement, paintRoad, paintNightSky
     });
 })();

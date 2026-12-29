@@ -47,12 +47,13 @@ canvas); NOCTURNE stayed at 217–220 MB (595 / 252 / 184 / 22 / 2). No growth t
 
 ## Cost controls built in
 
-- Balconies, balustrades, columns and arches are merged or thin-instanced; the balcony audience
-  is one thin-instanced silhouette mesh.
-- Crowd per tier (dancers / animated guests): Ultra 16 / 10, High 12 / 7, Balanced 7 / 4.
-- Guests behind the viewer pause their animation (with hysteresis).
-- With auto quality on, a detail governor lowers audience update rate, haze emission and then
-  hall-light update rate before the global tier changes.
+- Balconies, balustrades, columns and arches are merged or thin-instanced; the entrance wing
+  and street are merged per material and disabled while you are in the front part of the hall.
+- Crowd per tier (dancers / other guests): Ultra 14 / 17, High 12 / 13, Balanced 7 / 8. The
+  figures above were measured before the guests replaced a silhouette audience.
+- Guests behind the viewer pause their animation (with hysteresis); walkers keep moving.
+- With auto quality on, a detail governor lowers haze emission and then hall-light update rate
+  before the global tier changes.
 
 ## Open risks for Quest
 

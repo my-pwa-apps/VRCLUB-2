@@ -589,6 +589,10 @@ class VRClubAudio extends VRClubUI {
         const venue = outdoorsPossible ? window.VenueLayout : null;
         point.exterior = city ? city.exteriorAmount(point.x, point.z) : 0;
         point.enclosure = venue && venue.vestibule ? venue.vestibule.enclosure(point.z) : 1;
+        if (this.venueId === 'paradiso' && typeof window !== 'undefined') {
+            point.exterior = window.ParadisoLayout.outdoorAmount(point.x, point.z);
+            point.enclosure = window.ParadisoLayout.enclosure(point.z);
+        }
         point.cover = _paListenerZones(point.x, point.y, point.z, this.venueId).cover;
         return point;
     }
@@ -1351,13 +1355,15 @@ class VRClubAudio extends VRClubUI {
         // How far outdoors the listener is (0 in the club and vestibule, 1 on the street) and how far from the door.
         // Gashouder is a sealed 54 m circular indoor hall with no street vestibule: never apply NOCTURNE's street/stair muffling.
         const city = !isGashouder && !isParadiso && typeof window !== 'undefined' ? window.CityLayout : null;
-        const exterior = city ? city.exteriorAmount(pos.x, pos.z) : 0;
-        const doorDistance = city ? city.doorDistance(pos.x, pos.z) : 0;
+        const paradiso = isParadiso ? window.ParadisoLayout : null;
+        const exterior = paradiso ? paradiso.outdoorAmount(pos.x, pos.z) : city ? city.exteriorAmount(pos.x, pos.z) : 0;
+        const doorDistance = paradiso ? Math.hypot(pos.x, pos.z - window.PARADISO_VENUE.foyer.frontZ)
+            : city ? city.doorDistance(pos.x, pos.z) : 0;
         // How enclosed in the room the listener is: 1 on the dance floor, easing to 0 at the top of the entrance
         // stair. Everything the room itself produces — the direct PA, its tail, its early reflection and the chatter
         // — follows this one curve, so walking down the stair opens the club up gradually instead of all at once.
         const venue = !isGashouder && !isParadiso && typeof window !== 'undefined' ? window.VenueLayout : null;
-        const enclosure = venue && venue.vestibule ? venue.vestibule.enclosure(pos.z) : 1;
+        const enclosure = paradiso ? paradiso.enclosure(pos.z) : venue && venue.vestibule ? venue.vestibule.enclosure(pos.z) : 1;
 
         // Listener-local PA presence for character performance only. Beat/BPM/show analysis remains on the
         // unattenuated analyser tap; this scalar merely lets the crowd and DJ calm as this guest leaves the room.

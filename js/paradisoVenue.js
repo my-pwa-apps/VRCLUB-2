@@ -249,7 +249,7 @@
             this._createParadisoRig();
             this._createParadisoBar();
             this._createParadisoFurniture();
-            this._createParadisoStairs();
+            this._createParadisoBuilding();
             this._createParadisoCollision();
             this._createParadisoAtmosphere();
 
@@ -282,7 +282,6 @@
             this.createDJMonitors();
             this._createParadisoFillLight();
             this._createParadisoStageLight();
-            this._createParadisoAudience();
             this.createGuestExperience?.();
             this.createSessionExperience?.();
             this._createParadisoSeats();
@@ -306,28 +305,26 @@
                 // Flat shoulders beside the apse.
                 const width = halfWidth - P.apse.halfChord;
                 box(walls, 'pShoulder', width, top, 0.3, side * (P.apse.halfChord + width / 2), top / 2, farZ - 0.15);
-                const back = halfWidth - porchHalfWidth;
-                if (side < 0) {
-                    box(walls, 'pRear', back, top, 0.4, side * (porchHalfWidth + back / 2), top / 2, rearZ + 0.2);
-                } else {
-                    // The left side of the rear wall opens onto the gallery stair at every level.
-                    const s = P.stairs, rise = L.STAIR_LEVELS;
-                    const panel = (x0, x1, y0, y1) =>
-                        box(walls, 'pRear', x1 - x0, y1 - y0, 0.4, (x0 + x1) / 2, (y0 + y1) / 2, rearZ + 0.2);
-                    panel(porchHalfWidth, s.doorX0, 0, top);
-                    panel(s.doorX1, halfWidth, 0, top);
+                // The rear wall, with doorways from the gallery stairs to the first and second galleries.
+                const f = P.foyer;
+                const column = (x0, x1, levels) => {
                     let from = 0;
-                    for (const level of [rise.ground, rise.first, rise.second]) {
-                        panel(s.doorX0, s.doorX1, from, level);
-                        from = level + s.doorHeight;
-                        for (const x of [s.doorX0 - 0.05, s.doorX1 + 0.05]) {
-                            box(trims, 'pStairDoorFrame', 0.1, s.doorHeight, 0.06, x, level + s.doorHeight / 2, rearZ - 0.02);
-                        }
-                        box(trims, 'pStairDoorFrame', s.doorX1 - s.doorX0 + 0.2, 0.12, 0.06,
-                            (s.doorX0 + s.doorX1) / 2, level + s.doorHeight + 0.06, rearZ - 0.02);
+                    for (const level of levels) {
+                        box(walls, 'pRear', x1 - x0, level - from, 0.4, (x0 + x1) / 2, (level + from) / 2, rearZ + 0.2);
+                        from = level + f.doorHeight;
                     }
-                    panel(s.doorX0, s.doorX1, from, top);
+                    box(walls, 'pRear', x1 - x0, top - from, 0.4, (x0 + x1) / 2, (top + from) / 2, rearZ + 0.2);
+                };
+                const doorways = side > 0
+                    ? [[f.firstDoor.x0, f.firstDoor.x1, [P.balconies[0].y]]]
+                    : [[-f.firstDoor.x1, -f.firstDoor.x0, [P.balconies[0].y]], [f.secondDoor.x0, f.secondDoor.x1, [P.balconies[1].y]]];
+                let edge = side > 0 ? porchHalfWidth : -halfWidth;
+                for (const [x0, x1, levels] of doorways) {
+                    column(edge, x0, []);
+                    column(x0, x1, levels);
+                    edge = x1;
                 }
+                column(edge, side > 0 ? halfWidth : -porchHalfWidth, []);
                 box(walls, 'pPorchSide', 0.2, 3.9, rearZ - porchZ, side * (porchHalfWidth + 0.1), 1.95, (rearZ + porchZ) / 2);
                 // Plinth and dado mouldings along the side walls, skirting the raised floor.
                 box(trims, 'pDado', 0.06, 0.12, rearZ - farZ, side * (halfWidth - 0.02), 1.5, (rearZ + farZ) / 2);
@@ -338,14 +335,23 @@
             // Upper part of the rear wall over the porch and entrance doors.
             box(walls, 'pRearHead', porchHalfWidth * 2, top - 3.3, 0.4, 0, (top + 3.3) / 2, rearZ + 0.2);
             box(walls, 'pPorchHead', porchHalfWidth * 2, 0.6, 0.2, 0, 3.0, porchZ + 0.1);
-            // Three double doors: the main entrance, closed during the night.
+            // Three double doors: the main entrance; the centre pair stands open onto the vestibule.
             const doors = [];
             for (const [x, width] of [[-2.1, 0.95], [0, 1.9], [2.1, 0.95]]) {
                 for (const leaf of width > 1 ? [-0.5, 0.5] : [0]) {
-                    box(doors, 'pDoor', width > 1 ? width / 2 - 0.03 : width, 2.7, 0.08, x + leaf * width / 2, 1.35, porchZ + 0.05);
-                    box(doors, 'pDoorPanel', width > 1 ? width / 2 - 0.25 : width - 0.25, 1.1, 0.04, x + leaf * width / 2, 1.8, porchZ);
+                    if (width > 1) {
+                        box(doors, 'pDoor', 0.08, 2.7, width / 2 - 0.03, Math.sign(leaf) * (width / 2 + 0.02), 1.35, porchZ + width / 4);
+                        continue;
+                    }
+                    box(doors, 'pDoor', width, 2.7, 0.08, x + leaf * width / 2, 1.35, porchZ + 0.05);
+                    box(doors, 'pDoorPanel', width - 0.25, 1.1, 0.04, x + leaf * width / 2, 1.8, porchZ);
                 }
                 box(trims, 'pDoorFrame', width + 0.16, 0.14, 0.14, x, 2.77, porchZ);
+            }
+            for (const side of [-1, 1]) {
+                const block = this._collisionBlock('paradisoPorchDoorBlock', porchHalfWidth - 0.95, 2.7, 0.12,
+                    side * (porchHalfWidth + 0.95) / 2, 1.35, porchZ + 0.05);
+                block.computeWorldMatrix(true);
             }
             // Side emergency exits (1.65 m wide, 2.15 m high) where the lower floor reaches the walls.
             for (const side of [-1, 1]) {
@@ -1170,97 +1176,6 @@
                 }
             }
             merge(grilles, 'paradisoGrilles', mats.metal);
-        },
-
-        /** The switchback stair to both galleries, in its own well behind the rear wall (walk heights: ParadisoLayout). */
-        _createParadisoStairs() {
-            const P = window.PARADISO_VENUE, s = P.stairs, h = window.ParadisoLayout.STAIR_LEVELS;
-            const mats = this._paradisoMaterials();
-            const steps = [], nosings = [], walls = [], rails = [], lamps = [];
-            const box = (list, name, w, height, d, x, y, z) => {
-                const mesh = BABYLON.MeshBuilder.CreateBox(name, { width: w, height, depth: d }, this.scene);
-                mesh.position.set(x, y, z);
-                list.push(mesh);
-                return mesh;
-            };
-            const slab = (x0, x1, z0, z1, top) => box(steps, 'pStairSlab', x1 - x0, 0.15, z1 - z0, (x0 + x1) / 2, top - 0.075, (z0 + z1) / 2);
-
-            slab(s.x0, s.x1, s.backZ, s.endZ, h.ground);
-            for (const level of [h.ground, h.first, h.second]) slab(s.doorX0, s.doorX1, P.hall.rearZ, s.backZ, level + 0.002);
-            for (const level of [h.first, h.second]) slab(s.x0, s.x1, s.backZ, s.landingZ, level);
-            for (const level of [h.half1, h.half2]) slab(s.x0, s.x1, s.farZ, s.endZ, level);
-
-            const laneA = [s.spineX + 0.05, s.x1], laneB = [s.x0, s.spineX - 0.05];
-            const flights = [[laneA, h.ground, h.half1], [laneB, h.first, h.half1], [laneA, h.first, h.half2], [laneB, h.second, h.half2]];
-            for (const [[x0, x1], nearY, farY] of flights) {
-                const count = Math.ceil(Math.abs(farY - nearY) / 0.18);
-                const run = (s.farZ - s.landingZ) / count;
-                for (let i = 0; i < count; i++) {
-                    const t = (i + 0.5) / count;
-                    const top = nearY + t * (farY - nearY), z = s.landingZ + t * (s.farZ - s.landingZ);
-                    box(steps, 'pStairStep', x1 - x0, 0.2, run + 0.02, (x0 + x1) / 2, top - 0.1, z);
-                    const nose = farY > nearY ? z - run / 2 : z + run / 2;
-                    box(nosings, 'pStairNose', x1 - x0, 0.035, 0.035, (x0 + x1) / 2, top - 0.015, nose);
-                }
-                const wallX = x0 < s.spineX ? x0 + 0.08 : x1 - 0.08;
-                rails.push(BABYLON.MeshBuilder.CreateTube('pStairRail', {
-                    path: [V3(wallX, nearY + 0.95, s.landingZ), V3(wallX, farY + 0.95, s.farZ)], radius: 0.028, tessellation: 6
-                }, this.scene));
-            }
-
-            // Guard at the top: below it is only the flight from the first gallery.
-            const guardZ = s.landingZ + 0.03, guardWidth = s.x1 - s.spineX - 0.05;
-            box(rails, 'pStairGuard', guardWidth, 0.07, 0.07, s.spineX + 0.05 + guardWidth / 2, h.second + P.railHeight, guardZ);
-            for (let x = s.spineX + 0.2; x < s.x1; x += 0.25) {
-                box(rails, 'pStairGuardPost', 0.035, P.railHeight, 0.035, x, h.second + P.railHeight / 2, guardZ);
-            }
-            const block = this._collisionBlock('paradisoStairGuardBlock', guardWidth, P.railHeight + 0.05, 0.08,
-                s.spineX + 0.05 + guardWidth / 2, h.second + P.railHeight / 2, guardZ);
-            block.computeWorldMatrix(true);
-
-            const depth = s.endZ - P.hall.rearZ, midZ = (s.endZ + P.hall.rearZ) / 2, width = s.x1 - s.x0;
-            box(walls, 'pStairSide', 0.4, s.ceilingY, depth, s.x1 + 0.2, s.ceilingY / 2, midZ);
-            box(walls, 'pStairSide', 0.2, s.ceilingY, s.endZ - s.backZ, s.x0 - 0.1, s.ceilingY / 2, (s.endZ + s.backZ) / 2);
-            box(walls, 'pStairEnd', width + 0.4, s.ceilingY, 0.2, (s.x0 + s.x1) / 2, s.ceilingY / 2, s.endZ + 0.1);
-            box(walls, 'pStairCeiling', width + 0.4, 0.2, s.endZ - s.backZ + 0.2, (s.x0 + s.x1) / 2, s.ceilingY + 0.1, (s.endZ + s.backZ) / 2);
-            box(walls, 'pStairSpine', 0.1, s.ceilingY, s.farZ - s.landingZ, s.spineX, s.ceilingY / 2, (s.farZ + s.landingZ) / 2);
-            // Store cupboard under the flight from the first half landing.
-            const closetTop = h.first - 0.2;
-            box(walls, 'pStairCloset', s.spineX - s.x0 - 0.05, closetTop - h.ground, 0.1, (s.x0 + s.spineX - 0.05) / 2,
-                (closetTop + h.ground) / 2, s.landingZ + 0.05);
-
-            for (const level of [h.ground, h.half1, h.first, h.half2]) {
-                const lamp = BABYLON.MeshBuilder.CreateSphere('pStairLamp', { diameter: 0.14, segments: 8 }, this.scene);
-                lamp.position.set((s.x0 + s.x1) / 2 + (level === h.first ? 2.1 : 0), level + 2.45, s.endZ - 0.08);
-                lamps.push(lamp);
-            }
-
-            merge(walls, 'paradisoStairWalls', mats.plaster, { collide: true });
-            this._applyWorldUVs(this.scene.getMeshByName('paradisoStairWalls'), 2.4, { u: 1, v: 1 });
-            const stairs = merge(steps, 'paradisoStairs', mats.deck, { pickable: true });
-            this._applyWorldUVs(stairs, 2, { u: 1, v: 1 });
-            this._paradisoStairs = stairs;
-            merge(nosings, 'paradisoStairNosings', mats.trim);
-            merge(rails, 'paradisoStairRails', mats.iron);
-            merge(lamps, 'paradisoStairLamps', this._paradisoBulbMaterial());
-
-            const sign = BABYLON.MeshBuilder.CreatePlane('paradisoStairSign', { width: 1.0, height: 0.25 }, this.scene);
-            sign.position.set((s.doorX0 + s.doorX1) / 2, h.ground + s.doorHeight + 0.32, P.hall.rearZ - 0.06);
-            const texture = this._paradisoCanvasTexture('paradisoStairSignArt', 512, 128, ctx => {
-                ctx.fillStyle = '#14100c';
-                ctx.fillRect(0, 0, 512, 128);
-                ctx.fillStyle = '#f1dfb4';
-                ctx.font = 'bold 64px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText('BALCONY \u2191', 256, 68);
-            });
-            // Babylon adds emissiveColor to the texture, so it stays black and the texture alone is shown.
-            const signMat = this.materialFactory.createStandardMaterial('paradisoStairSignMat', {
-                mutable: true, emissiveColor: [0, 0, 0], disableLighting: true
-            });
-            signMat.emissiveTexture = texture;
-            finishStatic(sign, signMat);
         },
 
         /** Invisible blockers: walls, apse, stage face, columns, rails, bar, FOH and speakers. */

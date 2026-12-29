@@ -90,7 +90,7 @@ emits one minified, content-hashed production bundle with esbuild.
    `js/guestExperience.js` and `js/sessionExperience.js` follow the desk and supply guest touchpoints,
    native credits, phone transfer, confirmed room-invite copying and shared session props.
    Then `js/characterCatalog.js` (generated licensed adult cast and assignments) and `js/characterStyles.js` (room style, local performance override and live model replacement, mixed into `VRClub.prototype`), followed by `js/wardrobeCatalog.js`, `js/avatarDetails.js`, `js/avatarAppearance.js` and `js/avatarEditor.js`.
-9. `js/playerHeight.js` (pure player-height maths), `js/avatarRig.js` (the local player's procedural body), `js/djPerformer.js` (the DJ's live set, posed through the rig), `js/crowdDance.js` (the crowd's choreographer), `js/minglerClock.js` (the shared room-time round), then `js/sfuClient.js`, `js/liveAudioClient.js` (event-owned music; no connection until admitted), `js/liveInput.js` (private mixer testing and explicit publishing), `js/networkClient.js`, `js/avatarManager.js` and `js/multiplayer.js` (`ClubMultiplayer`), then `js/lightingPresets.js` (validated local lighting snapshots reusing the multiplayer fixture schema), followed by `js/gashouderVenue.js`, `js/gashouderExperience.js`, `js/gashouderGPUCrowd.js` and `js/laserSheetShadows.js` (selectable Gashouder Amsterdam hall, presets, roof LED matrix, opt-in GPU background dancers and laser-sheet projector shadows; NOCTURNE stays the default venue and paid VR access remains enforced for both venues), then `js/paradisoLayout.js`, `js/paradisoArt.js`, `js/paradisoShow.js`, `js/paradisoVenue.js` and `js/paradisoExperience.js` (the Paradiso Amsterdam main hall, see below).
+9. `js/playerHeight.js` (pure player-height maths), `js/avatarRig.js` (the local player's procedural body), `js/djPerformer.js` (the DJ's live set, posed through the rig), `js/crowdDance.js` (the crowd's choreographer), `js/minglerClock.js` (the shared room-time round), then `js/sfuClient.js`, `js/liveAudioClient.js` (event-owned music; no connection until admitted), `js/liveInput.js` (private mixer testing and explicit publishing), `js/networkClient.js`, `js/avatarManager.js` and `js/multiplayer.js` (`ClubMultiplayer`), then `js/lightingPresets.js` (validated local lighting snapshots reusing the multiplayer fixture schema), followed by `js/gashouderVenue.js`, `js/gashouderExperience.js`, `js/gashouderGPUCrowd.js` and `js/laserSheetShadows.js` (selectable Gashouder Amsterdam hall, presets, roof LED matrix, opt-in GPU background dancers and laser-sheet projector shadows; NOCTURNE stays the default venue and paid VR access remains enforced for both venues), then `js/paradisoLayout.js`, `js/paradisoArt.js`, `js/paradisoShow.js`, `js/paradisoVenue.js`, `js/paradisoBuilding.js` and `js/paradisoExperience.js` (the Paradiso Amsterdam venue, see below).
 10. `js/club/01-core.js` through `09-animation-finish.js`, then `10-ui-controls.js`,
     `10-ui-menu.js`, `10-ui-social.js`, `10-ui.js`, `11-audio.js`, `11-avatars.js`,
     `11-crowd.js` and `11-audio-crowd.js` (all under `js/club/`), in that order
@@ -1887,11 +1887,15 @@ It is built from the CC0 Quaternius *Downtown City MegaKit (Standard)*, which is
 
 ### Paradiso Amsterdam (`js/paradiso*.js`)
 
-Third venue (`?venue=paradiso`), main hall only; docs in `docs/paradiso/`. Rules:
+Third venue (`?venue=paradiso`): the main hall, the 1879 entrance wing with its gallery stairs
+(`paradisoBuilding.js`) and a short Weteringschans; docs in `docs/paradiso/`. Rules:
 - `PARADISO_VENUE` (`paradisoLayout.js`) owns every dimension; +x is the guest's left facing the stage, +z the
   entrance. Change estimates there, not in geometry code; `ParadisoLayout.walkLevel()` is the walking authority
-  (the stage is not climbable from the floor; the gallery stair's flights are part of it) and `viewpoints()`/crowd/guest/audience spots must stay on real surfaces
-  (`test/paradiso.test.mjs`).
+  (beyond the rear wall only `OUTDOOR_SURFACES`; the stage is not climbable from the floor) and `viewpoints()`,
+  crowd and guest spots and walker rounds must stay on real surfaces (`test/paradiso.test.mjs`).
+- People: every dancer and guest is a distinct character model on every tier (no silhouettes). Walkers
+  (`slot.walker`) replay a `MinglerClock` round of shared room time, so nobody sends positions; keep each leg on
+  one floor level.
 - `Venues` (`js/venues.js`) namespaces relay rooms: Paradiso joins `<room>~paradiso` (no Worker change). Venue-specific
   branches key on `venueId === 'paradiso'`; NOCTURNE stays the default and its city, restroom and branding are not built.
 - Show programs live in `paradisoShow.js`; hall light (windows, washes, bulbs, stage light) eases there and never

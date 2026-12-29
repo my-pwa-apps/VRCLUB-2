@@ -236,6 +236,14 @@ class VRClubCrowd extends window.VRClubAvatars {
             // everyone it visited to exactly this.
             npc.slotYaw = slot.yaw;
             npc.slotClip = slot.clip;
+            if (this.venueId === 'paradiso' && (slot.y < 0 || slot.walker?.nodes.some(node => node.z > 23))) {
+                // Added before the first draw: relighting compiled materials costs a rejected frame.
+                this._extendAccentLight(this._paradisoState?.streetLight, npc.meshes);
+            }
+            if (slot.walker) {
+                // A fixed seed and offset per slot keep every client's round identical.
+                npc.walker = { route: slot.walker, y: slot.y, seed: 7919 + index * 101, offset: index * 37 };
+            }
             if (slot.mingles) this._startMingling(npc, slot);
             if (slot.barPatron) this._startBarPatron(npc);
         });

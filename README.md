@@ -4,9 +4,11 @@
 
 A third selectable venue (**Venue** on the splash screen, or `?venue=paradiso`) recreates
 the main hall of Paradiso, the former 1880 Vrije Gemeente church: the long hall with its
-two horseshoe balconies (reached by a walkable gallery stair) and cast-iron columns, the wooden barrel vault, the apse with its
+two horseshoe balconies and cast-iron columns, the wooden barrel vault, the apse with its
 three stained-glass windows, the stage and the rear bar. It is laid out from the venue's
-published 1:100 floor plan; heights that the plan does not give are estimates. The windows
+published 1:100 floor plan and G.B. Salm's 1879 drawings; heights that they do not give are
+estimates. You can walk out of the hall, up the entrance stairs to the galleries and out of the
+front doors onto the Weteringschans (the stairs are as drawn in 1879; today's may differ). The windows
 and ornament are original artwork, not copies of the real ones. Five lighting identities
 (Paradiso Classic, Amsterdam Techno, House & Disco, Trance, Architectural) are on the
 **Show** panel and the VR **SHOW** page, and the desktop has a spectator camera. Paradiso
@@ -271,7 +273,8 @@ js/paradisoLayout.js       Paradiso dimensions, walking surfaces, viewpoints, pe
 js/paradisoArt.js          Original, runtime-painted stained glass, friezes, openwork and wall art for Paradiso
 js/paradisoShow.js         Paradiso's five lighting identities and the eased architectural light of the hall
 js/paradisoVenue.js        The Paradiso main hall: shell, vault, columns, two balconies, apse windows, stage, bar, FOH and lights
-js/paradisoExperience.js   Paradiso detail levels, balcony audience, crowd LOD, room ambience and the desktop spectator camera
+js/paradisoBuilding.js     Paradiso's entrance wing and gallery stairs (1879 plans), front doors and the Weteringschans street
+js/paradisoExperience.js   Paradiso detail levels, wandering spectators, crowd LOD, room ambience and the desktop spectator camera
 js/characterCatalog.js     Generated CC0 MakeHuman adult cast, measured eyes, NPC assignments and compatible player IDs
 js/characterStyles.js      Shared room style, personal lightweight override and live model replacement preserving NPC/session state
 js/avatarRig.js            Procedural player body on the dancer skeleton: planted gait, turning, head, IK arms and legs
