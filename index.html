@@ -317,7 +317,7 @@
                     <button class="vj-button active" type="button" aria-pressed="true" data-control="lightsActive">LIGHTS</button>
                     <button class="vj-button" type="button" aria-pressed="false" data-control="lasersActive">LASERS</button>
                     <button class="vj-button" type="button" aria-pressed="false" data-control="mirrorBallActive">MIRROR BALL</button>
-                    <button class="vj-button" type="button" aria-pressed="false" data-control="laserSheetActive">LASER SHEET</button>
+                    <button class="vj-button" type="button" aria-pressed="false" data-control="laserSheetActive" data-venue-hide="paradiso">LASER SHEET</button>
                     <button class="vj-button" type="button" aria-pressed="false" data-control="laserCanopyActive">LASER CANOPY</button>
                     <button class="vj-button" type="button" data-control="changeCanopyColor">CANOPY COLOUR: FOLLOW LASER COLOUR</button>
                 </div>
@@ -341,13 +341,13 @@
                 <p class="vj-help">Choosing amount or output switches smoke on. Maximum fills the room gradually; bursts add jets from both machines.</p>
                 <button class="vj-button vj-button-wide" id="reducedShowSmoke" type="button">DENSE SHOW SMOKE FOR ME: ALLOWED</button>
                 <p class="vj-help">Dense passages use slowly eased room fog, not extra particles. Reduce them on this device without changing the room show.</p>
-                <button class="vj-button vj-button-wide" type="button" data-control="cycleSheetSpeed">SHEET SPEED: 100%</button>
-                <button class="vj-button vj-button-wide" type="button" data-control="cycleSheetBrightness">SHEET BRIGHTNESS: 100%</button>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleSheetSpeed" data-venue-hide="paradiso">SHEET SPEED: 100%</button>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleSheetBrightness" data-venue-hide="paradiso">SHEET BRIGHTNESS: 100%</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleSpotBrightness">SPOT BRIGHTNESS: 100%</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleLaserBrightness">LASER BRIGHTNESS: 100%</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleLedBrightness" data-venue-hide="paradiso">WALL BRIGHTNESS: 100%</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleParBrightness" data-venue-only="paradiso" hidden>FLOOR SPOT BRIGHTNESS: 100%</button>
-                <p class="vj-help">Each brightness changes only that fixture, including during the automatic show. Spots, lasers and <span data-venue-hide="paradiso">wall</span><span data-venue-only="paradiso" hidden>floor spots</span> reach 200%; the sheet reaches 300%. Safe Mode limits boosts to 100%.</p>
+                <p class="vj-help">Each brightness changes only that fixture, including during the automatic show. Spots, lasers and <span data-venue-hide="paradiso">wall reach 200%; the sheet reaches 300%</span><span data-venue-only="paradiso" hidden>floor spots reach 200%</span>. Safe Mode limits boosts to 100%.</p>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleStrobePattern" title="How the four truss strobes fire: regular sequences or an irregular mode with short stabs and longer pauses. Every flash still obeys the shared safety limit.">STROBE PATTERN: ALL AT ONCE</button>
                 <button class="vj-button vj-button-wide" id="vjResetBtn" type="button" title="Restore every VJ control to its documented default.">↺ RESET TO DEFAULTS</button>
             </div>

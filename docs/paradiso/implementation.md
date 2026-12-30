@@ -59,9 +59,9 @@ music's energy, and only at the end of a phrase.
 | Act | Cues | Idea |
 |---|---|---|
 | Arrival | candlelight, first light, mirror stars, teal tide | the room appears; moving heads mostly dark |
-| Pulse | red heartbeat, gold groove, violet lasers alone, white call and response, a liquid sky | establishes the groove; a strobe on each bar in the groove |
-| Climb | floor spots every 4 beats, then 2, then 1; a held breath under a liquid laser sheet | tension; then the shared four-bar countdown with its strobe ladder and blackout |
-| Drop | white crossed beams, red lasers alone, rows racing to the stage, prism canopy, a four-bar strobe storm, the drop again | the biggest looks, kept for the peak |
+| Pulse | red heartbeat, gold groove, violet lasers alone, white call and response, slow teal beams | establishes the groove; a strobe on each bar in the groove |
+| Climb | floor spots every 4 beats, then 2, then 1; a held blue breath of narrow shafts | tension; then the shared four-bar countdown with its strobe ladder and blackout |
+| Drop | white crossed beams and red lasers alone, rows racing to the stage, prism canopy, a four-bar strobe storm, the drop again | the biggest looks, kept for the peak |
 | Afterglow | liquid blue, mirror ball, warm sunrise | comedown, strobe-free |
 
 House rules (unit-tested): lasers and spots never share a scene (in every Paradiso program, including
@@ -72,8 +72,8 @@ use the same floor spots and peak accents in their own colours; Architectural ke
 
 ## Floor spots and controls
 
-The laser sheet ("liquid sky") comes from the two outer stage totems and sweeps just above head height;
-every act has at least one sheet scene. The laser canopy stands on three stage totems.
+The laser canopy stands on three stage totems. There is no laser sheet and there are no sheet controls:
+the hall is too small for one.
 
 Paradiso has no LED wall, so its Effects panel, VR Effects page and VJ desk offer **Floor spots**,
 **Floor chase** (checkerboard, wave to stage, left/right, diagonal, orbit, converge, sparkle, breathe),

@@ -501,29 +501,32 @@
   },
   {
     "id": "hana",
-    "bytes": 785052,
+    "bytes": 830012,
     "clips": [
       "Idle_Loop",
       "Idle_Talking_Loop",
-      "Idle"
+      "Idle",
+      "Walk"
     ]
   },
   {
     "id": "owen",
-    "bytes": 708068,
+    "bytes": 753012,
     "clips": [
       "Idle_Loop",
       "Idle_Talking_Loop",
-      "Idle"
+      "Idle",
+      "Walk"
     ]
   },
   {
     "id": "alex",
-    "bytes": 797148,
+    "bytes": 842092,
     "clips": [
       "Idle_Loop",
       "Idle_Talking_Loop",
-      "Idle"
+      "Idle",
+      "Walk"
     ]
   },
   {
@@ -538,20 +541,22 @@
   },
   {
     "id": "noah",
-    "bytes": 825688,
+    "bytes": 870632,
     "clips": [
       "Idle_Loop",
       "Idle_Talking_Loop",
-      "Idle"
+      "Idle",
+      "Walk"
     ]
   },
   {
     "id": "river",
-    "bytes": 846152,
+    "bytes": 891200,
     "clips": [
       "Idle_Loop",
       "Idle_Talking_Loop",
-      "Idle"
+      "Idle",
+      "Walk"
     ]
   },
   {

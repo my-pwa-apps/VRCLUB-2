@@ -20,7 +20,8 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
   VR and desktop viewpoints, a desktop spectator camera, its own room acoustics, per-tier crowd and separate multiplayer rooms. See `docs/paradiso/`.
   Club programs keep the hall dark (Architectural lights it); steps at both ends lead onto the stage, and the lighting truss spans the dance floor.
   Twenty-four beat-chased floor spots light the dance floor, and Paradiso Classic is programmed as a five-act set (arrival, pulse, climb, drop,
-  afterglow) with strobe accents at the peaks. Lasers and spots never share a scene. Paradiso offers floor-spot controls instead of the LED wall.
+  afterglow) with strobe accents at the peaks. Lasers and spots never share a scene. Paradiso offers floor-spot controls instead of the LED wall
+  and has no laser sheet (the hall is too small).
   Not tested on a physical headset.
 
 ### Changed
@@ -30,7 +31,8 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
 ### Fixed
 
 - Walking people (walkers, the mingler, remote guests and the mirror reflection) no longer slide: each walk clip plays at the speed its
-  feet actually cover, measured from the skeleton, instead of an assumed 1.4 m/s.
+  feet actually cover, measured from the skeleton, instead of an assumed 1.4 m/s. In the detailed character style the five Paradiso
+  walkers had no walk clip at all and glided with their legs still; they have one now.
 - The "Self-service water" and "Room feedback" panels were painted upside down in every venue.
 
 ### Security

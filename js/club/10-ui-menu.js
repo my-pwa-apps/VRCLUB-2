@@ -367,14 +367,14 @@ class VRClubMenu extends window.VRClubControls {
             lights: [
                 { label: 'SPOTS', control: 'lightsActive' },
                 { label: 'LASERS', control: 'lasersActive' },
-                { label: 'LASER SHEET', control: 'laserSheetActive' },
+                ...(this.hasLaserSheet?.() === false ? [] : [{ label: 'LASER SHEET', control: 'laserSheetActive' }]),
                 { label: 'MIRROR BALL', control: 'mirrorBallActive' },
                 { label: 'SPOT COLOUR', control: 'changeColor', action: 'cycle' },
                 { label: 'LASER COLOUR', control: 'changeLaserColor', action: 'cycle' },
                 { label: 'MIRROR COLOUR', control: 'changeMirrorBallColor', action: 'cycle' },
                 { label: 'MATCH ALL COLOURS', control: 'matchAllColors', action: 'cycle' },
                 { label: 'SPOT RIG', target: 'spotRig', action: 'page' },
-                { label: 'BRIGHTNESS / SHEET', target: 'sheetSettings', action: 'page' },
+                { label: this.hasLaserSheet?.() === false ? 'BRIGHTNESS' : 'BRIGHTNESS / SHEET', target: 'sheetSettings', action: 'page' },
                 common.back,
                 common.close
             ],
@@ -427,8 +427,10 @@ class VRClubMenu extends window.VRClubControls {
                 this.hasLedWall?.() === false
                     ? { label: 'FLOOR SPOT BRIGHTNESS', control: 'cycleParBrightness', action: 'cycle' }
                     : { label: 'WALL BRIGHTNESS', control: 'cycleLedBrightness', action: 'cycle' },
-                { label: 'SHEET SPEED', control: 'cycleSheetSpeed', action: 'cycle' },
-                { label: 'SHEET BRIGHTNESS', control: 'cycleSheetBrightness', action: 'cycle' },
+                ...(this.hasLaserSheet?.() === false ? [] : [
+                    { label: 'SHEET SPEED', control: 'cycleSheetSpeed', action: 'cycle' },
+                    { label: 'SHEET BRIGHTNESS', control: 'cycleSheetBrightness', action: 'cycle' }
+                ]),
                 common.back, common.close
             ],
             comfort: [
@@ -699,7 +701,7 @@ class VRClubMenu extends window.VRClubControls {
             context.textAlign = 'left';
             context.textBaseline = 'middle';
             const titles = { home: 'VR CLUB', travelMore: 'MORE PLACES', onlineSafety: 'BEFORE YOU GO ONLINE', room: 'JOIN ROOM', look: 'RANDOM LOOK', gestures: 'REACT', chat: 'CHAT', crowd: 'WHO IS HERE', gashouderCrowd: 'DANCER COUNT',
-                sheetSettings: 'FIXTURE BRIGHTNESS / SHEET',
+                sheetSettings: this.hasLaserSheet?.() === false ? 'FIXTURE BRIGHTNESS' : 'FIXTURE BRIGHTNESS / SHEET',
                 me: 'WARDROBE', body: 'CHOOSE YOUR BODY', credits: 'CREDITS AND LICENCES', audio: 'AUDIO', graphics: 'ADVANCED GRAPHICS',
                 character: 'YOUR CHARACTER', uploadedSharing: 'SHARE YOUR UPLOADED MODEL',
                 appearanceEditor: 'PERSONAL WARDROBE', appearanceBase: 'BASE CHARACTER', appearanceHair: 'HAIR STYLE',

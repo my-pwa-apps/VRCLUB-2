@@ -1897,7 +1897,8 @@ Third venue (`?venue=paradiso`): the main hall, the 1879 entrance wing with its 
   `viewpoints()`, crowd and guest spots and walker rounds must stay on real surfaces (`test/paradiso.test.mjs`).
 - People: every dancer and guest is a distinct character model on every tier (no silhouettes). Walkers
   (`slot.walker`) replay a `MinglerClock` round of shared room time, so nobody sends positions; keep each leg on
-  one floor level. Walkers have no solid body: one walking into a player moved their headset view.
+  one floor level. Walkers have no solid body: one walking into a player moved their headset view. Every walker needs
+  a `Walk` clip in both casts (detailed ones get it from `scripts/characters/build.mjs`; tested).
 - `Venues` (`js/venues.js`) namespaces relay rooms: Paradiso joins `<room>~paradiso` (no Worker change). Venue-specific
   branches key on `venueId === 'paradiso'`; NOCTURNE stays the default and its city, restroom and branding are not built.
 - Show programs live in `paradisoShow.js`; hall light (windows, washes, bulbs, stage light) eases there and never
@@ -1910,8 +1911,8 @@ Third venue (`?venue=paradiso`): the main hall, the 1879 entrance wing with its 
   is `parSpotsActive`, `parPattern`, `parRate`, `parBrightness` (`ClubMultiplayer.PAR_DEFAULTS`), shared and saved
   only in Paradiso; both preset validators (`lightingPresets.js`, `link/presetValidation.js`, bundled into the
   Worker) take all four or none. Paradiso has no LED wall (`hasLedWall()`): do not offer LED controls there.
-- The laser sheet's Paradiso pose comes from `rigLayout()` (`laserSheetPositions`, `laserSheetPitch`,
-  `laserSheetPitchRange`, `laserSheetGain`): keep it above head height over the floor (tested).
+- Paradiso has no laser sheet (`hasLaserSheet()`): the hall is too small. Do not create it, use it in a look or
+  offer its controls there; `bdSheet` (the shared breakdown slot) runs slow blue beams instead.
 - Scoped lights (`paradisoFill`, `paradisoStageLight`) must reach meshes before their first draw (the DJ is added in
   `_applyDJ`); adding a light to compiled materials costs a rejected frame.
 - Original artwork only (`paradisoArt.js`); never copy the real stained glass.

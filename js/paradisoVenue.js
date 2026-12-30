@@ -274,7 +274,6 @@
             this.horizontalTrusses = [];
             this.sideTrusses = {};
             this.createLasers();
-            this.createLaserSheet();
             this.createTrussMountedLights();
             this.createLights();
             this.createHyperrealisticSmoke();

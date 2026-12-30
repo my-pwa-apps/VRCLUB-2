@@ -20,7 +20,8 @@
     const accent = { strobesActive: true, strobeSync: 'bar', strobePattern: 'chase' };
     // Floor-spot chases (ParadisoSpots.PATTERN_NAMES): pattern, beats per step, level.
     const par = (parPattern, parRate, parLevel) => ({ parPattern, parRate, parLevel });
-    // Laser scenes (beams, sheet or canopy) are lasers alone: no moving heads, floor spots or mirror ball.
+    // Laser scenes (beams or canopy) are lasers alone: no moving heads, floor spots or mirror ball. Paradiso has no
+    // laser sheet: the hall is too small for it.
     const solo = Object.freeze({ lightsActive: false, parSpotsActive: false });
 
     const BASE = Object.freeze({
@@ -36,7 +37,7 @@
 
     const DEFINITIONS = {
         // The default, programmed as a VJ runs a night. Five acts in 8 and 16 bar phrases. A scene is either spots
-        // (moving heads, floor spots, mirror ball) or lasers (beams, sheet, canopy), never both; the floor spots step
+        // (moving heads, floor spots, mirror ball) or lasers (beams, canopy), never both; the floor spots step
         // ever faster up the climb; strobes, white light and smoke bursts are kept for the drop. Colour tells the
         // story: amber, indigo, teal, red, gold, violet, magenta, white, and back to a warm sunrise.
         paradisoClassic: {
@@ -48,22 +49,22 @@
                 intro: { intensity: 0.45, punch: 0.08, hue: 0.08, lightsActive: false, mirrorBallActive: true, mirrorBallSpeed: 0.1, fogIntensity: [1, 1.3], windowGlow: [0.7, 1.25], ...par(7, 8, [0.2, 0.55]) },
                 glow: { intensity: [0.6, 0.75], punch: 0.12, hue: 0.05, spotlightMode: 1, spotlightPattern: 5, spotlightSpeed: 0.3, fogIntensity: 1.4, washColor: '#ff7a3c', ...par(1, 4, 0.6) },
                 sparkle: { intensity: 0.75, punch: 0.1, hue: 0.64, lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: [0.15, 0.35], washColor: '#3b4fd0', windowGlow: 0.6, fogIntensity: 1.5, ...par(6, 4, 0.45) },
-                tide: { intensity: 0.75, punch: 0.14, hue: 0.5, ...solo, laserSheetActive: true, laserSheetMotion: 'lateral', laserSpeed: [0.16, 0.3], washColor: '#127a86', windowGlow: 0.6, fogIntensity: [1.5, 1.8] },
+                tide: { intensity: 0.75, punch: 0.14, hue: 0.5, lightsActive: false, mirrorBallActive: true, mirrorBallSpeed: 0.12, washColor: '#127a86', parColor: '#20c8c0', windowGlow: 0.6, fogIntensity: [1.5, 1.8], ...par(1, 4, [0.6, 0.95]) },
 
                 // II - The heartbeat. Red implosions on the beat, then the gold groove with a flash on every bar,
                 // a white call and response, and the violet vortex that keeps returning as the night's signature.
                 heartbeat: { intensity: 0.82, punch: 0.34, hue: 0.985, spotlightMode: 1, spotlightPattern: 1, spotSequence: 2, spotSequenceRate: 1, washColor: '#a3141c', windowGlow: 0.55, fogIntensity: 1.3, ...par(5, 1, [0.65, 0.95]) },
                 groove: { intensity: [0.78, 0.9], punch: 0.26, hue: 0.09, spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: [0.35, 0.55], spotSequence: 3, spotSequenceRate: 2, washLevel: 0.7, fogIntensity: 1.4, ...accent, ...par(0, 2, 0.85) },
-                // A liquid sky that sways above the heads.
-                sky: { intensity: [0.78, 0.88], punch: 0.24, hue: 0.47, ...solo, laserSheetActive: true, laserSheetMotion: 'lateral', laserSpeed: 0.3, washColor: '#10808a', windowGlow: 0.65, fogIntensity: [1.5, 1.8] },
+                // Slow teal beams over the heads.
+                sky: { intensity: [0.78, 0.88], punch: 0.24, hue: 0.47, ...solo, lasersActive: true, laserSpeed: 0.2, washColor: '#10808a', windowGlow: 0.65, fogIntensity: [1.5, 1.8] },
                 duet: { intensity: 0.82, punch: 0.22, hue: 0.0, colorLock: false, spotlightMode: 1, spotlightPattern: 6, spotlightSpeed: 0.45, ...whiteHeads, washColor: '#c8141c', windowGlow: 0.55, fogIntensity: 1.3, ...par(2, 2, 0.75) },
                 vortex: { intensity: [0.8, 0.92], punch: 0.22, hue: 0.77, ...solo, lasersActive: true, laserSpeed: [0.2, 0.45], washColor: '#5b2fc0', windowGlow: 0.7, fogIntensity: [1.5, 1.9] },
 
                 // III - The climb. The floor spots step every four beats, then two, then one; a violet laser breath, a
-                // held sheet of liquid light; then everything winds up to the countdown.
+                // held blue breath of narrow shafts; then everything winds up to the countdown.
                 climb4: { intensity: [0.7, 0.8], punch: 0.2, hue: 0.9, spotlightMode: 1, spotlightPattern: 5, spotlightSpeed: 0.45, washColor: '#b0208a', fogIntensity: 1.5, ...par(3, 4, 0.7) },
                 climb2: { intensity: [0.8, 0.9], punch: 0.26, hue: 0.92, spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: [0.45, 0.7], spotSequence: 2, spotSequenceRate: 2, washColor: '#c0207a', windowGlow: [0.8, 1.1], fogIntensity: 1.7, ...accent, ...par(3, 2, 0.85) },
-                liquid: { intensity: 0.65, punch: 0.1, hue: 0.56, ...solo, laserSheetActive: true, laserSheetMotion: 'vertical', laserSpeed: 0.2, washColor: '#1a49c8', windowGlow: [1, 0.5], fogIntensity: [1.7, 2] },
+                liquid: { intensity: 0.65, punch: 0.1, hue: 0.56, spotlightMode: 3, spotlightPattern: 1, spotPrismActive: true, washColor: '#1a49c8', windowGlow: [1, 0.5], fogIntensity: [1.7, 2], parSpotsActive: false },
                 lift: { intensity: [0.72, 1], punch: 0.3, hue: 0.94, spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: [0.55, 0.95], spotSequence: 4, spotSequenceRate: 1, washLevel: [0.7, 1.15], windowGlow: [0.7, 1.35], fogIntensity: [1.5, 2], fogBurstMode: 'auto', ...accent, ...par(5, 1, [0.7, 1.15]) },
 
                 // IV - The drop. White crossed beams over a red floor, then red lasers alone, rows thundering to the
@@ -97,7 +98,7 @@
                 lift: { intensity: [0.65, 0.95], spotlightMode: 1, spotlightPattern: 7, spotlightSpeed: [0.4, 1], washLevel: [0.4, 0.9], fogIntensity: [1.2, 1.7], windowGlow: [0.4, 0.8], ...accent, ...par(3, 1, [0.5, 1]) },
                 peak: { intensity: 1, punch: 0.38, ...solo, lasersActive: true, laserSpeed: 0.75, fogIntensity: 1.7 },
                 peakRows: { intensity: 0.95, punch: 0.35, spotlightMode: 1, spotlightPattern: 3, spotlightSpeed: 0.7, ...whiteHeads, spotSequence: 2, spotSequenceRate: 1, fogIntensity: 1.5, ...accent, strobePattern: 'sides', ...par(4, 1, 1) },
-                rest: { intensity: 0.4, ...solo, laserSheetActive: true, laserSheetMotion: 'vertical', laserSpeed: 0.22, windowGlow: 0.7, washLevel: 0.5 }
+                rest: { intensity: 0.4, ...solo, lasersActive: true, laserSpeed: 0.15, windowGlow: 0.7, washLevel: 0.5 }
             }
         },
         houseDisco: {
@@ -119,7 +120,7 @@
             hall: { windowGlow: 0.6, washColor: '#1a49c8', washLevel: 0.85, fillColor: '#3b5fa8', fillLevel: 0.42, bulbLevel: 0.3, parColor: '#2fc8e8', parLevel: 0.7 },
             hue: 0.6,
             looks: {
-                intro: { intensity: 0.5, hue: 0.62, ...solo, laserSheetActive: true, laserSheetMotion: 'vertical', laserSpeed: 0.22, fogIntensity: 1.3 },
+                intro: { intensity: 0.5, hue: 0.62, ...solo, lasersActive: true, laserSpeed: 0.2, fogIntensity: 1.3 },
                 glow: { intensity: 0.72, hue: 0.56, spotlightMode: 1, spotlightPattern: 0, spotlightSpeed: 0.3, fogIntensity: 1.3, ...par(1, 4, 0.6) },
                 groove: { intensity: 0.85, hue: 0.52, spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: 0.55, fogIntensity: 1.4, ...par(1, 2, 0.85) },
                 sparkle: { intensity: 0.78, hue: 0.5, ...solo, laserCanopyActive: true, canopyMode: 5, laserSpeed: 0.35, fogIntensity: 1.3 },
@@ -127,7 +128,7 @@
                 lift: { intensity: [0.65, 1], hue: 0.55, spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: [0.35, 1], washLevel: [0.5, 1.1], windowGlow: [0.5, 1.1], fogIntensity: [1.2, 1.7], ...accent, ...par(5, 1, [0.5, 1]) },
                 peak: { intensity: 1, punch: 0.3, hue: 0.52, ...solo, laserCanopyActive: true, canopyMode: 1, canopyHarmony: true, laserSpeed: 0.8, fogIntensity: 1.7, windowGlow: 1 },
                 peakRows: { intensity: 0.95, punch: 0.25, hue: 0.6, ...solo, lasersActive: true, laserSpeed: 0.6, fogIntensity: 1.6 },
-                rest: { intensity: 0.42, hue: 0.62, ...solo, laserSheetActive: true, laserSheetMotion: 'vertical', laserSpeed: 0.2, windowGlow: 0.9, washLevel: 0.7 }
+                rest: { intensity: 0.42, hue: 0.62, lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.18, windowGlow: 0.9, washLevel: 0.7, ...par(7, 8, 0.35) }
             }
         },
         architectural: {
@@ -160,11 +161,12 @@
         for (const [name, look] of Object.entries(definition.looks)) make(name, look);
         const rest = definition.looks.rest;
         make('countdownBase', { ...definition.looks.lift, intensity: 0.8, lightsActive: true, spotlightMode: 1, ...definition.countdown });
-        make('silence', { ...rest, lightsActive: false, mirrorBallActive: false, laserSheetActive: false, washLevel: 0.25, windowGlow: 0.5 });
+        make('silence', { ...rest, lightsActive: false, mirrorBallActive: false, washLevel: 0.25, windowGlow: 0.5 });
         make('releaseHit', definition.calm ? definition.looks.peak : { ...definition.looks.peak, strobeSync: 'beat' });
         make('bdFall', { ...rest, intensity: 0.35, windowGlow: 1.25 });
-        make('bdSheet', { ...rest, intensity: 0.45, laserSheetMotion: 'vertical', laserSpeed: 0.2,
-            ...(definition.calm ? {} : { ...solo, mirrorBallActive: false, mirrorBallRaysActive: false, laserSheetActive: true }) });
+        // The breakdown's blue passage (the shared arc's sheet slot): slow blue beams alone.
+        make('bdSheet', { ...rest, intensity: 0.45,
+            ...(definition.calm ? {} : { ...solo, mirrorBallActive: false, mirrorBallRaysActive: false, lasersActive: true, laserSpeed: 0.15, hue: 0.6, currentColorIndex: 2 }) });
         make('bdAurora', { ...definition.looks.sparkle, intensity: 0.55, spotlightSpeed: 0.2 });
         // The breakdown stays strobe-free: its rise builds by speed and colour.
         make('bdRise', { ...definition.looks.lift, intensity: [0.45, 0.8], strobesActive: false, fogBurstMode: 'continuous' });

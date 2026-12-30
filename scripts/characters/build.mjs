@@ -215,6 +215,8 @@ for (const [sourceId, id] of Object.entries(wardrobe ? players : npcs)) {
         if (!wardrobe && sourceId === 'f6') add('f6', ['Seated_Bar_Idle_Loop', 'Seated_Bar_Drink_Loop']);
         if (!wardrobe && sourceId === 'vf7') add('m6', ['Idle_TalkingPhone_Loop']);
         if (!wardrobe && ['vm6', 'vf6', 'vm7', 'vf2', 'vm3', 'vf7', 'vm4', 'vf3', 'bouncer'].includes(sourceId)) add('m6', ['Idle']);
+        // Paradiso's walkers (paradisoLayout guestSlots) would glide without legs moving otherwise.
+        if (!wardrobe && ['vf2', 'vm3', 'vf3', 'vm4', 'vm7'].includes(sourceId)) add('m6', ['Walk']);
         for (const [name, { from, animation }] of clips) {
             const dance = name === 'Dance_Loop' || name.startsWith('Groove_');
             const result = retarget(skeleton(sources[from]), target, sampler(animation), {

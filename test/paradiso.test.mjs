@@ -83,6 +83,21 @@ test('each dancer and guest is a different character model that exists, on every
     }
 });
 
+test('every walker and the mingler have a Walk clip in both character styles, or they glide with legs still', () => {
+    const catalog = load('js/characterCatalog.js').CharacterCatalog;
+    const clips = path => {
+        const bytes = readFileSync(new URL(`../${path}`, import.meta.url));
+        return JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12))).animations.map(a => a.name);
+    };
+    const walkers = L.guestSlots(id => id).filter(slot => slot.walker).map(slot => slot.src);
+    assert.ok(walkers.length > 0);
+    for (const id of [...walkers, 'm6']) {
+        for (const path of [`js/models/avatars/club-crowd-${id}.glb`, catalog.people[catalog.npcs[id]].url.slice(2)]) {
+            assert.ok(clips(path).includes('Walk'), `${id}: ${path} has no Walk clip`);
+        }
+    }
+});
+
 test('steps at both ends of the stage climb from the raised side floor onto it', () => {
     const { steps, frontZ, height } = P.stage;
     for (const side of [-1, 1]) {
@@ -184,20 +199,13 @@ test('the default show runs as a VJ set: strobes at the peaks only, dark solos a
     assert.deepEqual(rates, [4, 2, 1]);
 });
 
-test('the liquid sky glides over the dance floor, above the heads and below the first gallery', () => {
-    const rig = L.rigLayout();
-    for (const mount of rig.laserSheetPositions) {
-        for (const pitch of [rig.laserSheetPitch - rig.laserSheetPitchRange, rig.laserSheetPitch + rig.laserSheetPitchRange]) {
-            for (let z = -5; z <= 6; z += 1) {
-                const y = mount.y - (z - mount.z) * Math.tan(pitch);
-                assert.ok(y > L.floorHeight(mount.x, z) + 1.75 && y < P.balconies[0].y, `z ${z} at pitch ${pitch}: ${y}`);
-            }
-        }
-    }
+test('Paradiso has no laser sheet: the hall is too small for one', () => {
+    assert.equal(L.rigLayout().laserSheetPositions, undefined);
     const window = load('js/paradisoShow.js', 'js/showDirector.js');
     const show = new window.ShowDirector({ venueId: 'paradiso', vjManualMode: false, photosensitiveSafeMode: false, vjDirector: {} });
-    for (const [name, movement] of Object.entries(show.movements)) {
-        assert.ok(Array.from(movement.cues).some(cue => show.looks[cue.look].laserSheetActive), `${name} has a sheet moment`);
+    for (const program of window.ShowDirector.programsForVenue('paradiso')) {
+        show.setProgram(program);
+        for (const [name, look] of Object.entries(show.looks)) assert.equal(look.laserSheetActive, false, `${program}.${name}`);
     }
 });
 
@@ -243,9 +251,10 @@ test('floor spot chases never step faster than 2.5 times a second, and calm down
     });
 });
 
-test('the Paradiso desk offers floor spots instead of the LED wall', () => {
-    const controls = Array.from(load('js/vjDesk.js').run('vjDeskLayout(true, false).lights.map(b => b.control)'));
-    for (const control of ['ledWallActive', 'cycleLedPattern', 'ledMonochrome', 'cycleLedBrightness']) assert.ok(!controls.includes(control), control);
+test('the Paradiso desk offers floor spots instead of the LED wall, and no laser sheet', () => {
+    const controls = Array.from(load('js/vjDesk.js').run('vjDeskLayout(true, false, false).lights.map(b => b.control)'));
+    for (const control of ['ledWallActive', 'cycleLedPattern', 'ledMonochrome', 'cycleLedBrightness',
+        'laserSheetActive', 'cycleSheetSpeed', 'cycleSheetBrightness']) assert.ok(!controls.includes(control), control);
     for (const control of ['parSpotsActive', 'cycleParPattern', 'cycleParRate', 'cycleParBrightness']) assert.ok(controls.includes(control), control);
 });
 

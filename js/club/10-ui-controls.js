@@ -577,6 +577,11 @@ class VRClubControls extends VRClubAnimationFinish {
         return this.venueId !== 'paradiso';
     }
 
+    /** Paradiso's hall is too small for a laser sheet, so it has none and offers no sheet controls. */
+    hasLaserSheet() {
+        return this.venueId !== 'paradiso';
+    }
+
     parControlValue(control) {
         if (control === 'cycleParPattern') return window.ParadisoSpots?.PATTERN_NAMES[this.parPattern || 0] || '';
         const rate = this.parRate || 2;
