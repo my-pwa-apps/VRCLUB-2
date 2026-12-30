@@ -1021,7 +1021,7 @@ class VRClubAudioCrowd extends window.VRClubCrowd {
                 return;
             }
         }
-        const speed = sample.phase === 'walk' ? route.speed / route.walkClipSpeed
+        const speed = sample.phase === 'walk' ? route.speed / this._minglerStride(npc, route)
             : drinking ? 1 : dancing ? 1
                 : npc.baseSpeed;
         VRClubAudioCrowd._playClip(npc, sample.clip, speed, !drinking);
@@ -1183,7 +1183,11 @@ class VRClubAudioCrowd extends window.VRClubCrowd {
         if (state.node >= route.nodes.length) { state.node = route.nodes.length - 2; state.dir = -1; }
         else if (state.node < 0) { state.node = 1; state.dir = 1; }
         state.phase = 'walk';
-        VRClubAudioCrowd._playClip(npc, 'Walk', route.speed / route.walkClipSpeed);
+        VRClubAudioCrowd._playClip(npc, 'Walk', route.speed / this._minglerStride(npc, route));
+    }
+
+    _minglerStride(npc, route) {
+        return VRClubAudioCrowd.walkClipSpeed(npc.root, npc.poses?.groups?.get('Walk'), route.walkClipSpeed);
     }
 
     /**

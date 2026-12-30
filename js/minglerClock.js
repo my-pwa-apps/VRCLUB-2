@@ -107,7 +107,7 @@ class MinglerClock {
                 (0.72 * Math.sin(elapsed * 0.29) + 0.28 * Math.sin(elapsed * 0.11 + 1.4));
         }
         out.yaw = segment.fromYaw + Math.atan2(Math.sin(yaw - segment.fromYaw), Math.cos(yaw - segment.fromYaw)) *
-            (1 - Math.exp(-4 * elapsed));
+            (1 - Math.exp(-10 * elapsed));   // turn promptly: a slow turn reads as sliding sideways at corners
         return out;
     }
 }

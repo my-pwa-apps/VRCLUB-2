@@ -1084,7 +1084,10 @@ class AvatarManager {
         if (peer.gesture.dancing && moving) peer.gesture.dancing = false;
         if (!tracked && peer.gesture.dancing && person.groups.Dance_Loop) { this._play(peer, 'Dance_Loop', true, 1); return; }
         if (peer.speed > AvatarManager.RUN_SPEED && person.groups.Run) this._play(peer, 'Run', true, Math.min(1.5, peer.speed / 4));
-        else if (moving && person.groups.Walk) this._play(peer, 'Walk', true, Math.min(1.7, Math.max(0.6, peer.speed / 1.4)));
+        else if (moving && person.groups.Walk) {
+            const stride = window.VRClubAudioCrowd?.walkClipSpeed(person.node, person.groups.Walk) || 1.4;
+            this._play(peer, 'Walk', true, Math.min(1.9, Math.max(0.5, peer.speed / stride)));
+        }
         else this._play(peer, 'Idle', true, 1);
     }
 

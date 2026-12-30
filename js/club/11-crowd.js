@@ -839,6 +839,52 @@ class VRClubCrowd extends window.VRClubAvatars {
      * plays — it blends out of whatever the last one left — and `animations` follows, so _setAnimating still
      * pauses and restarts the right clip when a tier hides the character.
      */
+    /**
+     * Metres a second the planted foot travels in a walk clip at speed ratio 1, measured once per clip. The casts differ
+     * (about 0.8 m/s for the lightweight women, 1.25 for the men), so playing every walk as 1.4 m/s made people slide.
+     */
+    static walkClipSpeed(root, group, fallback = 1.4) {
+        if (!group) return fallback;
+        if (group._vrclubStride !== undefined) return group._vrclubStride || fallback;
+        const nodes = root?.getChildTransformNodes?.(false);
+        const feet = nodes && ['l', 'r'].map(side =>
+            nodes.find(node => new RegExp(`(^|[_.:])foot[._]?${side}$`, 'i').test(node.name)));
+        const fps = group.targetedAnimations?.[0]?.animation?.framePerSecond;
+        if (!feet || !feet[0] || !feet[1] || !fps || !(group.to > group.from) || !group.pause) return fallback;
+        group._vrclubStride = 0;
+        const blending = group.enableBlending, playing = group.isPlaying;
+        const frame = group.animatables?.[0]?.masterFrame;
+        try {
+            group.enableBlending = false;
+            if (!playing) group.start(true);
+            group.pause();
+            const samples = 40, dt = (group.to - group.from) / samples / fps, speeds = [];
+            let previous = null;
+            for (let k = 0; k <= samples; k++) {
+                group.goToFrame(group.from + (group.to - group.from) * k / samples);
+                root.computeWorldMatrix(true);
+                for (const node of nodes) node.computeWorldMatrix(true);
+                const at = feet.map(foot => foot.getAbsolutePosition().clone());
+                const low = at[0].y < at[1].y ? 0 : 1;
+                if (previous && previous.low === low) {
+                    speeds.push(Math.hypot(at[low].x - previous.at[low].x, at[low].z - previous.at[low].z) / dt);
+                }
+                previous = { at, low };
+            }
+            speeds.sort((a, b) => a - b);
+            const stride = speeds[speeds.length >> 1];
+            if (stride > 0.4 && stride < 2.5) group._vrclubStride = stride;
+        } finally {
+            if (!playing) group.stop();
+            else {
+                if (Number.isFinite(frame)) group.goToFrame(frame);
+                group.play(true);
+            }
+            group.enableBlending = blending;
+        }
+        return group._vrclubStride || fallback;
+    }
+
     static _playClip(npc, clip, speedRatio, loop = true) {
         const poses = npc && npc.poses;
         const next = poses && poses.groups.get(clip);

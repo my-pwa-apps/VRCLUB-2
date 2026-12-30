@@ -1482,9 +1482,11 @@ cloth appearance and GPU/CPU cost on a physical Quest are unmeasured.
     `MezzanineLayout.walkLevel()`, so the same authoritative surfaces used by the player carry him up the entrance
     stair to street level and up the mezzanine stair to the deck. His collider and contact-shadow translations include
     that root height; the real-club test verifies both throughout the route.
-  - **Speed.** 1.05 m/s with the `Walk` clip at `route.speed / route.walkClipSpeed` (the packs' walk is authored for
-    1.4 m/s, the same mapping `AvatarManager` uses), deliberately independent of `npc.baseSpeed` so his feet do not
-    skate. Idles play at `npc.baseSpeed`.
+  - **Speed.** 1.05 m/s with the `Walk` clip at `route.speed / VRClubAudioCrowd.walkClipSpeed(root, group)`,
+    deliberately independent of `npc.baseSpeed`. Walk clips travel 0.8-1.3 m/s depending on the character, so never
+    assume a fixed authored speed: `walkClipSpeed` measures the planted foot once per clip (`route.walkClipSpeed`,
+    1.4, is only the stub fallback). Remote guests, the mirror double and Paradiso walkers use the same helper.
+    Idles play at `npc.baseSpeed`.
   - **One group plays at a time.** `_playClip(npc, clip, speedRatio)` starts the new group (blending from the old
     pose), stops the old one and reassigns `npc.animations = [next]`, so `_setAnimating()` pauses and restarts the
     right clip across a tier change.
@@ -1902,7 +1904,7 @@ Third venue (`?venue=paradiso`): the main hall, the 1879 entrance wing with its 
   flashes. Its `HOUSE` factors keep club programs dark (including `scene.environmentIntensity` and the ambient bounce
   via `_roomBounceScale`); Architectural is the lit hall and replaces the strobing set-pieces.
 - Paradiso Classic is programmed as a five-act VJ set with its own `phrases` (cue `[look, bars, punchIn]`). Keep
-  one laser idea per look, strobes off in arrival, afterglow and breakdowns, bar accents elsewhere
+  a scene is either lasers or spots, never both; strobes off in arrival, afterglow and breakdowns, bar accents elsewhere
   (`test/paradiso.test.mjs`). Heads are only white when `colorLock: false` and no `spotSequence`.
 - `paradisoSpots.js`: 24 floor cans (`rigLayout().parSpots`), three thin-instanced draws, no lights. Fixture state
   is `parSpotsActive`, `parPattern`, `parRate`, `parBrightness` (`ClubMultiplayer.PAR_DEFAULTS`), shared and saved
@@ -2330,7 +2332,8 @@ invitation uses `copyRoomInvite()` (two-press confirmation within four seconds, 
 `ONLINE → SAFETY → COPY ROOM INVITE`). VR `COMFORT → ADVANCED GRAPHICS → REFRESH RATE`
 (`vrclub.vrRefreshRate`) requests Auto or any offered `session.supportedFrameRates` rate on
 every tier and reports the actual session rate. Stage-mounted multi-projector laser canopy fans
-(`laserCanopyActive`, `laserCanopyColorIndex`, `laserCanopyPattern`, persisted in `LightingPresets`
+(three towers in NOCTURNE and Paradiso, five in Gashouder; flare code must not assume a count;
+`laserCanopyActive`, `laserCanopyColorIndex`, `laserCanopyPattern`, persisted in `LightingPresets`
 with `preCanopySchema` migration and synced via `ClubMultiplayer.CANOPY_DEFAULTS`) are controllable
 from DOM Show & Lights, VR SHOW, and the VJ desk (`MIRROR BEAMS` lives on `BRIGHTNESS / SHEET`),
 and participate in both NOCTURNE and Aesthetic show cues. Live DJ events project the live creator's

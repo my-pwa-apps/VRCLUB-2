@@ -201,6 +201,28 @@ test('the liquid sky glides over the dance floor, above the heads and below the 
     }
 });
 
+test('lasers and spots never share a scene in any Paradiso show', () => {
+    const window = load('js/paradisoShow.js', 'js/showDirector.js');
+    const club = { venueId: 'paradiso', vjManualMode: false, photosensitiveSafeMode: false, vjDirector: { paletteMode: 'analogous' } };
+    const show = new window.ShowDirector(club);
+    const lasers = look => look.lasersActive || look.laserSheetActive || look.laserCanopyActive;
+    const spots = look => look.lightsActive || look.parSpotsActive !== false || look.mirrorBallActive;
+    for (const program of window.ShowDirector.programsForVenue('paradiso')) {
+        show.setProgram(program);
+        for (const [name, look] of Object.entries(show.looks)) {
+            if (lasers(look)) assert.ok(!spots(look), `${program}.${name} mixes lasers and spots`);
+            assert.ok([look.lasersActive, look.laserSheetActive, look.laserCanopyActive].filter(Boolean).length <= 1, `${program}.${name}`);
+        }
+        const deck = {};
+        const director = { club: deck, looks: show.looks, setPieces: show.setPieces, _barCounter: 0,
+            _applyLook: look => Object.assign(deck, look) };
+        show.setPieces.countdown.onStart?.(director);
+        show.setPieces.countdown.onBar(director, 3);
+        if (program !== 'architectural') assert.ok(deck.lasersActive, `${program} countdown brings in lasers on its last bar`);
+        if (lasers(deck)) assert.ok(!spots(deck), `${program} countdown mixes lasers and spots`);
+    }
+});
+
 test('floor spot chases never step faster than 2.5 times a second, and calm down under Safe Mode', () => {
     const { ParadisoSpots } = load('js/paradisoLayout.js', 'js/paradisoSpots.js');
     for (let bpm = 70; bpm <= 200; bpm += 5) {

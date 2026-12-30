@@ -341,7 +341,7 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
      * Six authored architectural patterns (0..5), clocked to the room's beat grid with
      * smooth exponential pose easing so pattern switches morph organically through haze:
      *   0 CATHEDRAL LATTICE  interlaced counter-sweeping diamond ceiling vault
-     *   1 SILK WAVE          travelling sinusoidal ribbon undulating across all 5 banks
+     *   1 SILK WAVE          travelling sinusoidal ribbon undulating across all banks
      *   2 LOTUS CROWN        8-bar radial blossom opening from gothic spires to a 150° crown
      *   3 VORTEX TUNNEL      counter-rotating twisted cylinder around the arena axis
      *   4 PRISM CASCADE      staggered bank-by-bank musical fan swell on the beat grid
@@ -569,8 +569,13 @@ class VRClubAnimationFixtures extends VRClubAnimationCore {
         this._updateLaserCanopyVeil(canopy, smokeNow, fogSetting, immersion, master, kick, gashouder);
 
         const flareSmokeBoost = 0.78 + 0.34 * smokeNow + 0.16 * immersion;
-        const priMean = (bankFlareLevels[0] + bankFlareLevels[2] + bankFlareLevels[4]) / 3;
-        const altMean = (bankFlareLevels[1] + bankFlareLevels[3]) / 2;
+        let priSum = 0, priCount = 0, altSum = 0, altCount = 0;
+        for (let bi = 0; bi < canopy.banks.length; bi++) {
+            if (canopy.banks[bi].isAlt) { altSum += bankFlareLevels[bi]; altCount++; }
+            else { priSum += bankFlareLevels[bi]; priCount++; }
+        }
+        const priMean = priCount ? priSum / priCount : 1;
+        const altMean = altCount ? altSum / altCount : 1;
         const flareCap = this.photosensitiveSafeMode ? 0.75 : 1.48;
         canopy.flareColor.scaleToRef(
             Math.min(flareCap, (0.62 + kick * 0.34) * flareSmokeBoost * master * priMean),

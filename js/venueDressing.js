@@ -1854,7 +1854,10 @@ const VenueDressing = {
         double.gait = gait;
         if (gait === 'seated') this._playMirrorDouble(double, lowSeat ? 'Seated_Low_Loop' : 'Seated_Loop', 1);
         else if (gait === 'run' && double.groups.Run) this._playMirrorDouble(double, 'Run', Math.min(1.5, speed / 4));
-        else if (gait !== 'idle' && double.groups.Walk) this._playMirrorDouble(double, 'Walk', Math.min(1.7, Math.max(0.6, speed / 1.4)));
+        else if (gait !== 'idle' && double.groups.Walk) {
+            const stride = window.VRClubAudioCrowd?.walkClipSpeed(double.root, double.groups.Walk) || 1.4;
+            this._playMirrorDouble(double, 'Walk', Math.min(1.9, Math.max(0.5, speed / stride)));
+        }
         else this._playMirrorDouble(double, 'Idle', 1);
         // In a headset the controllers move the double's arms, as they do for everyone else's view of this guest.
         for (const side of ['left', 'right']) {

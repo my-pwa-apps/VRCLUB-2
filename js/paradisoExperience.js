@@ -75,7 +75,8 @@
                 npc.collider?.position.set(sample.x, sample.level + 0.85, sample.z);
                 if (!npc.animPaused) {
                     const walking = sample.phase === 'walk';
-                    VRClubAudioCrowd._playClip(npc, walking ? 'Walk' : 'Idle', walking ? walker.route.speed / 1.4 : npc.baseSpeed);
+                    const stride = walking && VRClubAudioCrowd.walkClipSpeed(npc.root, npc.poses?.groups.get('Walk'));
+                    VRClubAudioCrowd._playClip(npc, walking ? 'Walk' : 'Idle', walking ? walker.route.speed / stride : npc.baseSpeed);
                 }
                 this._moveContactShadow(npc);
             }

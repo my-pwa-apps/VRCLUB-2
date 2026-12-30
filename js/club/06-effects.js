@@ -688,8 +688,8 @@ class VRClubEffects extends VRClubFixtures {
         }
         const deckY = 0.52;
         const totemZ = -19.65;
-        const xs = [-2.75, -1.9, 0, 1.9, 2.75];
-        const heights = [2.1, 2.24, 2.42, 2.24, 2.1];
+        const xs = [-2.75, 0, 2.75];
+        const heights = [2.1, 2.42, 2.1];
         return xs.map((x, i) => ({
             x,
             deckY,
@@ -1280,7 +1280,7 @@ class VRClubEffects extends VRClubFixtures {
         profileTex.wrapU = BABYLON.Texture.CLAMP_ADDRESSMODE;
         profileTex.wrapV = BABYLON.Texture.CLAMP_ADDRESSMODE;
 
-        // Shared 4-octave periodic fractal smoke field sampled by both the 55 beams (3D world-space) and the ruled fan veil
+        // Shared 4-octave periodic fractal smoke field sampled by both the beams (3D world-space) and the ruled fan veil
         const noiseSize = this.tierSettings?.laserSheetNoiseSize || 128;
         const veilNoiseTex = typeof this._createLaserSheetNoiseTexture === 'function'
             ? this._createLaserSheetNoiseTexture('laserCanopyVeilNoise', noiseSize, 3, 6, 73)
@@ -1295,7 +1295,7 @@ class VRClubEffects extends VRClubFixtures {
         const altBatch = this._createCanopyBeamBatch('laserCanopyAlt_beams', outerTotal, segs, profileTex, veilNoiseTex, false);
         altBatch.material.name = 'laserCanopyAltMat';
 
-        // Coherent white-hot inner core shared across all 55 beams
+        // Coherent white-hot inner core shared across all beams
         const coreBatch = this._createCanopyBeamBatch('laserCanopy_core', innerTotal + outerTotal, segs, profileTex, veilNoiseTex, true);
         coreBatch.material.name = 'laserCanopyCoreMat';
 

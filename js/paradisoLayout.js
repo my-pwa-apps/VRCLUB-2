@@ -325,8 +325,8 @@
                 directionX: x < 0 ? 0.18 : -0.18, directionZ: 0.98
             })),
             // Stage projectors on totems in front of the backdrop, visible from the floor and the galleries.
-            canopyMounts: [-3.6, -1.8, 0, 1.8, 3.6].map(x => {
-                const deckY = P.stage.rearHeight + 0.02, z = -10.4, totemH = 2.3 + (x === 0 ? 0.25 : Math.abs(x) < 2 ? 0.12 : 0);
+            canopyMounts: [-3.6, 0, 3.6].map(x => {
+                const deckY = P.stage.rearHeight + 0.02, z = -10.4, totemH = 2.3 + (x === 0 ? 0.25 : 0);
                 const y = deckY + totemH + 0.14;
                 return { x, deckY, z, totemH, housingY: y, apertureY: y, apertureZ: z + 0.21 };
             }),
