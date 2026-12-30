@@ -52,6 +52,8 @@
                 // a white call and response, and the violet vortex that keeps returning as the night's signature.
                 heartbeat: { intensity: 0.82, punch: 0.34, hue: 0.985, spotlightMode: 1, spotlightPattern: 1, spotSequence: 2, spotSequenceRate: 1, washColor: '#a3141c', windowGlow: 0.55, fogIntensity: 1.3, ...par(5, 1, [0.65, 0.95]) },
                 groove: { intensity: [0.78, 0.9], punch: 0.26, hue: 0.09, spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: [0.35, 0.55], spotSequence: 3, spotSequenceRate: 2, washLevel: 0.7, fogIntensity: 1.4, ...accent, ...par(0, 2, 0.85) },
+                // The gold groove again, under a liquid sky that sways above the heads.
+                sky: { intensity: [0.78, 0.88], punch: 0.24, hue: 0.47, spotlightMode: 1, spotlightPattern: 2, spotlightSpeed: 0.4, spotSequence: 3, spotSequenceRate: 2, laserSheetActive: true, laserSheetMotion: 'lateral', laserSpeed: 0.3, washColor: '#10808a', windowGlow: 0.65, fogIntensity: [1.5, 1.8], ...accent, ...par(0, 2, 0.75) },
                 duet: { intensity: 0.82, punch: 0.22, hue: 0.0, colorLock: false, spotlightMode: 1, spotlightPattern: 6, spotlightSpeed: 0.45, ...whiteHeads, washColor: '#c8141c', windowGlow: 0.55, fogIntensity: 1.3, ...par(2, 2, 0.75) },
                 vortex: { intensity: [0.8, 0.92], punch: 0.22, hue: 0.77, spotlightMode: 1, spotlightPattern: 7, spotlightSpeed: [0.25, 0.55], spotSequence: 1, spotSequenceRate: 1, lasersActive: true, laserSpeed: [0.2, 0.45], washColor: '#5b2fc0', windowGlow: 0.7, fogIntensity: [1.5, 1.9], ...par(4, 1, 0.9) },
 
@@ -70,11 +72,11 @@
                 storm: { intensity: 1, punch: 0.3, hue: 0.6, lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: false, mirrorBallSpeed: 0.7, strobesActive: true, strobeSync: 'beat', strobePattern: 'chase', washLevel: 0.25, windowGlow: 0.35, fogIntensity: 2, fogBurstMode: 'auto', parSpotsActive: false },
 
                 // V - Sunrise. The mirror ball alone over slow breathing light; the warm glow of act I returns.
-                rest: { intensity: 0.45, punch: 0.08, hue: 0.66, lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.16, windowGlow: 1.2, washColor: '#3b3fb0', washLevel: 0.6, fogIntensity: 1.4, ...par(7, 8, 0.4) }
+                rest: { intensity: 0.45, punch: 0.08, hue: 0.66, lightsActive: false, mirrorBallActive: true, mirrorBallRaysActive: true, mirrorBallSpeed: 0.16, laserSheetActive: true, laserSheetMotion: 'vertical', laserSpeed: 0.18, windowGlow: 1.2, washColor: '#3b3fb0', washLevel: 0.6, fogIntensity: 1.4, ...par(7, 8, 0.4) }
             },
             phrases: {
                 arrival: [['intro', 8], ['glow', 8], ['sparkle', 8], ['tide', 8]],
-                pulse: [['heartbeat', 8, true], ['groove', 16], ['vortex', 8], ['duet', 8], ['groove', 16], ['sparkle', 8]],
+                pulse: [['heartbeat', 8, true], ['groove', 16], ['vortex', 8], ['duet', 8], ['sky', 16], ['sparkle', 8]],
                 ascent: [['climb4', 8], ['climb2', 8], ['vortex', 8], ['liquid', 8], ['lift', 8, true]],
                 ignition: [['peak', 8], ['peakRows', 16], ['kaleido', 16], ['liquid', 8], ['storm', 4], ['peak', 8, true], ['vortex', 8]],
                 afterglow: [['liquid', 16], ['rest', 16], ['glow', 16]]

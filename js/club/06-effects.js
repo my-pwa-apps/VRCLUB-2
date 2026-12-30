@@ -1942,9 +1942,9 @@ class VRClubEffects extends VRClubFixtures {
         const restYaw = mountSide => gashouderSheet
             ? this.gashouderLighting.laserSheetPositions[mountSide === 'ceilingRight' ? 1 : 0].yaw
             : (mountSide === 'ceilingRight' ? -0.20 : 0.20);
-        this._laserSheetBasePitch = gashouderSheet ? 0.12 : 0.53;
+        this._laserSheetBasePitch = gashouderSheet ? 0.12 : this.paradisoRig?.laserSheetPitch ?? 0.53;
         this._laserSheetBaseYaw = restYaw(leadSide);
-        this._laserSheetPitchRange = gashouderSheet ? 0.10 : 0.06;
+        this._laserSheetPitchRange = gashouderSheet ? 0.10 : this.paradisoRig?.laserSheetPitchRange ?? 0.06;
         this._laserSheetYawRange = 0.12;
         this._laserSheetTrail = gashouderSheet ? 0.08 : 0.5;
 

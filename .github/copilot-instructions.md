@@ -1908,6 +1908,8 @@ Third venue (`?venue=paradiso`): the main hall, the 1879 entrance wing with its 
   is `parSpotsActive`, `parPattern`, `parRate`, `parBrightness` (`ClubMultiplayer.PAR_DEFAULTS`), shared and saved
   only in Paradiso; both preset validators (`lightingPresets.js`, `link/presetValidation.js`, bundled into the
   Worker) take all four or none. Paradiso has no LED wall (`hasLedWall()`): do not offer LED controls there.
+- The laser sheet's Paradiso pose comes from `rigLayout()` (`laserSheetPositions`, `laserSheetPitch`,
+  `laserSheetPitchRange`, `laserSheetGain`): keep it above head height over the floor (tested).
 - Scoped lights (`paradisoFill`, `paradisoStageLight`) must reach meshes before their first draw (the DJ is added in
   `_applyDJ`); adding a light to compiled materials costs a rejected frame.
 - Original artwork only (`paradisoArt.js`); never copy the real stained glass.

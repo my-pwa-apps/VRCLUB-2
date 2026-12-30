@@ -2130,7 +2130,8 @@ class VRClubAnimationCore extends VRClubEffects {
             const haze = Math.min(1, Math.max(0.25, (this.fogIntensity == null ? 1 : this.fogIntensity) / 1.5)) *
                 (0.2 + 0.8 * smokeNow);
             const plumeBoost = Number.isFinite(this._laserSheetSmokeBoost) ? this._laserSheetSmokeBoost : 1;
-            const level = Math.min(1, 0.75 * plumeBoost * (0.35 + 0.65 * haze)) * master;
+            const gain = this.paradisoRig?.laserSheetGain ?? 1;
+            const level = Math.min(1, 0.75 * plumeBoost * (0.35 + 0.65 * haze) * gain) * master;
             sheetMat.alpha = Math.min(1, level);
             if (this.laserSheetHaze && this.laserSheetHaze.material) {
                 const hazeMat = this.laserSheetHaze.material;
@@ -2143,13 +2144,14 @@ class VRClubAnimationCore extends VRClubEffects {
             }
             
             const sheetColor = this._laserColor();
+            const output = master * Math.sqrt(gain);
 
             if (!this._laserSheetEmissiveBuf) this._laserSheetEmissiveBuf = new BABYLON.Color3(0, 0, 0);
-            sheetColor.scaleToRef(master, this._laserSheetEmissiveBuf);
+            sheetColor.scaleToRef(output, this._laserSheetEmissiveBuf);
             sheetMat.emissiveColor = this._laserSheetEmissiveBuf;
             if (this.laserSheetHaze && this.laserSheetHaze.material) {
                 if (!this._laserSheetHazeEmissiveBuf) this._laserSheetHazeEmissiveBuf = new BABYLON.Color3(0, 0, 0);
-                sheetColor.scaleToRef(master, this._laserSheetHazeEmissiveBuf);
+                sheetColor.scaleToRef(output, this._laserSheetHazeEmissiveBuf);
                 this.laserSheetHaze.material.emissiveColor = this._laserSheetHazeEmissiveBuf;
             }
             if (this.laserAperture && this.laserAperture.material) {

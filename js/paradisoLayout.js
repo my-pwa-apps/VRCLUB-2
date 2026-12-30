@@ -313,7 +313,13 @@
                 { x: -t.sideX, z: 3.0, trussY: t.y - 0.25, type: 'multi' },
                 { x: t.sideX, z: 3.0, trussY: t.y - 0.25, type: 'multi' }
             ],
-            laserSheetPositions: [{ x: -3.8, y: t.y - 0.6, z: t.rearZ, yaw: 0.2 }, { x: 3.8, y: t.y - 0.6, z: t.rearZ, yaw: -0.2 }],
+            // Liquid sky: projectors on top of the outer stage totems, aimed nearly level so the sheet glides over
+            // the dance floor's heads (from the roof truss it passed far above everyone's view).
+            laserSheetPositions: [-3.6, 3.6].map(x => ({ x, y: P.stage.rearHeight + 2.67, z: -10.4, yaw: x < 0 ? 0.2 : -0.2 })),
+            laserSheetPitch: 0.07,
+            laserSheetPitchRange: 0.045,
+            // The hall is darker and graded harder than NOCTURNE, so the sheet needs more output to read.
+            laserSheetGain: 2.2,
             fogMachinePositions: [-4.6, 4.6].map(x => ({
                 region: 'stage', x, y: P.stage.height + 0.25, z: P.stage.frontZ - 0.3, rotY: 0,
                 directionX: x < 0 ? 0.18 : -0.18, directionZ: 0.98

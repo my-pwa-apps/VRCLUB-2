@@ -184,6 +184,23 @@ test('the default show runs as a VJ set: strobes at the peaks only, dark solos a
     assert.deepEqual(rates, [4, 2, 1]);
 });
 
+test('the liquid sky glides over the dance floor, above the heads and below the first gallery', () => {
+    const rig = L.rigLayout();
+    for (const mount of rig.laserSheetPositions) {
+        for (const pitch of [rig.laserSheetPitch - rig.laserSheetPitchRange, rig.laserSheetPitch + rig.laserSheetPitchRange]) {
+            for (let z = -5; z <= 6; z += 1) {
+                const y = mount.y - (z - mount.z) * Math.tan(pitch);
+                assert.ok(y > L.floorHeight(mount.x, z) + 1.75 && y < P.balconies[0].y, `z ${z} at pitch ${pitch}: ${y}`);
+            }
+        }
+    }
+    const window = load('js/paradisoShow.js', 'js/showDirector.js');
+    const show = new window.ShowDirector({ venueId: 'paradiso', vjManualMode: false, photosensitiveSafeMode: false, vjDirector: {} });
+    for (const [name, movement] of Object.entries(show.movements)) {
+        assert.ok(Array.from(movement.cues).some(cue => show.looks[cue.look].laserSheetActive), `${name} has a sheet moment`);
+    }
+});
+
 test('floor spot chases never step faster than 2.5 times a second, and calm down under Safe Mode', () => {
     const { ParadisoSpots } = load('js/paradisoLayout.js', 'js/paradisoSpots.js');
     for (let bpm = 70; bpm <= 200; bpm += 5) {
