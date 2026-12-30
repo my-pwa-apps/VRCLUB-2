@@ -49,7 +49,9 @@
 
     const ParadisoFloorSpots = {
         createParadisoParSpots() {
-            const cans = window.ParadisoLayout.rigLayout().parSpots;
+            const rig = window.ParadisoLayout.rigLayout();
+            const floorCount = rig.parSpots.length;
+            const cans = rig.parSpots.concat(rig.stagePars);
             const scene = this.scene, n = cans.length;
             const material = (name) => {
                 const mat = new BABYLON.StandardMaterial(name, scene);
@@ -113,7 +115,12 @@
                 spots.colors.push(colors);
             }
             spots.levels = new Float32Array(n);
-            spots.floorY = cans.map(can => window.ParadisoLayout.floorHeight(can.tx, can.tz));
+            // The lit floor cans of this frame, for the light on people and the smoke.
+            spots.lit = {
+                count: 0, origin: new Float32Array(4 * floorCount), direction: new Float32Array(4 * floorCount),
+                color: new Float32Array(4 * floorCount), tint: new Array(floorCount), level: new Float32Array(floorCount)
+            };
+            spots.floorY = cans.map(can => (can.stage ? can.ty : window.ParadisoLayout.floorHeight(can.tx, can.tz)));
             spots.scratch = {
                 down: new BABYLON.Vector3(0, -1, 0), back: new BABYLON.Vector3(0, 0, -1), dir: new BABYLON.Vector3(),
                 position: new BABYLON.Vector3(), scale: new BABYLON.Vector3(), rotation: new BABYLON.Quaternion(),
@@ -133,6 +140,8 @@
             const pattern = Number.isInteger(this.parPattern) ? this.parPattern : 0;
             const step = Math.floor(Math.max(0, beat) / interval(this.parRate, bpm, safe));
             const active = this.parSpotsActive !== false;
+            // The stage pars are spots too: dark in laser scenes and whenever the spot rig is off.
+            const stageOn = !this.lasersActive && !this.laserCanopyActive && (!!this.lightsActive || active);
             const trim = Number.isFinite(this.parBrightness) ? Math.min(safe ? 1 : 2, Math.max(0, this.parBrightness)) : 1;
             const master = Math.max(0, Math.min(1, Number.isFinite(this.masterIntensity) ? this.masterIntensity : 1));
             const blackout = this.vjDirector?.blackoutUntil > performance.now() || this.showDirector?._blackoutBeats > 0;
@@ -143,11 +152,13 @@
             const release = 1 - Math.exp(-dt / (safe ? 0.7 : 0.2));
             const spotColor = this.currentSpotColor || parColor;
             const s = spots.scratch;
+            const litCans = spots.lit;
+            litCans.count = 0;
             const [beamM, poolM, lensM] = spots.matrices, [beamC, poolC, lensC] = spots.colors;
 
             for (let i = 0; i < spots.cans.length; i++) {
                 const can = spots.cans[i];
-                const target = active ? level(pattern, can, step, beat) : 0;
+                const target = can.stage ? (stageOn ? 1 : 0) : active ? level(pattern, can, step, beat) : 0;
                 const current = spots.levels[i];
                 const eased = current + (target - current) * (target > current ? attack : release);
                 spots.levels[i] = eased;
@@ -155,9 +166,9 @@
                 // Two colours split by row, so a moving chase never flips colour over the whole floor.
                 const color = can.row % 2 ? spotColor : parColor;
 
-                // Slow eight-beat sway of the aim point, offset per can.
-                const tx = can.tx + 0.45 * Math.sin(beat * Math.PI / 4 + can.col * 1.1);
-                const tz = can.tz + 0.35 * Math.cos(beat * Math.PI / 4 + can.row * 1.3);
+                // Slow eight-beat sway of the aim point, offset per can; the stage pars stay still.
+                const tx = can.stage ? can.tx : can.tx + 0.45 * Math.sin(beat * Math.PI / 4 + can.col * 1.1);
+                const tz = can.stage ? can.tz : can.tz + 0.35 * Math.cos(beat * Math.PI / 4 + can.row * 1.3);
                 const floorY = spots.floorY[i] + 0.012;
                 s.dir.set(tx - can.x, floorY - can.y, tz - can.z);
                 const length = s.dir.length();
@@ -170,7 +181,7 @@
                 BABYLON.Matrix.ComposeToRef(s.scale, s.rotation, s.position, s.matrix);
                 s.matrix.copyToArray(beamM, i * 16);
 
-                s.scale.setAll(lit < 0.03 ? 0 : 1);
+                s.scale.setAll(lit < 0.03 || can.stage ? 0 : 1);
                 s.position.set(tx, floorY, tz);
                 BABYLON.Matrix.ComposeToRef(s.scale, s.identity, s.position, s.matrix);
                 s.matrix.copyToArray(poolM, i * 16);
@@ -181,11 +192,22 @@
                 BABYLON.Matrix.ComposeToRef(s.scale, s.rotation, s.position, s.matrix);
                 s.matrix.copyToArray(lensM, i * 16);
 
+                if (lit >= 0.03 && !can.stage) {
+                    const k = litCans.count++, q = k * 4;
+                    litCans.origin[q] = can.x; litCans.origin[q + 1] = can.y; litCans.origin[q + 2] = can.z;
+                    litCans.direction[q] = s.dir.x; litCans.direction[q + 1] = s.dir.y; litCans.direction[q + 2] = s.dir.z;
+                    litCans.direction[q + 3] = length;
+                    litCans.color[q] = color.r * lit * 2.4; litCans.color[q + 1] = color.g * lit * 2.4;
+                    litCans.color[q + 2] = color.b * lit * 2.4;
+                    litCans.tint[k] = color;
+                    litCans.level[k] = lit;
+                }
                 const o = i * 4;
                 beamC[o] = poolC[o] = color.r; beamC[o + 1] = poolC[o + 1] = color.g; beamC[o + 2] = poolC[o + 2] = color.b;
-                beamC[o + 3] = Math.min(1, lit * beamAlpha);
+                beamC[o + 3] = Math.min(1, lit * beamAlpha * (can.stage ? 0.4 : 1));
                 poolC[o + 3] = Math.min(1, lit * 0.7);
-                const glow = output > 0 ? Math.min(1, 0.12 * hallLevel + lit) : 0;
+                const glow = can.stage ? (lit >= 0.03 ? Math.min(1, 0.25 + lit) : 0)
+                    : output > 0 ? Math.min(1, 0.12 * hallLevel + lit) : 0;
                 lensC[o] = color.r; lensC[o + 1] = color.g; lensC[o + 2] = color.b; lensC[o + 3] = glow;
             }
             for (const mesh of spots.meshes) {

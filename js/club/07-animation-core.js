@@ -1067,6 +1067,25 @@ class VRClubAnimationCore extends VRClubEffects {
                 }
             }
         }
+        // Paradiso's floor spots light the haze they pass through, like the moving heads.
+        const floorSpots = this._paradisoParSpots?.lit;
+        if (floorSpots && dim > 0.02) {
+            for (let k = 0; k < floorSpots.count; k++) {
+                const q = k * 4;
+                const b = beams[n] || (beams[n] = {});
+                b.spot = null;
+                b.laserBeam = null;
+                b.canopyBeam = false;
+                b.color = floorSpots.tint[k];
+                b.ox = floorSpots.origin[q]; b.oy = floorSpots.origin[q + 1]; b.oz = floorSpots.origin[q + 2];
+                b.dx = floorSpots.direction[q]; b.dy = floorSpots.direction[q + 1]; b.dz = floorSpots.direction[q + 2];
+                b.len = floorSpots.direction[q + 3];
+                b.tan = 0.07;
+                b.gain = 0.7 * floorSpots.level[k];
+                b.acc = 0;
+                n++;
+            }
+        }
         this._airHazeSampled = 0;
         this._airPlumeSampled = 0;
         for (let i = 0; i < n; i++) {

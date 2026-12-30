@@ -328,7 +328,9 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
                             save.r = fog.r; save.g = fog.g; save.b = fog.b;
                             this._preStrobeFogSaved = true;
                             const smokeNow = Number.isFinite(this._smokeLevel) ? this._smokeLevel : (this.smokeActive === false ? 0 : 1);
-                            const fogFlash = (0.04 + 0.14 * smokeNow) * master * Math.min(1, maxIntensity / 90);
+                            // Paradiso's haze stays dark around the truss-lit surfaces.
+                            const fogFlash = (0.04 + 0.14 * smokeNow) * master * Math.min(1, maxIntensity / 90) *
+                                (this.venueId === 'paradiso' ? 0.3 : 1);
                             fog.r = Math.min(0.35, fog.r + fogFlash * 0.94);
                             fog.g = Math.min(0.35, fog.g + fogFlash * 0.97);
                             fog.b = Math.min(0.38, fog.b + fogFlash * 1.00);
@@ -376,8 +378,13 @@ class VRClubAnimationFinish extends VRClubAnimationFixtures {
 
     }
 
-    /** Room impulse for a strobe burst, from vrSettings (desktop values when the config is absent). */
+    /**
+     * Room impulse for a strobe burst, from vrSettings (desktop values when the config is absent). Paradiso's strobes
+     * light surfaces from the truss instead (paradisoAir.js), so there the room barely lifts.
+     */
     static strobeImpulse(club) {
+        if (club.venueId === 'paradiso') return club.isInVRMode
+            ? { ambient: 0.3, retinal: 0.05, exposure: 0.8 } : { ambient: 0.3, retinal: 0.07, exposure: 0.75 };
         const settings = club.vrSettings && (club.isInVRMode ? club.vrSettings.vr : club.vrSettings.desktop);
         return (settings && settings.strobeImpulse) || { ambient: 3.2, retinal: 0.18, exposure: 2.1 };
     }

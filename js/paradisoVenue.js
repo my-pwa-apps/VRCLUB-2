@@ -280,6 +280,7 @@
             this.createMirrorBall();
             this.createDJMonitors();
             this.createParadisoParSpots?.();
+            this.createParadisoAir?.();
             this._createParadisoFillLight();
             this._createParadisoStageLight();
             this.createGuestExperience?.();
@@ -1077,37 +1078,17 @@
             truss(V3(-6.2, t.y - 0.4, P.pa.z), V3(6.2, t.y - 0.4, P.pa.z));
             merge(parts, 'paradisoTruss', this.materialFactory.getPreset('truss'));
 
-            const cans = [], lenses = [];
-            const can = (x, yy, z, yaw) => {
-                const body = BABYLON.MeshBuilder.CreateCylinder('pPar', { diameterTop: 0.26, diameterBottom: 0.2, height: 0.3, tessellation: 10 }, this.scene);
-                body.position.set(x, yy, z);
-                body.rotation.x = Math.PI / 2 + 0.55;
-                body.rotation.y = yaw;
-                cans.push(body);
-                const lens = BABYLON.MeshBuilder.CreateDisc('pParLens', { radius: 0.11, tessellation: 10, sideOrientation: BABYLON.Mesh.DOUBLESIDE }, this.scene);
-                lens.position.set(x + Math.sin(yaw) * 0.13, yy - 0.08, z + Math.cos(yaw) * 0.13);
-                lens.rotation.x = 0.55;
-                lens.rotation.y = yaw;
-                lenses.push(lens);
-            };
-            for (let x = -4.8; x <= 4.81; x += 1.2) {
-                can(x, t.y - 0.75, P.pa.z, 0);
-                can(x, y - 0.05, firstZ, 0);
-            }
-            // The floor spots' bodies, each pointing at its pool; their beams and lenses are js/paradisoSpots.js.
-            for (const spot of window.ParadisoLayout.rigLayout().parSpots) {
+            const cans = [];
+            // Bodies only, each pointing at its target; the beams, lenses and pools are js/paradisoSpots.js.
+            const rig = window.ParadisoLayout.rigLayout();
+            for (const spot of rig.parSpots.concat(rig.stagePars)) {
                 const body = BABYLON.MeshBuilder.CreateCylinder('pPar', { diameterTop: 0.26, diameterBottom: 0.2, height: 0.3, tessellation: 10 }, this.scene);
                 body.position.set(spot.x, spot.y, spot.z);
-                const dir = V3(spot.tx - spot.x, -spot.y, spot.tz - spot.z).normalize();
+                const dir = V3(spot.tx - spot.x, (spot.ty ?? 0) - spot.y, spot.tz - spot.z).normalize();
                 body.rotationQuaternion = BABYLON.Quaternion.FromUnitVectorsToRef(BABYLON.Axis.Y, dir, new BABYLON.Quaternion());
                 cans.push(body);
             }
             merge(cans, 'paradisoPars', mats.gear);
-            const lensMaterial = this.materialFactory.createStandardMaterial('paradisoParLensMat', {
-                mutable: true, emissiveColor: [0.8, 0.5, 0.25], disableLighting: true
-            });
-            merge(lenses, 'paradisoParLenses', lensMaterial);
-            this._paradisoState.parLens = lensMaterial;
         },
 
         _createParadisoBar() {

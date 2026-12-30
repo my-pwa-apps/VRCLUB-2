@@ -1298,6 +1298,7 @@ class VRClubEffects extends VRClubFixtures {
         // Coherent white-hot inner core shared across all beams
         const coreBatch = this._createCanopyBeamBatch('laserCanopy_core', innerTotal + outerTotal, segs, profileTex, veilNoiseTex, true);
         coreBatch.material.name = 'laserCanopyCoreMat';
+        for (const part of [batch, altBatch, coreBatch]) this.attachParadisoHaze?.(part.material);
 
         const veil = veilNoiseTex ? this._createCanopyVeilMesh('laserCanopy_veil', priBankCount, beamsPerBank, 7, veilNoiseTex) : null;
         const altVeil = veilNoiseTex && altBankCount > 0

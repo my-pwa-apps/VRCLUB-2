@@ -231,6 +231,37 @@ test('lasers and spots never share a scene in any Paradiso show', () => {
     }
 });
 
+test('the stage pars above the DJ throw beams in spot scenes and go dark in laser scenes and blackouts', () => {
+    const sandbox = { console, performance, Math, Float32Array, Uint8Array, Array, Object, Number, Map, Set, JSON, Date,
+        setTimeout, clearTimeout, addEventListener() {}, removeEventListener() {}, navigator: { userAgent: 'node' },
+        document: { createElement: () => ({ getContext: () => null, style: {} }), addEventListener() {}, removeEventListener() {} } };
+    sandbox.window = sandbox; sandbox.self = sandbox; sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    for (const path of ['js/vendor/babylon.js', 'js/paradisoLayout.js', 'js/paradisoSpots.js']) vm.runInContext(read(path), sandbox);
+    sandbox.BABYLON.Logger.LogLevels = 0;
+    const scene = new sandbox.BABYLON.Scene(new sandbox.BABYLON.NullEngine());
+    const club = Object.assign({ scene, vjBPM: 120, lightsActive: true, parSpotsActive: true, masterIntensity: 1,
+        smokeActive: true, currentSpotColor: new sandbox.BABYLON.Color3(1, 0, 0) }, sandbox.ParadisoFloorSpots);
+    club.createParadisoParSpots();
+    const spots = club._paradisoParSpots, stage = spots.cans.map((can, i) => [can, i]).filter(([can]) => can.stage);
+    assert.equal(stage.length, 18);
+    const colour = new sandbox.BABYLON.Color3(1, 0.7, 0.4);
+    const run = () => { for (let k = 0; k < 90; k++) club.updateParadisoParSpots(1 / 30, colour, 0.8); };
+    const beams = () => stage.map(([, i]) => spots.colors[0][i * 4 + 3]);
+    const lenses = () => stage.map(([, i]) => spots.colors[2][i * 4 + 3]);
+    run();
+    assert.ok(beams().every(a => a > 0.05) && lenses().every(a => a > 0.5), 'lit with a beam');
+    for (const off of [{ lasersActive: true, lightsActive: false, parSpotsActive: false },
+        { showDirector: { _blackoutBeats: 2 } }]) {
+        const keep = { ...club };
+        Object.assign(club, off);
+        run();
+        assert.ok(beams().every(a => a < 0.01) && lenses().every(a => a === 0), JSON.stringify(off));
+        Object.assign(club, { lasersActive: false, lightsActive: keep.lightsActive, parSpotsActive: keep.parSpotsActive, showDirector: null });
+    }
+    scene.getEngine().dispose();
+});
+
 test('floor spot chases never step faster than 2.5 times a second, and calm down under Safe Mode', () => {
     const { ParadisoSpots } = load('js/paradisoLayout.js', 'js/paradisoSpots.js');
     for (let bpm = 70; bpm <= 200; bpm += 5) {

@@ -298,10 +298,16 @@
                 ring: Math.min(2, Math.round(Math.max(Math.abs(col - 2.5) - 0.5, Math.abs(row - 1.5) - 0.5)))
             };
         }));
+        // Stage wash: pars on the front bar over the stage lip and on the first cross truss, crossing onto the stage.
+        const stagePars = Array.from({ length: 9 }, (_, i) => -4.8 + i * 1.2).flatMap(x => [
+            { x, y: t.y - 0.75, z: P.pa.z, tx: x * 0.75, ty: P.stage.height, tz: P.dj.tableZ - 0.6, row: 0, stage: true },
+            { x, y: t.y + 0.2, z: t.crossZ[0], tx: x * 0.75, ty: P.stage.height, tz: P.stage.frontZ - 0.4, row: 1, stage: true }
+        ]);
         return {
             mountY: t.y,
             fixturePositions: heads,
             parSpots,
+            stagePars,
             strobePositions: [
                 { x: -4.2, y: t.y, z: 3.6, aimZ: 1 }, { x: 4.2, y: t.y, z: 3.6, aimZ: 1 },
                 { x: -4.2, y: t.y, z: -5.4, aimZ: -3 }, { x: 4.2, y: t.y, z: -5.4, aimZ: -3 }

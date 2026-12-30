@@ -75,6 +75,12 @@ use the same floor spots and peak accents in their own colours; Architectural ke
 The laser canopy stands on three stage totems. There is no laser sheet and there are no sheet controls:
 the hall is too small for one.
 
+Light in the air (`js/paradisoAir.js`, no scene lights): a drifting noise field streaks every beam
+(floor, moving head, laser, canopy); floor spots also light the haze particles and the people in their
+cones; strobes light people and the architecture from the fixtures that fire, so surfaces facing the
+truss flash and the undersides stay dark, with only a small ambient lift. The 18 stage pars over the DJ
+belong to the spot rig: they throw beams onto the stage and are dark in laser scenes and blackouts.
+
 Paradiso has no LED wall, so its Effects panel, VR Effects page and VJ desk offer **Floor spots**,
 **Floor chase** (checkerboard, wave to stage, left/right, diagonal, orbit, converge, sparkle, breathe),
 **Chase step** (1, 2, 4 or 8 beats) and **Floor spot brightness** instead. The settings are shared with

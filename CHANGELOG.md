@@ -22,6 +22,8 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
   Twenty-four beat-chased floor spots light the dance floor, and Paradiso Classic is programmed as a five-act set (arrival, pulse, climb, drop,
   afterglow) with strobe accents at the peaks. Lasers and spots never share a scene. Paradiso offers floor-spot controls instead of the LED wall
   and has no laser sheet (the hall is too small).
+  Floor spots light the haze and the people under them, drifting haze streaks every beam, and strobes hit from the truss instead of
+  whiting out the hall. The stage pars above the DJ throw beams and go dark with the rest of the spot rig.
   Not tested on a physical headset.
 
 ### Changed

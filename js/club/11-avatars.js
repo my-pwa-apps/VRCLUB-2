@@ -139,6 +139,8 @@ class VRClubAvatars extends window.VRClubAudio {
                 };
             }
         }();
+        // Paradiso's floor spots and strobes also light people (paradisoAir.js).
+        this.attachParadisoSurface?.(material, true);
     }
 
     /**

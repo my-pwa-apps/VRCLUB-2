@@ -299,7 +299,6 @@
                 const b = current.bulbLevel * (1 + pulse * 0.1);
                 this._paradisoBulbMat.emissiveColor.set(b, 0.72 * b, 0.38 * b);
             }
-            if (state.parLens) state.parLens.emissiveColor.copyFrom(current.par).scaleInPlace(Math.min(1, current.washLevel / house.wash));
             state.fill.intensity = current.fillLevel;
             state.fill.diffuse.copyFrom(current.fill);
             if (state.stageLight) {
