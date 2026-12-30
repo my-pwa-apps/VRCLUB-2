@@ -272,6 +272,7 @@ js/venues.js               Selectable venue registry and per-venue relay room na
 js/paradisoLayout.js       Paradiso dimensions, walking surfaces, viewpoints, people placement and optics (pure data and maths)
 js/paradisoArt.js          Original, runtime-painted stained glass, friezes, openwork and wall art for Paradiso
 js/paradisoShow.js         Paradiso's five lighting identities and the eased architectural light of the hall
+js/paradisoSpots.js        Paradiso's floor spots: beat-chased par cans with beams, floor pools and lenses
 js/paradisoVenue.js        The Paradiso main hall: shell, vault, columns, two balconies, apse windows, stage, bar, FOH and lights
 js/paradisoBuilding.js     Paradiso's entrance wing and gallery stairs (1879 plans), front doors and the Weteringschans street
 js/paradisoExperience.js   Paradiso detail levels, wandering spectators, crowd LOD, room ambience and the desktop spectator camera

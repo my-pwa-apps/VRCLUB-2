@@ -29,7 +29,9 @@ class LightingPresets {
             && Object.keys(object).length === keys.length && keys.every(key => Object.hasOwn(object, key));
         if (!exact(data, ['version', 'slots']) || data.version !== 1 || !Array.isArray(data.slots)
             || data.slots.length !== LightingPresets.COUNT) throw new Error('This is not a supported NOCTURNE lighting preset file');
-        const schema = ClubMultiplayer.MANUAL_FIXTURES;
+        const parKeys = Object.keys(ClubMultiplayer.PAR_DEFAULTS);
+        const schema = { ...ClubMultiplayer.MANUAL_FIXTURES };
+        for (const key of parKeys) delete schema[key];
         const preCanopySchema = { ...schema };
         for (const key of Object.keys(ClubMultiplayer.CANOPY_DEFAULTS)) delete preCanopySchema[key];
         const preRoofSchema = { ...preCanopySchema };
@@ -53,6 +55,15 @@ class LightingPresets {
                 }
                 for (const key of retiredKeys) delete fx[key];
                 if (!Object.hasOwn(fx, 'spotPrismActive')) fx.spotPrismActive = false;
+            }
+            // Paradiso's floor spots are saved all together or not at all.
+            let par = null;
+            if (preset.fx && typeof preset.fx === 'object' && parKeys.some(key => Object.hasOwn(preset.fx, key))) {
+                par = Object.fromEntries(parKeys.map(key => [key, preset.fx[key]]));
+                if (typeof par.parSpotsActive !== 'boolean' || !Number.isInteger(par.parPattern) || par.parPattern < 0
+                    || par.parPattern > 7 || ![1, 2, 4, 8].includes(par.parRate) || !Number.isFinite(par.parBrightness)
+                    || par.parBrightness < 0 || par.parBrightness > 2) throw new Error('Invalid floor spot settings');
+                for (const key of parKeys) delete preset.fx[key];
             }
             const previous = exact(preset.fx, Object.keys(previousSchema));
             const preBrightness = exact(preset.fx, Object.keys(preBrightnessSchema));
@@ -85,6 +96,7 @@ class LightingPresets {
                 preset.fx.ledWallBrightness = 1;
                 preset.fx.mirrorBallBrightness = 1;
             }
+            if (par) Object.assign(preset.fx, par);
         }
         return data;
     }

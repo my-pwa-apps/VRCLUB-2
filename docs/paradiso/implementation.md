@@ -16,6 +16,7 @@ screen or with `?venue=paradiso`. Dimensions and sources:
 | `js/paradisoVenue.js` | Hall geometry, materials, collision, lights, bar, FOH, DJ set-up (mixin) |
 | `js/paradisoBuilding.js` | Entrance wing with the gallery stairs, front doors, steps and the Weteringschans (mixin) |
 | `js/paradisoShow.js` | Five Show Director programs and the eased architectural light |
+| `js/paradisoSpots.js` | Floor spots: 24 beat-chased par cans with beams, floor pools and lenses (three instanced draws, no extra lights) |
 | `js/paradisoExperience.js` | Detail governor, wandering spectators, guest LOD, room ambience, spectator camera (mixin) |
 
 All dimensions come from `PARADISO_VENUE`; change an estimate there and the geometry, walking
@@ -49,6 +50,32 @@ surfaces, spawns, optics and tests follow.
   follows the Ambience slider).
 - Multiplayer: Paradiso clients join `<room>~paradiso` on the relay, so its coordinates never mix
   with another venue's. Invite links carry `venue=paradiso`. The deployed Worker needs no change.
+
+## The default show (Paradiso Classic)
+
+Programmed as a night in five acts, in 8 and 16 bar phrases. The shared director picks the act from the
+music's energy, and only at the end of a phrase.
+
+| Act | Cues | Idea |
+|---|---|---|
+| Arrival | candlelight, first light, mirror stars, teal tide | the room appears; moving heads mostly dark |
+| Pulse | red heartbeat, gold groove, violet vortex, white call and response | establishes the groove; a strobe on each bar in the groove |
+| Climb | floor spots every 4 beats, then 2, then 1; a held breath under a liquid laser sheet | tension; then the shared four-bar countdown with its strobe ladder and blackout |
+| Drop | white crossed beams and red lasers, rows racing to the stage, prism kaleidoscope, a four-bar strobe storm, the drop again | the biggest looks, kept for the peak |
+| Afterglow | liquid blue, mirror ball, warm sunrise | comedown, strobe-free |
+
+House rules (unit-tested): one laser idea at a time; strobes only in the pulse, climb and drop, bar
+accents everywhere except the storm and the release; breakdowns are strobe-free; the floor spots never
+step faster than 2.5 times a second (every 4 beats or slower under Safe Mode). The other club programs
+use the same floor spots and peak accents in their own colours; Architectural keeps them off.
+
+## Floor spots and controls
+
+Paradiso has no LED wall, so its Effects panel, VR Effects page and VJ desk offer **Floor spots**,
+**Floor chase** (checkerboard, wave to stage, left/right, diagonal, orbit, converge, sparkle, breathe),
+**Chase step** (1, 2, 4 or 8 beats) and **Floor spot brightness** instead. The settings are shared with
+the room and saved in lighting presets made in Paradiso. Importing those presets to a phone account
+needs a Worker built with the updated `link/presetValidation.js`.
 
 ## Fixed in passing
 

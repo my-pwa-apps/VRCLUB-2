@@ -243,6 +243,8 @@ class VRClubCrowd extends window.VRClubAvatars {
             if (slot.walker) {
                 // A fixed seed and offset per slot keep every client's round identical.
                 npc.walker = { route: slot.walker, y: slot.y, seed: 7919 + index * 101, offset: index * 37 };
+                // A walker must never shove a player (in VR that moves their view), so it has no solid body.
+                if (npc.collider) npc.collider.checkCollisions = false;
             }
             if (slot.mingles) this._startMingling(npc, slot);
             if (slot.barPatron) this._startBarPatron(npc);

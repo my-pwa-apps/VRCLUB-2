@@ -74,7 +74,7 @@ class ShowDirector {
     static META_KEYS = new Set(['intensity', 'palette', 'punch', 'colorLock', 'hue', 'ledHarmony', 'ledLevel',
         'roofLevel', 'roofMode', 'smokeRegion', 'suspendedMotion', 'hueCycle', 'canopyMode', 'canopyHarmony',
         // Paradiso hall light, read by js/paradisoShow.js.
-        'windowGlow', 'washColor', 'washLevel', 'fillColor', 'fillLevel', 'bulbLevel', 'parColor']);
+        'windowGlow', 'washColor', 'washLevel', 'fillColor', 'fillLevel', 'bulbLevel', 'parColor', 'parLevel']);
     static GASHOUDER_PROGRAMS = Object.freeze(['gashouder']);
     static NOCTURNE_PROGRAMS = Object.freeze(['nocturne', 'aesthetic']);
     static PARADISO_PROGRAMS = Object.freeze(['paradisoClassic', 'amsterdamTechno', 'houseDisco', 'trance', 'architectural']);

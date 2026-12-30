@@ -19,6 +19,8 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
   onto the Weteringschans. Spectators and walkers from the character cast are spread over the floor, galleries and entrance. Five lighting identities,
   VR and desktop viewpoints, a desktop spectator camera, its own room acoustics, per-tier crowd and separate multiplayer rooms. See `docs/paradiso/`.
   Club programs keep the hall dark (Architectural lights it); steps at both ends lead onto the stage, and the lighting truss spans the dance floor.
+  Twenty-four beat-chased floor spots light the dance floor, and Paradiso Classic is programmed as a five-act set (arrival, pulse, climb, drop,
+  afterglow) with strobe accents at the peaks. Paradiso offers floor-spot controls instead of the LED wall.
   Not tested on a physical headset.
 
 ### Fixed

@@ -188,13 +188,13 @@ const UI_TIMING = Object.freeze({
 const TOGGLE_CONTROLS = Object.freeze(new Set([
     'lightsActive', 'lasersActive', 'ledWallActive', 'ledMonochrome',
     'strobesActive', 'mirrorBallActive', 'mirrorBallRaysActive', 'laserSheetActive',
-    'laserCanopyActive', 'smokeActive', 'spotStrobeActive', 'spotPrismActive'
+    'laserCanopyActive', 'smokeActive', 'spotStrobeActive', 'spotPrismActive', 'parSpotsActive'
 ]));
 
 /** The panel's step/cycle buttons that change a light: pressing one takes the lights by hand (see takeLightControl). */
 const HAND_CONTROLS = Object.freeze(new Set([
     'changeColor', 'changeLaserColor', 'changeCanopyColor', 'cycleCanopyPattern', 'matchAllColors', 'changeMirrorBallColor',
-    'cycleSpotMode', 'cyclePattern', 'cycleStrobePattern'
+    'cycleSpotMode', 'cyclePattern', 'cycleStrobePattern', 'cycleParPattern', 'cycleParRate'
 ]));
 
 // One list of names for every surface (this panel, the VR menu and the desk at the DJ table).
@@ -774,6 +774,11 @@ function initVJMenu() {
     
     // Handle VJ control buttons
     const vjButtons = document.querySelectorAll('.vj-button[data-control]');
+    // Controls for fixtures a venue does not have (no LED wall in Paradiso) are not offered there.
+    for (const element of vjMenu.querySelectorAll('[data-venue-only], [data-venue-hide]')) {
+        const { venueOnly, venueHide } = element.dataset;
+        element.hidden = venueOnly ? venueOnly !== vrClubInstance.venueId : venueHide === vrClubInstance.venueId;
+    }
     const showProgramButton = vjMenu.querySelector('[data-control="cycleShowProgram"]');
     const showProgramAvailable = ShowDirector.programsForVenue(vrClubInstance.venueId).length >= 2;
     if (showProgramButton) showProgramButton.hidden = !showProgramAvailable;
@@ -1039,7 +1044,7 @@ function initVJMenu() {
                     updateShowReadout();
                 }
 
-            } else if (['cycleShowProgram', 'cycleSheetSpeed'].includes(control) ||
+            } else if (['cycleShowProgram', 'cycleSheetSpeed', 'cycleParPattern', 'cycleParRate'].includes(control) ||
                 Object.hasOwn(VRClubUI.FIXTURE_BRIGHTNESS_CONTROLS, control)) {
                 vrClubInstance.toggleLightControl(control);
                 updateButtonStates();
@@ -1372,8 +1377,12 @@ function initVJMenu() {
                 button.textContent = `${VRClubUI.SPOT_RIG_CONTROLS[control]}: ${vrClubInstance.spotRigControlValue(control)}`;
                 return;
             }
+            if (control === 'cycleParPattern' || control === 'cycleParRate') {
+                const label = control === 'cycleParPattern' ? 'FLOOR CHASE' : 'CHASE STEP';
+                button.textContent = `${label}: ${vrClubInstance.parControlValue(control)}`;
+                return;
+            }
             if (control === 'changeCanopyColor') {
-                button.textContent = `CANOPY COLOUR: ${vrClubInstance.laserCanopyColorValue()}`;
                 return;
             }
             if (control === 'cycleCanopyPattern') {

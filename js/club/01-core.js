@@ -704,6 +704,11 @@ class VRClubCore {
         this.spotStrobeActive = true; // Simple strobe toggle (true = strobe on)
         
         this.spotPrismActive = false;
+        // Paradiso's floor spots (js/paradisoSpots.js).
+        this.parSpotsActive = true;
+        this.parPattern = 0;
+        this.parRate = 2;
+        this.parBrightness = 1;
         
         // Independent speed controls per light type (0.1 = 10% speed, 2.0 = 200% speed)
         this.spotlightSpeed = 1.0;  // Spotlight sweep/rotation speed

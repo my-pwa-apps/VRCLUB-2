@@ -323,6 +323,28 @@ test('roof presets round trip and old complete files migrate identically on phon
     assert.throws(() => h.LightingPresets.parse(JSON.stringify(original)), /incomplete lighting settings/);
 });
 
+test('Paradiso floor spot settings are saved only in Paradiso, and validated identically on phone and headset', () => {
+    const h = harness();
+    const context = vm.createContext({});
+    vm.runInContext(readFileSync(new URL('../link/presetValidation.js', import.meta.url), 'utf8'), context);
+    h.presets.save(0);
+    const elsewhere = JSON.parse(h.presets.export()).slots[0].fx;
+    for (const key of Object.keys(h.ClubMultiplayer.PAR_DEFAULTS)) assert.ok(!(key in elsewhere), key);
+    Object.assign(h.club, { venueId: 'paradiso', parSpotsActive: true, parPattern: 4, parRate: 4, parBrightness: 1.5 });
+    h.presets.save(1);
+    const text = h.presets.export();
+    const migrated = h.LightingPresets.parse(text);
+    assert.equal(migrated.slots[1].fx.parPattern, 4);
+    assert.deepEqual(JSON.parse(JSON.stringify(context.NocturnePresetValidator.parse(text))), JSON.parse(JSON.stringify(migrated)));
+    for (const [key, value] of [['parRate', 3], ['parPattern', 8], ['parBrightness', 3], ['parSpotsActive', 1]]) {
+        const invalid = JSON.parse(text);
+        invalid.slots[1].fx[key] = value;
+        for (const validator of [h.LightingPresets, context.NocturnePresetValidator]) {
+            assert.throws(() => validator.parse(JSON.stringify(invalid)), /floor spot/, `${key}=${value}`);
+        }
+    }
+});
+
 test('presets can be recalled before an inactive LED wall builds its lazy playlist, and stop an unfinished colour fade', () => {
     const h = harness();
     h.presets.save(0);

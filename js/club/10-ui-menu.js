@@ -238,6 +238,9 @@ class VRClubMenu extends window.VRClubControls {
             }
             return active ? 'ON \u2022 MAY REDUCE FPS' : 'OFF \u2022 MAY REDUCE FPS';
         }
+        if (button.action === 'cycle' && (button.control === 'cycleParPattern' || button.control === 'cycleParRate')) {
+            return this.parControlValue(button.control);
+        }
         if (button.action === 'cycle' && button.control === 'cycleLedPattern') {
             return `PATTERN ${(this.ledPattern || 0) + 1}`;
         }
@@ -396,9 +399,15 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'STROBE PATTERN', control: 'cycleStrobePattern', action: 'cycle' },
                 { label: 'SPOT STROBE', control: 'spotStrobeActive' },
                 { label: 'SMOKE', control: 'smokeActive' },
-                { label: 'LED WALL', control: 'ledWallActive' },
-                { label: 'LED NEXT', control: 'cycleLedPattern', action: 'cycle' },
-                { label: 'LED MONO', control: 'ledMonochrome' },
+                ...(this.hasLedWall?.() === false ? [
+                    { label: 'FLOOR SPOTS', control: 'parSpotsActive' },
+                    { label: 'FLOOR CHASE', control: 'cycleParPattern', action: 'cycle' },
+                    { label: 'CHASE STEP', control: 'cycleParRate', action: 'cycle' }
+                ] : [
+                    { label: 'LED WALL', control: 'ledWallActive' },
+                    { label: 'LED NEXT', control: 'cycleLedPattern', action: 'cycle' },
+                    { label: 'LED MONO', control: 'ledMonochrome' }
+                ]),
                 { label: 'MIRROR BEAMS', control: 'mirrorBallRaysActive' },
                 { label: 'MULTI-BEAM FILTER', control: 'spotPrismActive' },
                 { label: 'SMOKE SETTINGS', action: 'page', target: 'smokeSettings' },
@@ -415,7 +424,9 @@ class VRClubMenu extends window.VRClubControls {
             sheetSettings: [
                 { label: 'SPOT BRIGHTNESS', control: 'cycleSpotBrightness', action: 'cycle' },
                 { label: 'LASER BRIGHTNESS', control: 'cycleLaserBrightness', action: 'cycle' },
-                { label: 'WALL BRIGHTNESS', control: 'cycleLedBrightness', action: 'cycle' },
+                this.hasLedWall?.() === false
+                    ? { label: 'FLOOR SPOT BRIGHTNESS', control: 'cycleParBrightness', action: 'cycle' }
+                    : { label: 'WALL BRIGHTNESS', control: 'cycleLedBrightness', action: 'cycle' },
                 { label: 'SHEET SPEED', control: 'cycleSheetSpeed', action: 'cycle' },
                 { label: 'SHEET BRIGHTNESS', control: 'cycleSheetBrightness', action: 'cycle' },
                 common.back, common.close
@@ -715,7 +726,7 @@ class VRClubMenu extends window.VRClubControls {
                 spotRig: this.venueId === 'gashouder' ? 'SELECTED GROUPS ABOVE; ORDER AFFECTS ALL SPOTS' : 'SELECTED SPOTS ABOVE; ORDER AFFECTS ALL SIX',
                 spotGroups: this.venueId === 'gashouder' ? 'SELECT ONE OR MORE OF THE SIX CONTROL GROUPS' : 'ENTRANCE TO DJ; LEFT AND RIGHT FACE THE DJ',
                 spotHeads: this.venueId === 'gashouder' ? 'EACH GROUP CONTROLS FOUR SPOTS' : 'ENTRANCE TO DJ; LEFT AND RIGHT FACE THE DJ',
-                effects: 'LED WALL, STROBES, SMOKE AND BEAMS',
+                effects: this.hasLedWall?.() === false ? 'FLOOR SPOTS, STROBES, SMOKE AND BEAMS' : 'LED WALL, STROBES, SMOKE AND BEAMS',
                 smokeSettings: 'CHOOSE THE AMOUNT AND HOW SMOKE IS RELEASED',
                 sheetSettings: 'EACH BRIGHTNESS CHANGES ONLY THAT FIXTURE',
                 show: 'QUICK MOODS; DETAILED CONTROLS AT THE VJ BOOTH',

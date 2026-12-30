@@ -281,16 +281,27 @@
         ];
     }
 
-    /** Lighting rig positions: six heads on two side trusses, strobes, ceiling lasers, fog and pinspots. */
+    /** Lighting rig positions: six heads on two side trusses, floor spots, strobes, ceiling lasers, fog and pinspots. */
     function rigLayout() {
         const t = P.truss;
         const heads = [];
         for (const side of [-1, 1]) {
             for (const z of [t.frontZ, t.midZ, t.rearZ]) heads.push({ x: side * t.sideX, y: t.y, z });
         }
+        // The dance-floor pars: 4 rows (row 0 nearest the stage) by 6 columns, on the cross bars and side trusses.
+        const parSpots = t.crossZ.slice(1).flatMap((z, row) => [-t.sideX, -3.6, -2.0, 2.0, 3.6, t.sideX].map((x, col) => {
+            const side = Math.abs(x) === t.sideX;
+            const tx = side ? x * 0.45 : x * 1.15, tz = z + (side ? 0.2 : 0.4);
+            return {
+                x, y: t.y + 0.2, z, tx, tz, row, col, index: row * 6 + col,
+                sector: Math.floor((Math.atan2(tx, tz - 1) + Math.PI) / (Math.PI * 2) * 6) % 6,
+                ring: Math.min(2, Math.round(Math.max(Math.abs(col - 2.5) - 0.5, Math.abs(row - 1.5) - 0.5)))
+            };
+        }));
         return {
             mountY: t.y,
             fixturePositions: heads,
+            parSpots,
             strobePositions: [
                 { x: -4.2, y: t.y, z: 3.6, aimZ: 1 }, { x: 4.2, y: t.y, z: 3.6, aimZ: 1 },
                 { x: -4.2, y: t.y, z: -5.4, aimZ: -3 }, { x: 4.2, y: t.y, z: -5.4, aimZ: -3 }

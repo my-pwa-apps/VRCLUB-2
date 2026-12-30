@@ -38,7 +38,7 @@ const VJ_DESK = Object.freeze({
 });
 
 /** The buttons, in canvas pixels. Pure data: tests read it to check the layout and the wiring. */
-function vjDeskLayout(showStyleAvailable = true) {
+function vjDeskLayout(showStyleAvailable = true, hasLedWall = true) {
     const W = VJ_DESK.canvas.width, margin = 28, gap = 12, top = 136;
     const grid = (cols, rowHeights) => {
         const width = (W - margin * 2 - gap * (cols - 1)) / cols;
@@ -104,7 +104,8 @@ function vjDeskLayout(showStyleAvailable = true) {
             light('lasers', 'LASERS', 'lasersActive', 1, 0, '#ff3048'),
             light('sheet', 'LASER SHEET', 'laserSheetActive', 2, 0, '#38e870'),
             light('mirror', 'MIRROR BALL', 'mirrorBallActive', 3, 0, '#ffd23a'),
-            light('wall', 'LED WALL', 'ledWallActive', 0, 1, '#3aa0ff'),
+            hasLedWall ? light('wall', 'LED WALL', 'ledWallActive', 0, 1, '#3aa0ff')
+                : light('parSpots', 'FLOOR SPOTS', 'parSpotsActive', 0, 1, '#ffb060'),
             light('strobes', 'STROBES', 'strobesActive', 1, 1, '#f2f4ff'),
             light('smoke', 'SMOKE', 'smokeActive', 2, 1, '#b9b9ff'),
             light('flash', 'SPOT STROBE', 'spotStrobeActive', 3, 1, '#ff6ad5'),
@@ -112,8 +113,13 @@ function vjDeskLayout(showStyleAvailable = true) {
             light('moves', 'SPOT MOVES', 'cycleSpotMode', 1, 2, '#ff8a1f', { step: true }),
             light('aim', 'SPOT AIM PATH', 'cyclePattern', 2, 2, '#ff8a1f', { step: true }),
             light('prism', 'SPOT BEAM FILTER', 'spotPrismActive', 3, 2, '#39e0c8'),
-            light('picture', 'WALL PICTURE', 'cycleLedPattern', 0, 3, '#3aa0ff', { step: true }),
-            light('mono', 'LED MONO', 'ledMonochrome', 1, 3, '#d0d0d0'),
+            ...(hasLedWall ? [
+                light('picture', 'WALL PICTURE', 'cycleLedPattern', 0, 3, '#3aa0ff', { step: true }),
+                light('mono', 'LED MONO', 'ledMonochrome', 1, 3, '#d0d0d0')
+            ] : [
+                light('parPattern', 'FLOOR CHASE', 'cycleParPattern', 0, 3, '#ffb060', { step: true }),
+                light('parRate', 'CHASE STEP', 'cycleParRate', 1, 3, '#ffb060', { step: true })
+            ]),
             light('laserCanopy', 'LASER CANOPY', 'laserCanopyActive', 2, 3, '#38e870'),
             { id: 'strobePattern', panel: 'lights', kind: 'light', label: 'STROBE PATTERN', control: 'cycleStrobePattern', colour: '#f2f4ff', rect: lights(0, 4), step: true },
             light('canopyColour', 'CANOPY COLOUR', 'changeCanopyColor', 1, 4, '#38e870', { step: true }),
@@ -139,7 +145,9 @@ function vjDeskLayout(showStyleAvailable = true) {
             { id: 'spotBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSpotBrightness', label: 'SPOT BRIGHTNESS', colour: '#ff8a1f', rect: lights(0, 0, 2) },
             { id: 'laserBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleLaserBrightness', label: 'LASER BRIGHTNESS', colour: '#38e870', rect: lights(2, 0, 2) },
             { id: 'sheetBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetBrightness', label: 'SHEET BRIGHTNESS', colour: '#38e870', rect: lights(0, 1, 2) },
-            { id: 'wallBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleLedBrightness', label: 'WALL BRIGHTNESS', colour: '#3aa0ff', rect: lights(2, 1, 2) },
+            hasLedWall
+                ? { id: 'wallBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleLedBrightness', label: 'WALL BRIGHTNESS', colour: '#3aa0ff', rect: lights(2, 1, 2) }
+                : { id: 'parBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleParBrightness', label: 'FLOOR SPOT BRIGHTNESS', colour: '#ffb060', rect: lights(2, 1, 2) },
             { id: 'mirrorBrightness', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleMirrorBrightness', label: 'MIRROR BRIGHTNESS', colour: '#ffd23a', rect: lights(0, 3, 2) },
             { id: 'sheetSpeed', panel: 'lights', page: 'sheet', kind: 'light', control: 'cycleSheetSpeed', label: 'SHEET SPEED', colour: '#38e870', rect: lights(0, 2, 2) },
             { id: 'mirrorRays', panel: 'lights', page: 'sheet', kind: 'light', control: 'mirrorBallRaysActive', label: 'MIRROR BEAMS', colour: '#ffd23a', rect: lights(2, 2, 2) },
@@ -338,7 +346,7 @@ const VJDesk = {
         const { width: W, depth: D, tilt, turn, centreX, lift } = VJ_DESK;
         const programs = window.ShowDirector?.programsForVenue?.(this.venueId)
             || (this.venueId === 'gashouder' ? ['gashouder'] : ['nocturne', 'aesthetic']);
-        const layout = vjDeskLayout(programs.length >= 2);
+        const layout = vjDeskLayout(programs.length >= 2, this.venueId !== 'paradiso');
         const housings = [];
         const createPanel = ({ id, width, depth, panelTilt, x, yaw, panelLift, frontOffset, canvas }) => {
             // A plane faces -z; tipping it back by (90 deg - tilt) about x lays it on the desk facing up and toward the
@@ -1481,8 +1489,10 @@ const VJDesk = {
                     case 'cycleStrobePattern': out.value = typeof this.strobePatternName === 'function' ? this.strobePatternName() : 'ALL AT ONCE'; break;
                     case 'cycleFogAmount': case 'cycleFogMode': out.value = this.smokeControlValue(button.control); break;
                     case 'cycleShowProgram': case 'cycleSheetSpeed': case 'cycleSheetBrightness': case 'toggleReducedShowSmoke':
-                    case 'cycleSpotBrightness': case 'cycleLaserBrightness': case 'cycleLedBrightness':
+                    case 'cycleSpotBrightness': case 'cycleLaserBrightness': case 'cycleLedBrightness': case 'cycleParBrightness':
                         out.value = this.aestheticControlValue(button.control); break;
+                    case 'cycleParPattern': case 'cycleParRate':
+                        out.value = this.parControlValue(button.control); break;
                     case 'cycleLedPattern': {
                         const count = this._ledPatternPlaylist ? this._ledPatternPlaylist.length : 20;
                         out.value = `${((this.ledPattern || 0) % count) + 1} OF ${count}`;

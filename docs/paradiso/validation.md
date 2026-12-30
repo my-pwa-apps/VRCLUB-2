@@ -6,7 +6,8 @@
   from the floor into the vestibule, up both entrance stairs to both galleries, down again and out
   into the street, every viewpoint, dancer and guest spot and walker round on a real surface,
   distinct characters per tier, optics, the five show programs (known look keys, Architectural
-  never strobes) and the detail governor.
+  never strobes), the default show's strobe and laser rules, floor-spot chase limits, the floor-spot
+  desk and the detail governor.
 - `test/gashouder-venue.test.mjs`: venue URL selection, including Paradiso.
 - `test/e2e/paradiso.spec.mjs` (Chromium with an emulated Quest 3): all viewpoints at the right
   level, spectator camera and return, Safe Mode, VR walking onto the raised rear floor and up an
@@ -70,6 +71,8 @@ checks; the existing unit and contract tests pass.
     the hall feels dark enough (and not too dark to move around).
 7. Use the VR menu: both travel pages, each gallery, the DJ view; return to the floor.
 8. Cycle all five Show programs; trigger **Drop Now**; check that Safe Mode removes flashes.
+8a. Play a full set in Paradiso Classic and watch for the five acts; judge floor-spot brightness from
+    the floor and a gallery, and whether the strobes are comfortable.
 9. Listen on the floor, under a gallery and from the gallery; music should change subtly, never
    drop out.
 10. Stand in smoke at a peak and look around; check for comfort and hard sprite edges.

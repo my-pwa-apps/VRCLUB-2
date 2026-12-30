@@ -9,6 +9,7 @@ function load(...paths) {
     const window = {};
     const context = vm.createContext({ window, console, performance, URLSearchParams });
     for (const path of paths) vm.runInContext(read(path), context, { filename: path });
+    window.run = code => vm.runInContext(code, context);
     return window;
 }
 
@@ -151,6 +152,62 @@ test('the five Paradiso light shows use only known look keys, and the architectu
     }
     assert.equal(window.ShowDirector.remoteProgram('paradiso', 'trance'), 'trance');
     assert.equal(window.ShowDirector.remoteProgram('paradiso', 'nocturne'), 'paradisoClassic');
+});
+
+test('the default show runs as a VJ set: strobes at the peaks only, dark solos and an accelerating climb', () => {
+    const window = load('js/paradisoShow.js', 'js/showDirector.js');
+    const club = { venueId: 'paradiso', vjManualMode: false, photosensitiveSafeMode: false, vjDirector: { paletteMode: 'analogous' } };
+    const show = new window.ShowDirector(club);
+    const cues = name => show.movements[name].cues.map(cue => show.looks[cue.look]);
+    for (const movement of ['pulse', 'ascent', 'ignition']) {
+        assert.ok(cues(movement).some(look => look.strobesActive), `${movement} has strobes`);
+    }
+    for (const movement of ['arrival', 'afterglow']) {
+        assert.ok(cues(movement).every(look => !look.strobesActive), `${movement} stays strobe-free`);
+    }
+    // Under any other subject the strobe is a bar accent; only the storm strobes on the beat.
+    for (const [name, look] of Object.entries(show.looks)) {
+        if (look.strobesActive && name !== 'releaseHit' && name !== 'storm') assert.equal(look.strobeSync, 'bar', name);
+    }
+    for (const name of ['bdFall', 'bdSheet', 'bdAurora', 'bdRise']) assert.equal(show.looks[name].strobesActive, false, name);
+    // One aerial idea at a time.
+    for (const movement of Object.values(show.movements)) {
+        for (const cue of movement.cues) {
+            const look = show.looks[cue.look];
+            const ideas = [look.lasersActive, look.laserSheetActive, look.laserCanopyActive].filter(Boolean).length;
+            assert.ok(ideas <= 1, `${cue.look} mixes ${ideas} laser ideas`);
+        }
+    }
+    // The climb steps the floor spots every four beats, then two, then one.
+    const rates = Array.from(show.movements.ascent.cues).map(cue => cue.look).filter(name => /^(climb\d|lift)$/.test(name))
+        .map(name => show.looks[name].parRate);
+    assert.deepEqual(rates, [4, 2, 1]);
+});
+
+test('floor spot chases never step faster than 2.5 times a second, and calm down under Safe Mode', () => {
+    const { ParadisoSpots } = load('js/paradisoLayout.js', 'js/paradisoSpots.js');
+    for (let bpm = 70; bpm <= 200; bpm += 5) {
+        for (const rate of ParadisoSpots.RATES) {
+            assert.ok(ParadisoSpots.interval(rate, bpm, false) * 60 / bpm >= 0.4 - 1e-9, `${rate} at ${bpm}`);
+            assert.ok(ParadisoSpots.interval(rate, bpm, true) >= 4);
+        }
+    }
+    const cans = load('js/paradisoLayout.js').ParadisoLayout.rigLayout().parSpots;
+    assert.equal(cans.length, 24);
+    for (const can of cans) assert.ok(can.tz > P.stage.frontZ + 0.8 && Math.abs(can.tx) < P.hall.halfWidth - 1, 'on the dance floor');
+    ParadisoSpots.PATTERN_NAMES.forEach((name, pattern) => {
+        for (let step = 0; step < 12; step++) {
+            const levels = cans.map(can => ParadisoSpots.level(pattern, can, step, step * 0.5));
+            assert.ok(levels.every(level => level >= 0 && level <= 1), name);
+            assert.ok(levels.some(level => level > 0.5) || pattern === 6 || pattern === 7, `${name} step ${step} lights something`);
+        }
+    });
+});
+
+test('the Paradiso desk offers floor spots instead of the LED wall', () => {
+    const controls = Array.from(load('js/vjDesk.js').run('vjDeskLayout(true, false).lights.map(b => b.control)'));
+    for (const control of ['ledWallActive', 'cycleLedPattern', 'ledMonochrome', 'cycleLedBrightness']) assert.ok(!controls.includes(control), control);
+    for (const control of ['parSpotsActive', 'cycleParPattern', 'cycleParRate', 'cycleParBrightness']) assert.ok(controls.includes(control), control);
 });
 
 test('the Paradiso detail governor steps down quickly and recovers only after sustained health', () => {

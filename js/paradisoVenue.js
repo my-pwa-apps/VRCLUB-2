@@ -280,6 +280,7 @@
             this.createHyperrealisticSmoke();
             this.createMirrorBall();
             this.createDJMonitors();
+            this.createParadisoParSpots?.();
             this._createParadisoFillLight();
             this._createParadisoStageLight();
             this.createGuestExperience?.();
@@ -1094,10 +1095,13 @@
                 can(x, t.y - 0.75, P.pa.z, 0);
                 can(x, y - 0.05, firstZ, 0);
             }
-            // Downlighters on the other cross bars, clear of the mirror ball in the middle.
-            for (const z of t.crossZ.slice(1)) for (const x of [-3.6, -2.0, 2.0, 3.6]) can(x, y - 0.05, z, 0);
-            for (const side of [-1, 1]) {
-                for (let z = -5.8; z <= t.frontZ; z += 2) can(side * t.sideX, y - 0.05, z, -side * 0.6);
+            // The floor spots' bodies, each pointing at its pool; their beams and lenses are js/paradisoSpots.js.
+            for (const spot of window.ParadisoLayout.rigLayout().parSpots) {
+                const body = BABYLON.MeshBuilder.CreateCylinder('pPar', { diameterTop: 0.26, diameterBottom: 0.2, height: 0.3, tessellation: 10 }, this.scene);
+                body.position.set(spot.x, spot.y, spot.z);
+                const dir = V3(spot.tx - spot.x, -spot.y, spot.tz - spot.z).normalize();
+                body.rotationQuaternion = BABYLON.Quaternion.FromUnitVectorsToRef(BABYLON.Axis.Y, dir, new BABYLON.Quaternion());
+                cans.push(body);
             }
             merge(cans, 'paradisoPars', mats.gear);
             const lensMaterial = this.materialFactory.createStandardMaterial('paradisoParLensMat', {

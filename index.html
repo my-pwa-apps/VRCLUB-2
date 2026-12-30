@@ -326,13 +326,16 @@
 
             <div class="vj-section" data-vj-tab-panel="effects" id="vjTabPanelEffects" role="tabpanel" aria-labelledby="vjTabEffects" hidden>
                 <div class="vj-section-title">Atmosphere &amp; flashes</div>
-                <p class="vj-help">Control the LED wall, smoke and flashes. Safe Mode always prevents abrupt flashes.</p>
+                <p class="vj-help"><span data-venue-hide="paradiso">Control the LED wall, smoke and flashes.</span><span data-venue-only="paradiso" hidden>Control the floor spots, smoke and flashes.</span> Safe Mode always prevents abrupt flashes.</p>
                 <div class="vj-button-grid">
-                    <button class="vj-button active" type="button" aria-pressed="true" data-control="ledWallActive">LED WALL</button>
-                    <button class="vj-button" type="button" aria-pressed="false" data-control="ledMonochrome">LED MONO</button>
+                    <button class="vj-button active" type="button" aria-pressed="true" data-control="ledWallActive" data-venue-hide="paradiso">LED WALL</button>
+                    <button class="vj-button" type="button" aria-pressed="false" data-control="ledMonochrome" data-venue-hide="paradiso">LED MONO</button>
+                    <button class="vj-button active" type="button" aria-pressed="true" data-control="parSpotsActive" data-venue-only="paradiso" hidden>FLOOR SPOTS</button>
                     <button class="vj-button active" type="button" aria-pressed="true" data-control="strobesActive">STROBES</button>
                     <button class="vj-button" type="button" aria-pressed="false" data-control="smokeActive" title="Smoke machines and haze. Off gives clear air: the beams, lasers and the room's fog fade to almost nothing.">SMOKE</button>
                 </div>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleParPattern" data-venue-only="paradiso" hidden>FLOOR CHASE: CHECKERBOARD</button>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleParRate" data-venue-only="paradiso" hidden>CHASE STEP: EVERY 2 BEATS</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleFogAmount">SMOKE AMOUNT: MEDIUM</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleFogMode">SMOKE OUTPUT: STEADY + BURSTS</button>
                 <p class="vj-help">Choosing amount or output switches smoke on. Maximum fills the room gradually; bursts add jets from both machines.</p>
@@ -342,8 +345,9 @@
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleSheetBrightness">SHEET BRIGHTNESS: 100%</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleSpotBrightness">SPOT BRIGHTNESS: 100%</button>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleLaserBrightness">LASER BRIGHTNESS: 100%</button>
-                <button class="vj-button vj-button-wide" type="button" data-control="cycleLedBrightness">WALL BRIGHTNESS: 100%</button>
-                <p class="vj-help">Each brightness changes only that fixture, including during the automatic show. Spots, lasers and wall reach 200%; the sheet reaches 300%. Safe Mode limits boosts to 100%.</p>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleLedBrightness" data-venue-hide="paradiso">WALL BRIGHTNESS: 100%</button>
+                <button class="vj-button vj-button-wide" type="button" data-control="cycleParBrightness" data-venue-only="paradiso" hidden>FLOOR SPOT BRIGHTNESS: 100%</button>
+                <p class="vj-help">Each brightness changes only that fixture, including during the automatic show. Spots, lasers and <span data-venue-hide="paradiso">wall</span><span data-venue-only="paradiso" hidden>floor spots</span> reach 200%; the sheet reaches 300%. Safe Mode limits boosts to 100%.</p>
                 <button class="vj-button vj-button-wide" type="button" data-control="cycleStrobePattern" title="How the four truss strobes fire: regular sequences or an irregular mode with short stabs and longer pauses. Every flash still obeys the shared safety limit.">STROBE PATTERN: ALL AT ONCE</button>
                 <button class="vj-button vj-button-wide" id="vjResetBtn" type="button" title="Restore every VJ control to its documented default.">↺ RESET TO DEFAULTS</button>
             </div>
@@ -1273,6 +1277,7 @@
     <script src="js/laserSheetShadows.js?v=20261021-5"></script>
     <!-- Selectable Paradiso Amsterdam main hall: plan and layout maths, original artwork, shows, geometry, runtime. -->
     <script src="js/paradisoLayout.js?v=20261021-5"></script>
+    <script src="js/paradisoSpots.js?v=20261021-5"></script>
     <script src="js/paradisoArt.js?v=20261021-5"></script>
     <script src="js/paradisoShow.js?v=20261021-5"></script>
     <script src="js/paradisoVenue.js?v=20261021-5"></script>

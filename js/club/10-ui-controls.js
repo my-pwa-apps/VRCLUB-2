@@ -568,8 +568,19 @@ class VRClubControls extends VRClubAnimationFinish {
         return this._lightToggles || (this._lightToggles = Object.freeze(new Set([
             'lightsActive', 'lasersActive', 'laserSheetActive', 'laserCanopyActive', 'mirrorBallActive',
             'ledWallActive', 'ledMonochrome', 'strobesActive', 'smokeActive', 'spotStrobeActive',
-            'mirrorBallRaysActive', 'spotPrismActive'
+            'mirrorBallRaysActive', 'spotPrismActive', 'parSpotsActive'
         ])));
+    }
+
+    /** Paradiso has no LED wall; its desk, menu and panel offer the floor spots instead. */
+    hasLedWall() {
+        return this.venueId !== 'paradiso';
+    }
+
+    parControlValue(control) {
+        if (control === 'cycleParPattern') return window.ParadisoSpots?.PATTERN_NAMES[this.parPattern || 0] || '';
+        const rate = this.parRate || 2;
+        return rate === 1 ? 'EVERY BEAT' : `EVERY ${rate} BEATS`;
     }
 
     /** Take the lights by hand: the automatic show stands down until AUTO SHOW, or as the hold policy (lightHold) says. */
@@ -730,7 +741,8 @@ class VRClubControls extends VRClubAnimationFinish {
         cycleLaserBrightness: { property: 'laserBrightness', label: 'LASER BRIGHTNESS', max: 2 },
         cycleLedBrightness: { property: 'ledWallBrightness', label: 'WALL BRIGHTNESS', max: 2 },
         cycleSheetBrightness: { property: 'laserSheetBrightness', label: 'SHEET BRIGHTNESS', max: 3 },
-        cycleMirrorBrightness: { property: 'mirrorBallBrightness', label: 'MIRROR BRIGHTNESS', max: 2 }
+        cycleMirrorBrightness: { property: 'mirrorBallBrightness', label: 'MIRROR BRIGHTNESS', max: 2 },
+        cycleParBrightness: { property: 'parBrightness', label: 'FLOOR SPOT BRIGHTNESS', max: 2 }
     });
 
     static ROOF_PATTERN_NAMES = Object.freeze(['FOLLOW SHOW', 'ARCHITECTURAL BREATH', 'CONCENTRIC RIPPLE',
@@ -845,6 +857,16 @@ class VRClubControls extends VRClubAnimationFinish {
                 this.smokeActive = true;
                 break;
             }
+            case 'cycleParPattern':
+                this.parPattern = ((this.parPattern || 0) + 1) % window.ParadisoSpots.PATTERN_NAMES.length;
+                this.parSpotsActive = true;
+                break;
+            case 'cycleParRate': {
+                const rates = window.ParadisoSpots.RATES;
+                this.parRate = rates[(rates.indexOf(this.parRate || 2) + 1) % rates.length];
+                this.parSpotsActive = true;
+                break;
+            }
             case 'cycleLedPattern': {
                 const count = this._ledPatternPlaylist ? this._ledPatternPlaylist.length : 20;
                 this.ledPattern = ((this.ledPattern || 0) + 1) % count;
@@ -939,6 +961,10 @@ class VRClubControls extends VRClubAnimationFinish {
             laserBrightness: 1,
             ledWallBrightness: 1,
             mirrorBallBrightness: 1,
+            parSpotsActive: true,
+            parPattern: 0,
+            parRate: 2,
+            parBrightness: 1,
             gashouderRoofActive: true,
             gashouderRoofBrightness: 1,
             gashouderRoofPattern: -1,
