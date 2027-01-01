@@ -269,16 +269,25 @@
                 <button class="vj-button vj-button-wide" id="lightweightCharacters" type="button" aria-pressed="false">LIGHTWEIGHT CHARACTERS FOR ME</button>
                 <p class="vj-help" id="characterStyleStatus" role="status">Your override never changes the host's room choice.</p>
                 <button class="vj-button vj-button-wide" id="retryCharacterStyle" type="button" hidden>RETRY LOADING CHARACTERS</button>
+                <label class="vj-field-label" for="realisticGuests">Realistic guests</label>
+                <p class="vj-help">Adds a few photo-textured people (Microsoft Rocketbox) to the dance floor, only for you. Extra download and frame time.</p>
+                <select class="audio-input" id="realisticGuests">
+                    <option value="0">Off</option>
+                    <option value="3">3 guests</option>
+                    <option value="6">6 guests</option>
+                </select>
                 <div id="gashouderCrowdControl" hidden>
-                    <label class="vj-field-label" for="gashouderCrowdCount">Gashouder dancers (experimental above 24)</label>
+                    <label class="vj-field-label" for="gashouderCrowdCount" id="gashouderCrowdLabel">Gashouder dancers (experimental above 24)</label>
                     <input id="gashouderCrowdCount" class="gashouder-crowd-range" type="range" min="0" max="200" step="1" value="6">
                     <div class="gashouder-crowd-summary">
                         <output id="gashouderCrowdValue" for="gashouderCrowdCount">6 dancers</output>
                         <button class="vj-button" id="gashouderCrowdAuto" type="button">AUTO: FOLLOW QUALITY TIER</button>
                     </div>
                     <p class="vj-help" id="gashouderCrowdStatus">The count is saved on this device. More dancers use more frame time.</p>
-                    <button class="vj-button vj-button-wide" id="gashouderGPUCrowd" type="button" aria-pressed="false">GPU BACKGROUND DANCERS: OFF</button>
-                    <p class="vj-help" id="gashouderGPUCrowdStatus" role="status">Opt-in experiment. Keeps individual moves; nearby people and the DJ are unchanged.</p>
+                    <div id="gashouderGPUControl">
+                        <button class="vj-button vj-button-wide" id="gashouderGPUCrowd" type="button" aria-pressed="false">GPU BACKGROUND DANCERS: OFF</button>
+                        <p class="vj-help" id="gashouderGPUCrowdStatus" role="status">Opt-in experiment. Keeps individual moves; nearby people and the DJ are unchanged.</p>
+                    </div>
                 </div>
             </div>
             <div class="vj-section" data-vj-tab-panel="club" hidden>
@@ -1107,6 +1116,10 @@
             • Venue surfaces and reflection environment: Poly Haven, CC0.
             "Concrete Floor Damaged 01" and wood/metal surfaces by Rob Tuytel;
             "Empty Warehouse 01" by Sergej Majboroda. Converted and packed for the app.
+        </div>
+        <div>
+            • Optional realistic guests: <a href="https://github.com/microsoft/Microsoft-Rocketbox" target="_blank" rel="noopener noreferrer" class="credit-link">Microsoft Rocketbox Avatar Library</a>
+            — Copyright (c) 2020 Microsoft, <a href="licenses/microsoft-rocketbox-mit.txt" target="_blank" rel="noopener noreferrer" class="credit-link">MIT licence</a>; converted, resized and retargeted to the club's dance animation.
         </div>
         <div>
             • Optional detailed adult characters: <a href="https://www.makehumancommunity.org/" target="_blank" rel="noopener noreferrer" class="credit-link">MakeHuman Community / MPFB</a>

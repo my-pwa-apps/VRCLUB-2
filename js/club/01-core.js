@@ -70,6 +70,23 @@ class VRClubCore {
         this.venueConfig = this.venueId === 'gashouder' ? window.GASHOUDER_VENUE : null;
         this.gashouderCrowdOverride = null;
         this.gashouderGPUCrowdEnabled = false;
+        this.paradisoCrowdOverride = null;
+        this.realisticGuests = 0;
+        try {
+            const realistic = Number(localStorage.getItem('vrclub.realisticGuests'));
+            if (realistic === 3 || realistic === 6) this.realisticGuests = realistic;
+            if (this.venueId === 'paradiso') {
+                const saved = localStorage.getItem('vrclub.paradisoCrowdCount');
+                const count = Number(saved);
+                if (saved !== null && Number.isInteger(count) && count >= 0 && count <= window.PARADISO_VENUE.maxDancers) {
+                    this.paradisoCrowdOverride = count;
+                } else if (saved !== null) {
+                    console.warn('Ignoring an invalid saved Paradiso dancer count.');
+                }
+            }
+        } catch (error) {
+            console.warn('Could not read the saved crowd choices.', error);
+        }
         if (this.venueConfig) {
             try {
                 this.gashouderGPUCrowdEnabled = localStorage.getItem('vrclub.gashouderGPUCrowd') === '1';

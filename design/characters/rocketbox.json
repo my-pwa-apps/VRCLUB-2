@@ -1,0 +1,64 @@
+{
+    "source": "https://github.com/microsoft/Microsoft-Rocketbox",
+    "license": "MIT",
+    "commit": "0943055db6ec570bcef9f2c8b41c9e5467c808f9",
+    "converter": "https://github.com/facebookincubator/FBX2glTF/releases/download/v0.9.7/FBX2glTF-windows-x64.exe",
+    "people": [
+        {
+            "id": "rb-f1",
+            "avatar": "Female_Adult_03",
+            "prefix": "f003"
+        },
+        {
+            "id": "rb-m1",
+            "avatar": "Male_Adult_04",
+            "prefix": "m006"
+        },
+        {
+            "id": "rb-f2",
+            "avatar": "Female_Adult_11",
+            "prefix": "f011"
+        },
+        {
+            "id": "rb-m2",
+            "avatar": "Male_Adult_12",
+            "prefix": "m007"
+        },
+        {
+            "id": "rb-f3",
+            "avatar": "Female_Adult_17",
+            "prefix": "f006"
+        },
+        {
+            "id": "rb-m3",
+            "avatar": "Male_Adult_10",
+            "prefix": "m024"
+        }
+    ],
+    "sha256": {
+        "FBX2glTF-windows-x64.exe": "8d90fb5e0a8d186a3d9a7ff8c75eaee541c3975ce4df0d80351f20092ae0877f",
+        "Female_Adult_03.fbx": "d8930ca41e72166310622c9ffacd752d93459518ca5e59c84a32b07a10acaebd",
+        "f003_body_color.tga": "fc22fd6bd6686d5638bab7d24cdb435d180e6065325796b41b1966f047843e2c",
+        "f003_head_color.tga": "4c45609d3385a5358378424f72615637e061ff56c66343a71045adc04b7a27df",
+        "f003_opacity_color.tga": "31c5ae34c355c71aef8ec8c67ece37009f385a1081db378df5e7987158aec523",
+        "Male_Adult_04.fbx": "fe0d026bc59e7d7ea8f4049edf77ee8040e050224b44a10fb4727b9b3d6efba0",
+        "m006_body_color.tga": "8dd7a0a1de383bd295f9f6f42b4ab484b2afa4ab920521a161bd18b18c3aae0f",
+        "m006_head_color.tga": "e889edd96192a396efec0bf0baed370fdff4a8d3b2efdc3809722eb19cd21941",
+        "m006_opacity_color.tga": "3c5656dbad4872676c9469f6da09690c0e891148394165dda11b265cb2b014c0",
+        "Female_Adult_11.fbx": "713d79f1bf21e20e9c1e9ec4ed4d421c84c0466dfdeebf59d47af81b71b8ca88",
+        "f011_body_color.tga": "e9797c77c32009ba0485aa351876063daa0e88250fba4884377faf8cea1d5eb6",
+        "f011_head_color.tga": "f2439ebb800708c467f3cf0147568d3e9c3c61ac76977363fc992d16e8b38efe",
+        "f011_opacity_color.tga": "07d5e246c49b95a15c336e4135d1d9a5cebfe2e3cb68b6041346ddf8c61b12f0",
+        "Male_Adult_12.fbx": "b44fa6011b934abd69954fd6c5025c1e2011e05c7892acb6bbc2e9cf70a84014",
+        "m007_body_color.tga": "9e5951e67e90ade61f33c51c9673aa1b974358dac12dc0a9abdd4b281cda6b61",
+        "m007_head_color.tga": "164007a5ca94b3f84b04ab77a3a7bc49f65f12af4153781dcbf429589750f7c1",
+        "Female_Adult_17.fbx": "777125303c2b4c493dce961b66cfc8c86ac69ee697c212ea9fe3107bfc45831f",
+        "f006_body_color.tga": "d657c9113b23c72a58bca56bcfe7c0956caea976a6144c3f53c0181b9f2b746d",
+        "f006_head_color.tga": "f23bfa861e036dc9a39ae8c6595bf0128f021eb762464e58f72907a9b49ecbfa",
+        "f006_opacity_color.tga": "2ce67c662cf20256c8bf0713e4aeff5f7be0ae3cee981df119dbc7d32111e3d0",
+        "Male_Adult_10.fbx": "6a7a693d9a7ea6c866037f0cc8e45c5243bbcff008665b2ae505f72a6648ae00",
+        "m024_head_color.tga": "60e12ea8f638ddeb99f315a805b907c7ddbb5ea048234b0b1e58c5bfb8bc1dd3",
+        "m024_body_color.tga": "5424cf19d81306897f005a94e104cfff08dd0d75cba57734cc056baab85e12cb",
+        "m024_opacity_color.tga": "801be5b63549f6ca46c405a4d86c723735a7c4edcbb042c453bdb6fed31bfbdb"
+    }
+}

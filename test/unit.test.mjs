@@ -6856,6 +6856,20 @@ test('the character rim light takes the colour of what is lit, and follows black
     club.lightsActive = false;
     frames(600);
     assert.equal(club._rimLight.strength, 0, 'no backlight without a lit fixture');
+    assert.equal(club._rimLight.fill, 0, 'other venues add no fill');
+
+    // Paradiso's dim club programs: stronger outline and a fill; Architectural (bounce 1) and blackout add none.
+    Object.assign(club, { venueId: 'paradiso', _roomBounceScale: 0.35, lightsActive: true });
+    frames(600);
+    assert.ok(Math.abs(club._rimLight.strength - Core.RIM_STRENGTH * Core.PARADISO_RIM_BOOST) < 0.001);
+    assert.ok(Math.abs(club._rimLight.fill - Core.PARADISO_PEOPLE_FILL * 0.65) < 0.001);
+    club._roomBounceScale = 1;
+    frames(1);
+    assert.equal(club._rimLight.fill, 0);
+    club._roomBounceScale = 0.35;
+    club.masterIntensity = 0;
+    frames(1);
+    assert.equal(club._rimLight.fill, 0);
 });
 
 test('VR viewpoints preserve seated eye height and orientation without moving the desktop camera', () => {

@@ -13,6 +13,10 @@ kept in lockstep with `index.html`, `sw.js` and `serviceworker.js` by
 
 ### Added
 
+- **Realistic guests** (Show → Club, or VR Crowd): 3 or 6 optional Microsoft Rocketbox people (MIT) join the dance floor in every venue.
+  Personal, off by default.
+- **Paradiso dancer count**: the Gashouder-style slider and VR Dancer Count page now work in Paradiso, from 0 up to 80.
+- Paradiso people stand out from the dim hall (stronger outline light and a little fill); they looked see-through.
 - **Paradiso Amsterdam venue** (`?venue=paradiso` or the splash **Venue** selector): a recreation of the main hall from its published 1:100 floor plan
   and G.B. Salm's 1879 drawings, with both horseshoe galleries, cast-iron columns, the wooden barrel vault, original stained glass in the three apse windows,
   the stage, rear bar and FOH. You can walk out of the hall into the 1879 entrance vestibule, up its stairs to both galleries and through the front doors

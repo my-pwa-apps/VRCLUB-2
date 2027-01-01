@@ -114,27 +114,29 @@ class VRClubAvatars extends window.VRClubAudio {
     _attachRimLight(material) {
         if (!material || material._vrclubRim || typeof BABYLON.MaterialPluginBase !== 'function' ||
             !material.getClassName?.().startsWith('PBR')) return;
-        const rim = this._rimLight || (this._rimLight = { r: 0, g: 0, b: 0, strength: 0 });
+        const rim = this._rimLight || (this._rimLight = { r: 0, g: 0, b: 0, strength: 0, fill: 0 });
         material._vrclubRim = new class extends BABYLON.MaterialPluginBase {
             constructor() {
                 super(material, 'VRClubRim', 220, undefined, true, true);
                 this.doNotSerialize = true;
             }
             getUniforms() {
-                return { externalUniforms: ['vrclubRim'] };
+                return { externalUniforms: ['vrclubRim', 'vrclubFill'] };
             }
             bindForSubMesh(_buffer, _scene, _engine, subMesh) {
                 subMesh.effect.setFloat4('vrclubRim', rim.r, rim.g, rim.b, rim.strength);
+                subMesh.effect.setFloat('vrclubFill', rim.fill || 0);
             }
             getCustomCode(shaderType) {
                 if (shaderType !== 'fragment') return null;
                 return {
-                    CUSTOM_FRAGMENT_DEFINITIONS: 'uniform vec4 vrclubRim;',
+                    CUSTOM_FRAGMENT_DEFINITIONS: 'uniform vec4 vrclubRim;\nuniform float vrclubFill;',
                     // Only near-grazing pixels, stronger on upward edges as if lit from the rig above.
                     CUSTOM_FRAGMENT_BEFORE_FOG: `{
                         float vrclubEdge = 1.0 - clamp(abs(dot(normalW, viewDirectionW)), 0.0, 1.0);
                         vrclubEdge *= vrclubEdge * vrclubEdge;
                         finalColor.rgb += vrclubRim.rgb * (vrclubRim.a * vrclubEdge * (0.4 + 0.6 * clamp(normalW.y + 0.5, 0.0, 1.0)));
+                        finalColor.rgb += surfaceAlbedo * mix(vec3(1.0), vrclubRim.rgb, 0.5) * vrclubFill;
                     }`
                 };
             }
@@ -494,7 +496,14 @@ class VRClubAvatars extends window.VRClubAudio {
                 { id: 'vm4', url: './js/models/avatars/club-crowd-vm4.glb' },
                 { id: 'vm5', url: './js/models/avatars/club-crowd-vm5.glb' },
                 { id: 'vm6', url: './js/models/avatars/club-crowd-vm6.glb' },
-                { id: 'vm7', url: './js/models/avatars/club-crowd-vm7.glb' }
+                { id: 'vm7', url: './js/models/avatars/club-crowd-vm7.glb' },
+                // Optional Microsoft Rocketbox guests (MIT, see ASSETS.md), only loaded when switched on.
+                { id: 'rb-f1', url: './js/models/rocketbox/rb-f1.glb' },
+                { id: 'rb-m1', url: './js/models/rocketbox/rb-m1.glb' },
+                { id: 'rb-f2', url: './js/models/rocketbox/rb-f2.glb' },
+                { id: 'rb-m2', url: './js/models/rocketbox/rb-m2.glb' },
+                { id: 'rb-f3', url: './js/models/rocketbox/rb-f3.glb' },
+                { id: 'rb-m3', url: './js/models/rocketbox/rb-m3.glb' }
             ].map(source => Object.freeze(source)));
         }
         return this._avatarSources;
@@ -577,6 +586,9 @@ class VRClubAvatars extends window.VRClubAudio {
             for (const group of container.animationGroups) group.stop();
             const person = window.CharacterCatalog && Object.values(window.CharacterCatalog.people).find(item => item.url === url);
             if (person) for (const material of container.materials) material._vrclubCharacterHair = material.name.endsWith('_hair');
+            else if (url.includes('/models/rocketbox/')) {
+                for (const material of container.materials) material._vrclubCharacterHair = material.name.endsWith('_opacity');
+            }
             this._prepareAvatarMaterials(container.materials, garmentColor, hairColor);
             container.character = person || null;
             container.characterSourceId = person

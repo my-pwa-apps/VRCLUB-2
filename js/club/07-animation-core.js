@@ -18,6 +18,10 @@ function easeAirLightSample(state, r, g, b, lit, dt, attack, release) {
 class VRClubAnimationCore extends VRClubEffects {
     static NETWORK_HAND_KEYS = Object.freeze(['x', 'y', 'z', 'fx', 'fy', 'fz', 'ux', 'uy', 'uz']);
     static RIM_STRENGTH = 0.35;
+    // Paradiso's club programs dim ambient light and reflections so far that people merged with the stage behind them:
+    // there they get a stronger outline and a little fill on their own colour (Architectural, bounce 1, adds none).
+    static PARADISO_RIM_BOOST = 3;
+    static PARADISO_PEOPLE_FILL = 0.28;
     updateAnimations() {
         const ctx = this._beginFrame();
 
@@ -332,7 +336,11 @@ class VRClubAnimationCore extends VRClubEffects {
         if (!rim) return;
         // The same fixture mix at full saturation. Nothing lit means no backlight; dimming applies at once.
         const peak = Math.max(r, g, b);
-        const strength = peak > 0 ? VRClubAnimationCore.RIM_STRENGTH * Math.min(1, master) : 0;
+        const paradiso = this.venueId === 'paradiso';
+        const strength = peak > 0 ? VRClubAnimationCore.RIM_STRENGTH * Math.min(1, master)
+            * (paradiso ? VRClubAnimationCore.PARADISO_RIM_BOOST : 1) : 0;
+        rim.fill = paradiso ? VRClubAnimationCore.PARADISO_PEOPLE_FILL * Math.max(0, 1 - (this._roomBounceScale ?? 1))
+            * Math.max(0, Math.min(1, master)) : 0;
         if (peak > 0) {
             rim.r += (r / peak - rim.r) * retention;
             rim.g += (g / peak - rim.g) * retention;

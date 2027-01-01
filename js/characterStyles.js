@@ -172,7 +172,8 @@ window.CharacterStyles = {
         const state = this._initCharacterStyles();
         if (state.applied === style) return;
         for (const [url, record] of state.sources) {
-            if (record.style !== style || /club-dancer-(female|male)\.glb$/.test(url)) continue;
+            // The mannequins and Rocketbox guests are the same file in both styles.
+            if (record.style !== style || /club-dancer-(female|male)\.glb$|\/models\/rocketbox\//.test(url)) continue;
             record.retired = true;
             if (record.container) {
                 this._avatarContainers = this._avatarContainers.filter(item => item !== record.container);
@@ -188,8 +189,9 @@ window.CharacterStyles = {
         const indices = new Set(this._requiredCrowdSources());
         if (style === 'quaternius') { indices.add(0); indices.add(1); }
         const actors = (this.npcAvatars || []).slice();
-        const staged = this.venueId === 'gashouder' &&
-            actors.filter(npc => npc.name.startsWith('dancer')).length > window.GASHOUDER_VENUE.crowdSources.length;
+        const dancerCount = actors.filter(npc => npc.name.startsWith('dancer')).length;
+        const staged = (this.venueId === 'gashouder' && dancerCount > window.GASHOUDER_VENUE.crowdSources.length)
+            || (this.venueId === 'paradiso' && dancerCount > 14);
         if (staged) {
             actors.sort((a, b) => Number(!a.name.startsWith('dancer')) - Number(!b.name.startsWith('dancer')));
         }

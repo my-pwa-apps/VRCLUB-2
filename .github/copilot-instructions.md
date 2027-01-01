@@ -1195,6 +1195,13 @@ and fail `npm test`.
 
 ## Assets
 
+### Optional Rocketbox guests
+
+`vrclub.realisticGuests` (0, 3 or 6; personal, never host-gated) adds `realist{N}` dancers from `js/models/rocketbox/` (MIT;
+`scripts/characters/rocketbox.mjs`, hashes in `design/characters/rocketbox.json`) on per-venue reserved spots
+(`realisticGuestSlots()`). They are the same file in both character styles, their `_opacity` material is alpha-tested hair, and
+their containers survive style switches. Physical-headset cost is unmeasured.
+
 ### Configurable character cast
 
 The detailed cast retains source-neutral facial expressions and a night-out wardrobe
@@ -1895,7 +1902,12 @@ Third venue (`?venue=paradiso`): the main hall, the 1879 entrance wing with its 
   entrance. Change estimates there, not in geometry code; `ParadisoLayout.walkLevel()` is the walking authority
   (beyond the rear wall only `OUTDOOR_SURFACES`; the stage is reached only by the `stage.steps` at both ends) and
   `viewpoints()`, crowd and guest spots and walker rounds must stay on real surfaces (`test/paradiso.test.mjs`).
-- People: every dancer and guest is a distinct character model on every tier (no silhouettes). Walkers
+- People: by tier, every dancer and guest is a distinct character model (no silhouettes). A personal dancer count
+  (`vrclub.paradisoCrowdCount`, 0..`maxDancers` 80, shared slider/VR page with Gashouder via `setCrowdCount`) repeats looks
+  above 14; extra spots come from `fillDancerSpots()` and load one at a time.
+- People are opaque but, in club programs, merged with the dimmed hall (ambient ×0.35, reflections ×0.3) and read as
+  see-through. Paradiso triples the character rim and adds a fill on their own albedo through the same rim plugin
+  (`PARADISO_RIM_BOOST`, `PARADISO_PEOPLE_FILL`, scaled by `1 - _roomBounceScale`; zero in Architectural and at blackout). Walkers
   (`slot.walker`) replay a `MinglerClock` round of shared room time, so nobody sends positions; keep each leg on
   one floor level. Walkers have no solid body: one walking into a player moved their headset view. Every walker needs
   a `Walk` clip in both casts (detailed ones get it from `scripts/characters/build.mjs`; tested).

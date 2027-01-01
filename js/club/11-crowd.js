@@ -6,13 +6,101 @@ function venueCrowdSize(club, kind) {
         return kind === 'dancers' ? club.getGashouderCrowdSize() : club.getGashouderGuestSize();
     }
     if (club.venueId === 'paradiso') {
+        if (kind === 'dancers' && Number.isInteger(club.paradisoCrowdOverride)) return club.paradisoCrowdOverride;
         const sizes = window.PARADISO_VENUE.crowd;
         return (sizes[club.graphicsTier] || sizes.balanced)[kind];
     }
     return kind === 'dancers' ? club.tierSettings.crowdSize : club.tierSettings.guestSize;
 }
 
+/** Optional Rocketbox guests (ASSETS.md), alternating so three already show both. */
+const REALISTIC_GUEST_IDS = Object.freeze(['rb-f1', 'rb-m1', 'rb-f2', 'rb-m2', 'rb-f3', 'rb-m3']);
+const NOCTURNE_REALISTIC_SPOTS = Object.freeze([[-4.4, -9.4], [3.0, -10.2], [-2.2, -11.0], [-4.0, -6.4], [-0.8, -15.4], [5.2, -15.4]]);
+/** How many dancers each venue places before further ones repeat looks and load one at a time. */
+function baseDancers(club) {
+    return club.venueId === 'gashouder' ? window.GASHOUDER_VENUE.crowdSources.length : 14;
+}
+
 class VRClubCrowd extends window.VRClubAvatars {
+    realisticGuestSlots() {
+        const at = id => VRClubAudioCrowd.sourceIndex(id);
+        if (this.venueId === 'gashouder') return this.gashouderRealisticSlots(at, REALISTIC_GUEST_IDS);
+        if (this.venueId === 'paradiso') return window.ParadisoLayout.realisticSlots(at, REALISTIC_GUEST_IDS);
+        return NOCTURNE_REALISTIC_SPOTS.map(([x, z], index) => ({
+            x, z, src: at(REALISTIC_GUEST_IDS[index]), facing: Math.atan2(-x, -18 - z) - Math.PI
+        }));
+    }
+
+    realisticGuestTarget() {
+        if (!this.realisticGuests || !this.isPeopleVisible('dancers')) return 0;
+        if (this.venueId === 'gashouder' && this.getGashouderCrowdLimit() === 0) return 0;
+        return this.realisticGuests;
+    }
+
+    setRealisticGuests(count) {
+        if (![0, 3, 6].includes(count)) throw new RangeError('Choose 0, 3 or 6 realistic guests.');
+        try { localStorage.setItem('vrclub.realisticGuests', String(count)); }
+        catch (error) {
+            log.warn('Realistic guest choice could not be saved:', error);
+            this.showErrorMessage('Your realistic guest choice could not be saved on this device.');
+            return false;
+        }
+        this.realisticGuests = count;
+        this._applyCrowdSize();
+        window.dispatchEvent(new CustomEvent('crowdcountchange'));
+        return true;
+    }
+
+    /** The venues with a hand-set dancer count (Gashouder and Paradiso); null elsewhere. */
+    getCrowdLimit() {
+        if (this.venueId === 'gashouder') return this.getGashouderCrowdLimit();
+        return this.venueId === 'paradiso' ? window.PARADISO_VENUE.maxDancers : null;
+    }
+
+    getCrowdCount() {
+        return venueCrowdSize(this, 'dancers');
+    }
+
+    isCrowdCountAutomatic() {
+        const override = this.venueId === 'gashouder' ? this.gashouderCrowdOverride : this.paradisoCrowdOverride;
+        return !Number.isInteger(override);
+    }
+
+    setCrowdCount(count) {
+        if (this.venueId === 'gashouder') return this.setGashouderCrowdCount(count);
+        const limit = this.getCrowdLimit();
+        if (limit === null) throw new Error('This venue has no dancer count setting.');
+        if (count !== null && (!Number.isInteger(count) || count < 0 || count > limit)) {
+            this.showErrorMessage(`Choose a whole number from 0 to ${limit}.`);
+            return false;
+        }
+        try {
+            if (count === null) localStorage.removeItem('vrclub.paradisoCrowdCount');
+            else localStorage.setItem('vrclub.paradisoCrowdCount', String(count));
+        } catch (error) {
+            log.warn('The dancer count could not be saved:', error);
+            this.showErrorMessage('Could not save the dancer count on this device.');
+            return false;
+        }
+        this.paradisoCrowdOverride = count;
+        this._applyCrowdSize();
+        window.dispatchEvent(new CustomEvent('crowdcountchange'));
+        return true;
+    }
+
+    _spawnRealisticTo(target) {
+        if (!this._crowdSourceContainers || this._characterStyles?.loading) return;
+        const existing = new Set(this.npcAvatars.map(npc => npc.name));
+        this.realisticGuestSlots().slice(0, target).forEach((slot, index) => {
+            const name = `realist${index}`;
+            const source = this._crowdSourceContainers[slot.src];
+            if (existing.has(name) || !source) return;
+            // Ids alternate woman, man.
+            this._spawnAvatar(source, name, new BABYLON.Vector3(slot.x, slot.y || 0, slot.z), Math.PI + slot.facing,
+                index % 2 ? 1.8 : 1.68, 0.9 + (index % 3) * 0.05, { repertoire: VRClubAudioCrowd.DANCE_MOVES });
+        });
+    }
+
     async createDancingNPCs() {
         // === CROWD + DJ ===
         // The crowd is built by loading each source file ONCE into an AssetContainer and then
@@ -192,6 +280,8 @@ class VRClubCrowd extends window.VRClubAvatars {
         if (this.venueId !== 'gashouder' && this.venueId !== 'paradiso' && this.isPeopleVisible('bystanders')) need.add(VRClubAudioCrowd.sourceIndex('bartender'));
         (this._crowdSlots || []).slice(0, Math.max(0, crowdSize | 0)).forEach(slot => need.add(slot.src));
         this._guestSlots().slice(0, Math.max(0, guestSize | 0)).forEach(slot => need.add(slot.src));
+        const realistic = this.realisticGuestTarget?.() || 0;
+        if (realistic) this.realisticGuestSlots().slice(0, realistic).forEach(slot => need.add(slot.src));
         return [...need].filter(index => index >= 0);
     }
 
@@ -262,7 +352,7 @@ class VRClubCrowd extends window.VRClubAvatars {
             .filter(npc => npc.name.startsWith('dancer'))
             .map(npc => npc.name));
         const limit = Math.min(Math.max(0, target | 0), this._crowdSlots.length);
-        const gradual = this.venueId === 'gashouder';
+        const gradual = this.venueId === 'gashouder' || this.venueId === 'paradiso';
         let extraSpawned = 0;
         let moreReady = false;
 
@@ -276,7 +366,7 @@ class VRClubCrowd extends window.VRClubAvatars {
             if (own === undefined) continue;
             const source = own || this._availableCrowdSources[index % this._availableCrowdSources.length];
             if (!source) continue;
-            if (gradual && index >= window.GASHOUDER_VENUE.crowdSources.length && extraSpawned >= 1) {
+            if (gradual && index >= baseDancers(this) && extraSpawned >= 1) {
                 moreReady = true;
                 break;
             }
@@ -301,7 +391,7 @@ class VRClubCrowd extends window.VRClubAvatars {
                 this.showErrorMessage('A dancer could not be created. Reduce the count or try again.');
                 break;
             }
-            if (gradual && index >= window.GASHOUDER_VENUE.crowdSources.length) extraSpawned++;
+            if (gradual && index >= baseDancers(this)) extraSpawned++;
         }
         if (moreReady && !this._disposed) {
             this._crowdSpawnTimer = setTimeout(() => {
@@ -359,7 +449,7 @@ class VRClubCrowd extends window.VRClubAvatars {
             shadows = this._contactShadows = {
                 mesh,
                 material,
-                buffer: new Float32Array((this.venueId === 'gashouder' ? 256 : 48) * 16),
+                buffer: new Float32Array((this.venueId === 'gashouder' || this.venueId === 'paradiso' ? 256 : 48) * 16),
                 entries: [],
                 quat: new BABYLON.Quaternion(),
                 scale: new BABYLON.Vector3(1, 1, 1),
@@ -586,7 +676,8 @@ class VRClubCrowd extends window.VRClubAvatars {
         const bystandersOn = this.isPeopleVisible('bystanders');
         const target = dancersOn ? Math.max(0, venueCrowdSize(this, 'dancers') | 0) : 0;
         const guestTarget = bystandersOn ? Math.max(0, venueCrowdSize(this, 'guests') | 0) : 0;
-        if (this.venueId === 'gashouder' && !this._characterStyles?.loading) {
+        const realisticTarget = this.realisticGuestTarget?.() || 0;
+        if ((this.venueId === 'gashouder' || this.venueId === 'paradiso') && !this._characterStyles?.loading) {
             for (let i = this.npcAvatars.length - 1; i >= 0; i--) {
                 const npc = this.npcAvatars[i];
                 if (!npc.name.startsWith('dancer')) continue;
@@ -600,6 +691,7 @@ class VRClubCrowd extends window.VRClubAvatars {
         this._topUpCrowdSources();
         this._spawnCrowdTo(target);
         if (!(this.venueId === 'gashouder' && this._characterStyles?.loading)) this._spawnGuestsTo(guestTarget);
+        if (realisticTarget) this._spawnRealisticTo(realisticTarget);
         this.npcAvatars.forEach(npc => {
             const isGuest = npc.name.startsWith('guest');
             const isDancer = npc.name.startsWith('dancer');
@@ -607,6 +699,8 @@ class VRClubCrowd extends window.VRClubAvatars {
             if (isGuest || isDancer) {
                 const index = Number(npc.name.slice(isGuest ? 'guest'.length : 'dancer'.length));
                 enabled = Number.isFinite(index) && index < (isGuest ? guestTarget : target);
+            } else if (npc.name.startsWith('realist')) {
+                enabled = Number(npc.name.slice('realist'.length)) < realisticTarget;
             } else if (npc.name === 'bartender') {
                 // She is not a guest slot (no tier removes her), but she is a bystander.
                 enabled = bystandersOn;

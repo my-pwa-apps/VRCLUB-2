@@ -708,6 +708,28 @@ terms, but redistribution of editable or extractable raw character files may be 
 Confirm that shipping the test fixture is compatible with the intended distribution before a
 public release.
 
+### Optional Microsoft Rocketbox guests (MIT)
+
+Six adults from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), Copyright (c)
+2020 Microsoft, under the MIT licence ([licenses/microsoft-rocketbox-mit.txt](licenses/microsoft-rocketbox-mit.txt)). The
+repository is archived (read-only). They are only loaded when a visitor switches **Realistic guests** on (3 or 6 extra
+dancers, personal, off by default).
+
+| File | Rocketbox avatar |
+|---|---|
+| `js/models/rocketbox/rb-f1.glb` | `Female_Adult_03` |
+| `js/models/rocketbox/rb-m1.glb` | `Male_Adult_04` |
+| `js/models/rocketbox/rb-f2.glb` | `Female_Adult_11` |
+| `js/models/rocketbox/rb-m2.glb` | `Male_Adult_12` |
+| `js/models/rocketbox/rb-f3.glb` | `Female_Adult_17` |
+| `js/models/rocketbox/rb-m3.glb` | `Male_Adult_10` |
+
+`node scripts/characters/rocketbox.mjs` rebuilds them (Windows; it downloads the pinned FBX, colour textures and
+FBX2glTF 0.9.7, and checks the SHA-256 hashes in `design/characters/rocketbox.json`). Modifications: converted to glTF,
+bind pose baked upright, colour maps resized to 1024 px (hair/lash cutouts 512 px) as WebP, normal and specular maps
+dropped, and the club's dance and idle clips retargeted onto the Biped skeleton (renamed to the club's bone names).
+The MIT licence does not clear any personality or other non-copyright rights.
+
 ## Environment / surface textures
 
 | Path | Origin | Licence |

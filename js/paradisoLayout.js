@@ -65,7 +65,9 @@
         vrEntry: { x: 0, z: 5.4 },
         clearances: { stageWidth: 10.5, betweenBalconies: 10.25, betweenSubs: 10.73 },
         // One person per spot: 31 distinct character models exist, and Ultra shows exactly all of them.
-        crowd: { ultra: { dancers: 14, guests: 17 }, high: { dancers: 12, guests: 13 }, balanced: { dancers: 7, guests: 8 } }
+        crowd: { ultra: { dancers: 14, guests: 17 }, high: { dancers: 12, guests: 13 }, balanced: { dancers: 7, guests: 8 } },
+        // The dancer count can be raised by hand (vrclub.paradisoCrowdCount); beyond fourteen, looks repeat.
+        maxDancers: 80
     });
 
     const P = PARADISO_VENUE;
@@ -221,18 +223,92 @@
         };
     }
 
+    /** Spots kept free for the optional Rocketbox guests (vrclub.realisticGuests). */
+    const REALISTIC_SPOTS = Object.freeze([[-3.2, -2.3], [3.0, -3.7], [-0.6, -5.4], [3.2, -0.9], [-4.6, 1.3], [0.0, 1.9]]
+        .map(spot => Object.freeze(spot)));
+    let fillSpots = null;
+
+    /** Free floor positions beyond the hand-placed fourteen, ordered so the first N are spread out. */
+    function fillDancerSpots(hand) {
+        const distanceToSegment = (ax, az, bx, bz, x, z) => {
+            const vx = bx - ax, vz = bz - az, length2 = vx * vx + vz * vz;
+            const t = length2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (z - az) * vz) / length2)) : 0;
+            return Math.hypot(ax + vx * t - x, az + vz * t - z);
+        };
+        const columns = P.columns.z.flatMap(z => [-P.columns.x, P.columns.x].map(x => [x, z]))
+            .concat([[-P.columns.rearX, P.columns.rearZ], [P.columns.rearX, P.columns.rearZ]]);
+        const inRect = (r, x, z, pad) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
+        const people = guestSlots(id => id).filter(slot => !slot.walker && slot.y < 1);
+        const legs = guestSlots(id => id).filter(slot => slot.walker && slot.y < 1)
+            .flatMap(slot => slot.walker.nodes.slice(1).map((node, i) => [slot.walker.nodes[i], node]));
+        const views = Object.values(viewpoints()).filter(view => view.level < 1).concat([P.spawn, P.vrEntry]);
+        const steps = P.stage.steps;
+        const blocked = (x, z) => {
+            const level = floorHeight(x, z);
+            for (const [dx, dz] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) {
+                if (floorHeight(x + dx, z + dz) !== level) return true;
+            }
+            return columns.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 0.6)
+                || inRect(P.foh, x, z, 0.45) || inRect(P.riser, x, z, 0.45)
+                || (x < P.bar.frontX + 0.9 && z > P.bar.startZ - 0.5) || (x < P.bar.endX + 0.5 && z > P.bar.turnZ - 0.8)
+                || P.stools.some(stool => Math.hypot(x - stool.x, z - stool.z) < 0.8)
+                || (Math.abs(x) > steps.x0 - 0.5 && Math.abs(x) < steps.x1 + 0.5 && z < P.stage.frontZ + steps.run + 0.5)
+                || people.some(person => Math.hypot(x - person.x, z - person.z) < 1.0)
+                || legs.some(([a, b]) => distanceToSegment(a.x, a.z, b.x, b.z, x, z) < 0.75)
+                || views.some(view => Math.hypot(x - view.x, z - view.z) < 1.0);
+        };
+        const taken = hand.concat(REALISTIC_SPOTS);
+        const candidates = [];
+        for (let x = -8.6; x <= 8.6; x += 0.3) {
+            for (let z = P.stage.frontZ + 0.8; z <= 9.0; z += 0.3) {
+                if (blocked(x, z)) continue;
+                const nearest = Math.min(...taken.map(([px, pz]) => Math.hypot(x - px, z - pz)));
+                if (nearest >= 1.05) candidates.push({ x, z, nearest });
+            }
+        }
+        const points = [];
+        while (hand.length + points.length < P.maxDancers && candidates.length) {
+            let best = 0, score = -Infinity;
+            for (let i = 0; i < candidates.length; i++) {
+                const c = candidates[i];
+                const value = Math.min(c.nearest, 2.2) - 0.06 * Math.hypot(c.x, c.z + 2);
+                if (value > score) { score = value; best = i; }
+            }
+            const chosen = candidates.splice(best, 1)[0];
+            points.push([Math.round(chosen.x * 100) / 100, Math.round(chosen.z * 100) / 100]);
+            for (let i = candidates.length - 1; i >= 0; i--) {
+                const c = candidates[i];
+                c.nearest = Math.min(c.nearest, Math.hypot(c.x - chosen.x, c.z - chosen.z));
+                if (c.nearest < 1.05) candidates.splice(i, 1);
+            }
+        }
+        return points;
+    }
+
+    function slotAt(sourceIndex, x, z, id, index) {
+        return {
+            x, z, y: floorHeight(x, z), src: sourceIndex(id), height: 1.62 + (index % 5) * 0.055,
+            facing: Math.atan2(P.dj.x - x, P.dj.tableZ - z) - Math.PI
+        };
+    }
+
     /** Desktop and XR dancer slots, ordered so the first N of any tier are spread out. */
     function crowdSlots(sourceIndex) {
         const spots = [
             [-1.9, -4.9, 'f1'], [2.2, -4.4, 'm2'], [0.2, -3.0, 'vm1'], [-3.9, -3.6, 'm1'], [3.9, -2.4, 'f3'],
             [-1.5, -1.6, 'f2'], [1.7, -5.3, 'm3'], [-4.4, -5.2, 'f4'], [4.6, -5.0, 'vf1'], [-3.0, -0.6, 'm7'],
-            [2.8, 0.3, 'f5'], [-4.7, -1.9, 'vm2'], [1.0, -1.1, 'm5'], [-0.8, 0.9, 'm9'], [4.5, 0.9, 'vf2'],
-            [-2.0, 2.6, 'vf3'], [1.6, 2.7, 'vf6'], [-6.9, -2.9, 'vm3']
+            [2.8, 0.3, 'f5'], [-4.7, -1.9, 'vm2'], [1.0, -1.1, 'm5'], [-0.8, 0.9, 'm9']
         ];
-        return spots.map(([x, z, id], index) => ({
-            x, z, y: floorHeight(x, z), src: sourceIndex(id), height: 1.62 + (index % 5) * 0.055,
-            facing: Math.atan2(P.dj.x - x, P.dj.tableZ - z) - Math.PI
-        }));
+        fillSpots = fillSpots || fillDancerSpots(spots.map(([x, z]) => [x, z]));
+        const cast = spots.map(spot => spot[2]);
+        // Beyond the fourteen original dancers, their looks repeat (only those files carry every dance move).
+        return spots.concat(fillSpots.map(([x, z], i) => [x, z, cast[(i * 5) % cast.length]]))
+            .map(([x, z, id], index) => slotAt(sourceIndex, x, z, id, index));
+    }
+
+    function realisticSlots(sourceIndex, ids) {
+        return ids.slice(0, REALISTIC_SPOTS.length)
+            .map((id, index) => slotAt(sourceIndex, ...REALISTIC_SPOTS[index], id, index));
     }
 
     /**
@@ -455,7 +531,8 @@
 
     window.PARADISO_VENUE = PARADISO_VENUE;
     window.ParadisoLayout = Object.freeze({
-        ceilingY, apseWallZ, inBalcony, floorHeight, stageHeight, stageStepHeight, walkLevel, viewpoints, crowdSlots, guestSlots,
+        ceilingY, apseWallZ, inBalcony, floorHeight, stageHeight, stageStepHeight, walkLevel, viewpoints, crowdSlots, realisticSlots,
+        guestSlots,
         rigLayout, acousticZones, intersect, outdoorAmount, enclosure, OUTDOOR_SURFACES,
         vault: Object.freeze({ radius: VAULT_RADIUS, centreY: VAULT_CENTRE_Y }),
         STEP_UP

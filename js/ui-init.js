@@ -1281,21 +1281,41 @@ function initVJMenu() {
     teardowns.push(() => window.removeEventListener('characterstylechange', renderPeopleButtons));
     renderPeopleButtons();
 
+    const realisticGuests = document.getElementById('realisticGuests');
+    if (realisticGuests) {
+        realisticGuests.value = String(vrClubInstance.realisticGuests);
+        const onRealisticGuests = () => {
+            vrClubInstance.setRealisticGuests(Number(realisticGuests.value));
+            realisticGuests.value = String(vrClubInstance.realisticGuests);
+        };
+        const onCrowdUpdate = () => { realisticGuests.value = String(vrClubInstance.realisticGuests); };
+        realisticGuests.addEventListener('change', onRealisticGuests);
+        window.addEventListener('crowdcountchange', onCrowdUpdate);
+        teardowns.push(() => {
+            realisticGuests.removeEventListener('change', onRealisticGuests);
+            window.removeEventListener('crowdcountchange', onCrowdUpdate);
+        });
+    }
+
     function renderGashouderCrowdControl() {
         if (!gashouderCrowdControl || !gashouderCrowdCount || !gashouderCrowdValue || !gashouderCrowdAuto) return;
+        const limit = vrClubInstance.getCrowdLimit();
+        gashouderCrowdControl.hidden = limit === null;
+        if (limit === null) return;
         const isGashouder = vrClubInstance.venueId === 'gashouder';
-        gashouderCrowdControl.hidden = !isGashouder;
-        if (!isGashouder) return;
-        if (gashouderGPUCrowd) {
+        const label = document.getElementById('gashouderCrowdLabel');
+        if (label) label.textContent = isGashouder ? 'Gashouder dancers (experimental above 24)' : 'Paradiso dancers (repeated looks above 14)';
+        const gpuControl = document.getElementById('gashouderGPUControl');
+        if (gpuControl) gpuControl.hidden = !isGashouder;
+        if (gashouderGPUCrowd && isGashouder) {
             const enabled = vrClubInstance.gashouderGPUCrowdEnabled;
             gashouderGPUCrowd.textContent = `GPU BACKGROUND DANCERS: ${enabled ? 'ON (EXPERIMENTAL)' : 'OFF'}`;
             gashouderGPUCrowd.setAttribute('aria-pressed', String(enabled));
         }
-        if (gashouderGPUCrowdStatus) gashouderGPUCrowdStatus.textContent = vrClubInstance.getGashouderGPUCrowdStatus();
+        if (gashouderGPUCrowdStatus && isGashouder) gashouderGPUCrowdStatus.textContent = vrClubInstance.getGashouderGPUCrowdStatus();
 
-        const limit = vrClubInstance.getGashouderCrowdLimit();
-        const count = vrClubInstance.getGashouderCrowdSize();
-        const automatic = vrClubInstance.gashouderCrowdOverride === null;
+        const count = vrClubInstance.getCrowdCount();
+        const automatic = vrClubInstance.isCrowdCountAutomatic();
         gashouderCrowdCount.max = String(limit);
         gashouderCrowdCount.value = String(count);
         gashouderCrowdCount.disabled = limit === 0;
@@ -1304,9 +1324,9 @@ function initVJMenu() {
         if (gashouderCrowdStatus) {
             gashouderCrowdStatus.textContent = limit === 0
                 ? 'The Architectural setup has no dancers.'
-                : limit < window.GASHOUDER_VENUE.maxDancers
+                : isGashouder && limit < window.GASHOUDER_VENUE.maxDancers
                     ? `This setup allows up to ${limit} dancers.`
-                    : `0 to ${limit} dancers. Above 24 is experimental: dancers load gradually, appearances repeat, and memory use and frame time may rise severely. Auto follows your graphics tier.`;
+                    : `0 to ${limit} dancers. Above ${isGashouder ? 24 : 14} is experimental: dancers load gradually, appearances repeat, and memory use and frame time may rise severely. Auto follows your graphics tier.`;
         }
     }
 
@@ -1314,11 +1334,11 @@ function initVJMenu() {
         if (gashouderCrowdValue) gashouderCrowdValue.textContent = `${gashouderCrowdCount.value} selected; release to apply`;
     };
     const onGashouderCrowdChange = () => {
-        vrClubInstance.setGashouderCrowdCount(Number(gashouderCrowdCount.value));
+        vrClubInstance.setCrowdCount(Number(gashouderCrowdCount.value));
         renderGashouderCrowdControl();
     };
     const onGashouderCrowdAuto = () => {
-        vrClubInstance.setGashouderCrowdCount(null);
+        vrClubInstance.setCrowdCount(null);
         renderGashouderCrowdControl();
     };
     const onGashouderCrowdUpdate = () => renderGashouderCrowdControl();
@@ -1343,6 +1363,8 @@ function initVJMenu() {
         teardowns.push(() => gashouderCrowdAuto.removeEventListener('click', onGashouderCrowdAuto));
     }
     window.addEventListener('gashoudercrowdchange', onGashouderCrowdUpdate);
+    window.addEventListener('crowdcountchange', onGashouderCrowdUpdate);
+    teardowns.push(() => window.removeEventListener('crowdcountchange', onGashouderCrowdUpdate));
     teardowns.push(() => window.removeEventListener('gashoudercrowdchange', onGashouderCrowdUpdate));
     renderGashouderCrowdControl();
 
@@ -2524,7 +2546,7 @@ function initAudioMenu() {
 function initRoomGuestLock(mp) {
     const club = vrClubInstance;
     const panels = [
-        { id: 'vjMenu', what: 'show controls', keep: '#reducedShowSmoke, #vjSafeModeBtn, #vjVRComfortBtn, #vjMinimize, #vjClose, [data-open-panel], [data-vj-tab-target], [data-control="cycleGraphicsQuality"], [data-control="cycleSpotTarget"], #spotRigSelection, [data-people], [data-hold], #vjHoldTiming, #djStyle, #myCharacter, #editPersonalAvatar, #uploadCustomAvatarBtn, #toggleCustomAvatarBtn, #clearCustomAvatarBtn, #customAvatarGlbInput, #customAvatarShare, #vjAutoQualityBtn, #lightweightCharacters, #retryCharacterStyle, #gashouderCrowdCount, #gashouderCrowdAuto, #gashouderGPUCrowd' },
+        { id: 'vjMenu', what: 'show controls', keep: '#reducedShowSmoke, #vjSafeModeBtn, #vjVRComfortBtn, #vjMinimize, #vjClose, [data-open-panel], [data-vj-tab-target], [data-control="cycleGraphicsQuality"], [data-control="cycleSpotTarget"], #spotRigSelection, [data-people], [data-hold], #vjHoldTiming, #djStyle, #myCharacter, #editPersonalAvatar, #uploadCustomAvatarBtn, #toggleCustomAvatarBtn, #clearCustomAvatarBtn, #customAvatarGlbInput, #customAvatarShare, #vjAutoQualityBtn, #lightweightCharacters, #retryCharacterStyle, #gashouderCrowdCount, #gashouderCrowdAuto, #gashouderGPUCrowd, #realisticGuests' },
         { id: 'audioMenu', what: 'music', keep: '#audioMinimize, #audioClose, #audioVolume, #crowdAmbience, #soundMode, #retrySavedSets, #resetSavedSets, [data-open-panel], #audioSourceTabLive, #audioSourceLive button, #audioSourceLive input, #audioSourceLive select' }
     ];
     const renders = [];

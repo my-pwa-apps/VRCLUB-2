@@ -172,10 +172,10 @@ class VRClubMenu extends window.VRClubControls {
             return active ? 'HERE' : 'SENT HOME';
         }
         if (button.action === 'gashouderCrowdCount' || button.action === 'gashouderCrowdAuto') {
-            const count = this.getGashouderCrowdSize();
-            const mode = this.gashouderCrowdOverride === null ? 'AUTO' : 'ON THIS DEVICE';
-            return `${mode}: ${count}/${this.getGashouderCrowdLimit()}`;
+            const mode = this.isCrowdCountAutomatic() ? 'AUTO' : 'ON THIS DEVICE';
+            return `${mode}: ${this.getCrowdCount()}/${this.getCrowdLimit()}`;
         }
+        if (button.action === 'realisticGuests') return this.realisticGuests ? `${this.realisticGuests} ON THE FLOOR` : 'OFF';
         if (button.action === 'welcomeSafe') return 'NO STROBES';
         if (button.action === 'welcomeFull') return 'STROBES ON';
         if (button.action === 'accessNewCode') return 'IF THIS ONE FAILED';
@@ -496,7 +496,8 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'EVERYONE', action: 'people', people: 'all' },
                 { label: 'CROWD DETAIL', action: 'characterStyle' },
                 { label: 'STANDARD FOR ME', action: 'lightweightCharacters' },
-                ...(this.venueId === 'gashouder' ? [
+                { label: 'REALISTIC GUESTS', action: 'realisticGuests' },
+                ...(this.venueId === 'gashouder' || this.venueId === 'paradiso' ? [
                     { label: 'DANCER COUNT', action: 'page', target: 'gashouderCrowd' }
                 ] : []),
                 ...(this.characterStyleStatus && this.characterStyleStatus().error
@@ -510,7 +511,7 @@ class VRClubMenu extends window.VRClubControls {
                 { label: 'PLUS 1', action: 'gashouderCrowdCount', delta: 1 },
                 { label: 'PLUS 10', action: 'gashouderCrowdCount', delta: 10 },
                 { label: 'AUTO: QUALITY TIER', action: 'gashouderCrowdAuto' },
-                { label: 'GPU BACKGROUND DANCERS', action: 'gashouderGPUCrowd' },
+                ...(this.venueId === 'gashouder' ? [{ label: 'GPU BACKGROUND DANCERS', action: 'gashouderGPUCrowd' }] : []),
                 common.back, common.close
             ],
             travel: this.venueId === 'paradiso' ? [
@@ -758,7 +759,8 @@ class VRClubMenu extends window.VRClubControls {
                 appearanceFacialHair: 'COLOUR FOLLOWS YOUR HAIR COLOUR',
                 appearanceHat: 'HEADWEAR COVERS YOUR HAIR TO AVOID CLIPPING',
                 crowd: 'HOST CHOOSES STYLE; LIGHTWEIGHT FOR ME IS PERSONAL',
-                gashouderCrowd: 'OVER 24: REPEATED LOOKS; HIGH MEMORY AND FRAME COST',
+                gashouderCrowd: this.venueId === 'paradiso' ? 'OVER 14: LOOKS REPEAT; MORE FRAME COST'
+                    : 'OVER 24: REPEATED LOOKS; HIGH MEMORY AND FRAME COST',
                 travel: 'POINT AT A PLACE TO JUMP THERE',
                 travelMore: 'POINT AT A PLACE TO JUMP THERE',
                 music: 'CONTROL THE CURRENT TRACK OR CHANGE SOURCE',
@@ -1330,7 +1332,7 @@ class VRClubMenu extends window.VRClubControls {
             return;
         }
         if (button.action === 'gashouderCrowdAuto') {
-            if (this.setGashouderCrowdCount(null)) this.showErrorMessage('Dancer count now follows your graphics tier.');
+            if (this.setCrowdCount(null)) this.showErrorMessage('Dancer count now follows your graphics tier.');
             this._refreshVRQuickMenu();
             return;
         }
@@ -1341,15 +1343,23 @@ class VRClubMenu extends window.VRClubControls {
             return;
         }
         if (button.action === 'gashouderCrowdCount') {
-            const count = this.getGashouderCrowdSize();
-            const limit = this.getGashouderCrowdLimit();
+            const count = this.getCrowdCount();
+            const limit = this.getCrowdLimit();
             const next = Math.max(0, Math.min(limit, count + button.delta));
             if (next === count) {
                 this.showErrorMessage(`This setup allows up to ${limit} dancers.`);
                 return;
             }
-            if (this.setGashouderCrowdCount(next)) {
-                this.showErrorMessage(`Gashouder dancer count set to ${next}. Extra dancers load gradually and may reduce performance.`);
+            if (this.setCrowdCount(next)) {
+                this.showErrorMessage(`Dancer count set to ${next}. Extra dancers load gradually and may reduce performance.`);
+            }
+            this._refreshVRQuickMenu();
+            return;
+        }
+        if (button.action === 'realisticGuests') {
+            const next = this.realisticGuests === 0 ? 3 : this.realisticGuests === 3 ? 6 : 0;
+            if (this.setRealisticGuests(next)) {
+                this.showErrorMessage(next ? `${next} realistic guests are joining the floor.` : 'Realistic guests went home.');
             }
             this._refreshVRQuickMenu();
             return;

@@ -93,6 +93,9 @@ const CROWD_POINTS = Object.freeze([
 
 const GUEST_IDS = Object.freeze(['m4', 'f6', 'f7', 'f8', 'm8', 'm6']);
 const GUEST_ANGLES = Object.freeze([-2.2, -1.6, -1.0, -0.45, 0.45, 1.0]);
+// Floor spots kept free for the optional Rocketbox guests (vrclub.realisticGuests).
+const REALISTIC_SPOTS = Object.freeze([[-3, 2.4], [0.2, 1.0], [-5.5, 1.5], [6, 1.8], [0, -3.5], [-5.5, -4.5]]
+    .map(spot => Object.freeze(spot)));
 
 function beamBetween(scene, name, start, end, diameter, tessellation = 8) {
     const delta = end.subtract(start);
@@ -328,7 +331,7 @@ const GashouderVenue = {
         const points = CROWD_POINTS.map(point => [...point]);
         const candidates = [];
         const spacing = 1.65;
-        const guests = this.gashouderGuestSlots(id => id);
+        const guests = this.gashouderGuestSlots(id => id).concat(REALISTIC_SPOTS.map(([x, z]) => ({ x, z })));
         for (let row = -12; row <= 12; row++) {
             for (let col = -12; col <= 12; col++) {
                 const x = col * spacing + (Math.abs(row) % 2) * spacing / 2;
@@ -368,6 +371,14 @@ const GashouderVenue = {
                 height: 1.62 + (index % 5) * 0.055,
                 facing: yaw - Math.PI
             };
+        });
+    },
+
+    gashouderRealisticSlots(sourceIndex, ids) {
+        const stage = GASHOUDER_VENUE.stage;
+        return ids.slice(0, REALISTIC_SPOTS.length).map((id, index) => {
+            const [x, z] = REALISTIC_SPOTS[index];
+            return { x, z, src: sourceIndex(id), facing: Math.atan2(stage.x - x, stage.z - z) - Math.PI };
         });
     },
 

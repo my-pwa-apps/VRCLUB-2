@@ -72,6 +72,43 @@ test('every travel point, dancer and guest stands on a real surface', () => {
     }
 });
 
+test('a hand-set dancer count fills up to the limit without crowding, and optional guests keep their own spots', () => {
+    const slots = L.crowdSlots(() => 0);
+    assert.equal(slots.length, P.maxDancers);
+    const all = [...slots, ...L.realisticSlots(() => 0, ['a', 'b', 'c', 'd', 'e', 'f'])];
+    for (const spot of all) near(L.walkLevel(spot.x, spot.z, spot.y), spot.y, 0.01);
+    for (let i = 0; i < all.length; i++) {
+        for (let j = 0; j < i; j++) {
+            assert.ok(Math.hypot(all[i].x - all[j].x, all[i].z - all[j].z) >= 0.95, `dancers ${i} and ${j} overlap`);
+        }
+    }
+
+    const values = new Map();
+    const window = load('js/paradisoLayout.js');
+    Object.assign(window, { VRClubAvatars: class {}, dispatchEvent() {} });
+    window.run('globalThis.CustomEvent = class { constructor(type) { this.type = type; } }');
+    window.run('globalThis.log = { info() {}, warn() {}, error() {} }');
+    window.run('globalThis.localStorage = undefined');
+    window.localStorage = { setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
+    window.run('globalThis.localStorage = window.localStorage');
+    window.run(read('js/club/11-crowd.js'));
+    const club = Object.assign(Object.create(window.VRClubCrowd.prototype), {
+        venueId: 'paradiso', graphicsTier: 'ultra', paradisoCrowdOverride: null, realisticGuests: 0,
+        showErrorMessage() {}, _applyCrowdSize() {}, isPeopleVisible: () => true
+    });
+    assert.equal(club.getCrowdCount(), P.crowd.ultra.dancers);
+    assert.equal(club.setCrowdCount(P.maxDancers + 1), false);
+    assert.equal(club.setCrowdCount(50), true);
+    assert.equal(club.getCrowdCount(), 50);
+    assert.equal(values.get('vrclub.paradisoCrowdCount'), '50');
+    assert.equal(club.setCrowdCount(null), true);
+    assert.equal(club.getCrowdCount(), P.crowd.ultra.dancers);
+    assert.equal(club.realisticGuestTarget(), 0);
+    assert.equal(club.setRealisticGuests(6), true);
+    assert.equal(club.realisticGuestTarget(), 6);
+    assert.throws(() => club.setRealisticGuests(5), { name: 'RangeError' });
+});
+
 test('each dancer and guest is a different character model that exists, on every tier', () => {
     const ids = [...read('js/club/11-avatars.js').matchAll(/\{ id: '(\w+)'/g)].map(match => match[1]);
     const source = name => ids.indexOf(name);
